@@ -20,6 +20,9 @@ import { Packet } from '@oip/schema';
 import type { Received } from '@oip/client';
 
 // @public
+export function asciiJson(words: string): string;
+
+// @public
 export function backupLockOf(context: Where, fresh: boolean): Promise<Lock>;
 
 // @public
@@ -54,6 +57,9 @@ export class Home {
 
 // @public
 export function isLocal(place: unknown): place is string;
+
+// @public
+export function jsonText(value: unknown): string;
 
 // @public
 export function keepRecords(input: Pick<Opened, "mind" | "records">): void;
@@ -180,6 +186,9 @@ export function readObject(path: string, what: string): JsonObject;
 
 // @public
 export function recordOf(opened: Opened, named: string, what: string): JsonObject;
+
+// @public
+export function recordText(text: string, most?: number): string;
 
 // @public
 export function refOf(record: JsonObject): string;

@@ -17,7 +17,14 @@ import { Where } from '@oip/local';
 export const ANSWER_SECONDS = 600;
 
 // @public
-export function commitmentQuestion(record: JsonObject, self: string, cosigning: boolean): string;
+export type Asking = {
+    readonly text: string;
+} | {
+    readonly cannot: string;
+};
+
+// @public
+export function commitmentQuestion(record: JsonObject, self: string, cosigning: boolean): Asking;
 
 // @public
 export interface Confirming {
@@ -47,16 +54,31 @@ export const INSTRUCTIONS: string;
 export function main(argv: readonly string[], host: Host, serve?: Serve): number | undefined;
 
 // @public
+export const MAX_CHARACTERS = 60000;
+
+// @public
 export const MAX_DEPTH = 16;
+
+// @public
+export const MAX_LABEL = 64;
 
 // @public
 export const MAX_NAME = 128;
 
 // @public
+export const MAX_QUESTION = 8000;
+
+// @public
 export const MAX_TEXT = 4000;
 
 // @public
+export const MAX_VALUE = 600;
+
+// @public
 export const MAX_VALUES = 500;
+
+// @public
+export const MAX_WORDS = 2000;
 
 // @public
 export const NAME = "oip";
@@ -95,10 +117,18 @@ export interface Reading {
 export function readPolicy(dir: string): Policy;
 
 // @public
-export function receiptQuestion(receipt: JsonObject, about: JsonObject, self: string): string;
+export function receiptQuestion(receipt: JsonObject, about: JsonObject, self: string, stands?: string): Asking;
 
 // @public
-export function safe(value: unknown): JsonValue;
+export interface Room {
+    characters: number;
+}
+
+// @public
+export const room: (characters?: number) => Room;
+
+// @public
+export function safe(value: unknown, within?: Room): JsonValue;
 
 // @public
 export type Said = {
@@ -138,12 +168,15 @@ export interface Tool {
 export const TOOLS: readonly Tool[];
 
 // @public
+export function unspoken(statements: readonly JsonValue[], record: JsonValue): string[];
+
+// @public
 export interface Untrusted {
     readonly untrusted: JsonValue;
 }
 
 // @public
-export function untrusted(value: unknown): Untrusted;
+export function untrusted(value: unknown, within?: Room): Untrusted;
 
 // @public
 export const VERSION = "0.0.0";

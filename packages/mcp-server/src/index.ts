@@ -25,17 +25,28 @@
 export { ANSWER_SECONDS } from "./confirm.ts";
 export type { Given } from "./given.ts";
 export { type Host, main, type Serve } from "./main.ts";
-export { permits, type Policy, POLICY_FILE, readPolicy } from "./policy.ts";
-export { commitmentQuestion, receiptQuestion } from "./question.ts";
+export { permits, type Policy, POLICY_FILE, readPolicy, unspoken } from "./policy.ts";
+export {
+  type Asking,
+  commitmentQuestion,
+  MAX_LABEL,
+  MAX_QUESTION,
+  MAX_VALUE,
+  MAX_WORDS,
+  receiptQuestion,
+} from "./question.ts";
 export { INSTRUCTIONS, NAME, serverFactory, type ServerOptions, VERSION } from "./server.ts";
 export type { Confirming, Question, Said, Tool } from "./tool.ts";
 export { TOOLS } from "./tools/index.ts";
 export {
+  MAX_CHARACTERS,
   MAX_DEPTH,
   MAX_NAME,
   MAX_TEXT,
   MAX_VALUES,
   NOTICE,
+  type Room,
+  room,
   safe,
   type Untrusted,
   untrusted,

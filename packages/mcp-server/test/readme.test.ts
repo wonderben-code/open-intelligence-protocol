@@ -197,12 +197,14 @@ describe("the README", () => {
     // What is named besides is a type, which leaves nothing in the module to see.
     expect(named.filter((name) => !values.includes(name)).sort()).toStrictEqual(
       [
+        "Asking",
         "Confirming",
         "Given",
         "Host",
         "Policy",
         "Question",
         "Reading",
+        "Room",
         "Said",
         "Serve",
         "ServerOptions",

@@ -69,8 +69,8 @@ Each item is a change to `spec/layer-0-bridge.md`, made in the same commits as t
 8. **A profile that is no record shows nothing (1.3).** A profile that is not a well-formed record shows nothing: the level is `claimed`.
 9. **A call, its checks and its Receipt (2.1).**
    - Where the operator's checks do not cover the requester, the gateway makes no call, and answers with a packet with verb `decline`. A packet with verb `error` says why where the content is no call, the server gives no result, or the result is one the gateway cannot return.
-   - A delegation covers a request only while it stands. When it acts, a gateway checks that no delegation the request rests on has expired or been revoked, and SHOULD first read the feeds of those delegations' authors for Revocations (Layer 1, 11.5).
-   - JSON text in which an object has a member name twice is no call, and neither is text with a number that is not finite once it is read.
+   - A delegation covers a request only while it stands. When it acts, a gateway checks that each delegation the request rests on would carry a proof made at that moment (Layer 1, 11.4): none has expired or been revoked, and none is of an author that has retired. It SHOULD first read the feeds of those delegations' authors for Revocations (Layer 1, 11.5).
+   - JSON text in which an object has a member name twice is no call, and neither is text with a number that a reader of double-precision numbers reads as another number than is written, or as none that is finite.
    - A result that a packet has no room for (core 1.6) is not returned: the gateway answers with verb `error`, and says that the tool ran. Item 5's sentence no longer names size among the limits that JSON text gets round.
    - A Receipt about a call has outcome `progress`.
    - Its evidence item's `ref` is the `record-ref` of the request. The digest is of the `body` returned for that request.

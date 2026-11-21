@@ -32,11 +32,15 @@ export class Unsayable extends Error {
   override readonly name = "Unsayable";
 }
 
-/** Whether a value has a number in it that JSON has no way to write: an infinity, or what is no number. */
+/**
+ * Whether a value has a number in it that JSON has no way to write: an
+ * infinity, or what is no number. So has a value that nests deeper than is
+ * walked here: what cannot be looked at is not said to hold no such number.
+ */
 function hasNoNumber(value: unknown, depth = 0): boolean {
   if (typeof value === "number") return !Number.isFinite(value);
-  // What nests deeper than this is no value a record holds, and is not walked.
-  if (typeof value !== "object" || value === null || depth > 4 * MAX_TEXT_NESTING) return false;
+  if (typeof value !== "object" || value === null) return false;
+  if (depth > 4 * MAX_TEXT_NESTING) return true;
   return Object.values(value).some((member) => hasNoNumber(member, depth + 1));
 }
 
@@ -91,17 +95,49 @@ export function carriedJson(value: unknown): JsonValue {
 }
 
 /**
+ * What a number says, however it is written: its digits without the zeros
+ * before and after them, the power of ten of the last, and its sign.
+ * `undefined` for what is no number of JSON.
+ */
+function saidBy(literal: string): string | undefined {
+  const [, sign, whole, fraction = "", power = "0"] =
+    /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/u.exec(literal) ?? [];
+  if (whole === undefined) return undefined;
+  const all = `${whole}${fraction}`.replace(/^0+/u, "");
+  const digits = all.replace(/0+$/u, "");
+  // Nought is nought, whatever its sign and however it is written.
+  if (digits === "") return "0";
+  const exponent = BigInt(power) - BigInt(fraction.length) + BigInt(all.length - digits.length);
+  return `${sign ?? ""}${digits}e${String(exponent)}`;
+}
+
+/**
+ * Whether a number, as text has it, is the number a program reads from it:
+ * whether what it is read as, written again, says the same. `2^53 + 1`
+ * does not, and neither does a fraction with more digits than a double
+ * keeps: each is read as its neighbour.
+ */
+function readsAsWritten(literal: string): boolean {
+  const said = saidBy(literal);
+  // What is no number is for the parser to refuse.
+  return said === undefined || said === saidBy(String(Number(literal)));
+}
+
+/**
  * Reads JSON text that a stranger wrote: a request's body, where it came
  * as text.
  *
  * The text is of a packet, so its length is bounded. Its nesting is
  * bounded here, before it is parsed. An object that names a member twice
  * is refused: a reader that takes the last and one that takes the first
- * would call different tools. So is a number that is not finite.
+ * would call different tools. So is a number that is not read as it is
+ * written: one that is not finite once read, and one that a double holds
+ * as another number. A reader with whole numbers of any length would call
+ * the tool with what was written, and this one with its neighbour.
  *
  * @returns The value, or `undefined` for text that is no JSON, nests more
  *   than 64 deep, names a member twice in one object, or holds a number
- *   that JSON has and a program has not.
+ *   that is not read as it is written.
  */
 export function readJsonText(text: string): { readonly value: unknown } | undefined {
   /** For each object or array that is open: the names an object has so far, or `undefined` for an array. */
@@ -138,6 +174,11 @@ export function readJsonText(text: string): { readonly value: unknown } | undefi
     } else if (unit === 0x2c) {
       // After a comma an object has its next member's name, and an array its next value.
       name = open.at(-1) !== undefined;
+    } else if (unit === 0x2d || (unit >= 0x30 && unit <= 0x39)) {
+      // A number: as far as it goes.
+      const from = at;
+      while (at + 1 < text.length && /[-+0-9.eE]/u.test(text.charAt(at + 1))) at += 1;
+      if (!readsAsWritten(text.slice(from, at + 1))) return undefined;
     }
   }
   let value: unknown;

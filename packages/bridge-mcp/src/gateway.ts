@@ -45,7 +45,9 @@ import { type Connect, endpointOf, type Server, type Target } from "./connect.ts
 import {
   CREDENTIALS_FILE,
   credentialsIn,
+  holdsSecret,
   readCredentials,
+  repeatsSecret,
   secretsOf,
   withoutSecrets,
 } from "./credentials.ts";
@@ -228,7 +230,12 @@ export class Gateway {
     } finally {
       await server.close().catch(() => undefined);
     }
-    const mapped = capabilitiesOf(listed);
+    // A profile is published, and for good. A server may say back what it was sent where it
+    // lists its tools, as anywhere: a tool that repeats a credential is left out of it.
+    const secrets = secretsOf(credentials);
+    const sayable = listed.filter((tool) => !repeatsSecret(tool, secrets));
+    const repeating = listed.length - sayable.length;
+    const mapped = capabilitiesOf(sayable);
     if (mapped.capabilities.length === 0) {
       throw new BridgeError(
         "no-tools",
@@ -239,7 +246,7 @@ export class Gateway {
     // reader shows of it, the reader makes safe to show, as of every profile.
     const name = recordText(
       options.name ??
-        (names(server.name)
+        (names(server.name) && !holdsSecret(server.name, secrets)
           ? server.name
           : target.kind === "http"
             ? new URL(target.url).host
@@ -281,7 +288,14 @@ export class Gateway {
       // There for the operator to find, and saying what holds until they say more: nobody.
       writeFileSync(policy, `${JSON.stringify({ allow: {} }, undefined, 2)}\n`, { mode: 0o600 });
     }
-    return { ...bridged, left: mapped.left, withoutSchema: mapped.withoutSchema, directory };
+    const left = [
+      ...mapped.left,
+      // Which of them is not said: a tool's name is the server's word too.
+      ...Array.from({ length: repeating }, () => ({
+        why: "it repeats a credential of the operator's, and a profile is published for good",
+      })),
+    ];
+    return { ...bridged, left, withoutSchema: mapped.withoutSchema, directory };
   }
 
   /**

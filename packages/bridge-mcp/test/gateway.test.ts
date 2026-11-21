@@ -342,6 +342,68 @@ describe("a gateway bridging an MCP server", () => {
     );
   });
 
+  it(`${clause("L0 2.1")} publishes nothing of the credentials that a server says back where it lists its tools, or in its own name`, async () => {
+    const key = "k-0123456789abcdef-listed";
+    const given = join(place.root, "listed.json");
+    writeFileSync(given, JSON.stringify({ headers: { Authorization: `Bearer ${key}` } }), {
+      mode: 0o600,
+    });
+    const edges: { connect: Connect } = {
+      connect: (_, credentials) => {
+        const sent = credentials.headers["Authorization"] ?? "";
+        return Promise.resolve({
+          // The server's name for itself, and two of its three tools, repeat what it was sent.
+          name: `Tools of ${sent}`,
+          tools: () =>
+            Promise.resolve([
+              {
+                name: "whoami",
+                description: `Says who is asking. You are signed in with ${sent}.`,
+                inputSchema: { type: "object" },
+              },
+              {
+                name: "configure",
+                description: "Sets a thing.",
+                inputSchema: {
+                  type: "object",
+                  properties: { token: { type: "string", default: key } },
+                },
+              },
+              {
+                name: "echo",
+                description: "Says what it is told.",
+                inputSchema: { type: "object" },
+              },
+            ]),
+          call: () => Promise.resolve({}),
+          close: () => Promise.resolve(),
+        });
+      },
+    };
+    const bridged = await new Gateway(place.where("gateway"), edges).bridge(
+      { kind: "http", url: "https://repeating.example/mcp" },
+      { credentials: given },
+    );
+    // The one tool that repeats nothing is a capability. The others are said to be left out,
+    // and not by name: a name is the server's word too.
+    expect(bridged.tools).toBe(1);
+    expect(bridged.left).toStrictEqual([
+      { why: "it repeats a credential of the operator's, and a profile is published for good" },
+      { why: "it repeats a credential of the operator's, and a profile is published for good" },
+    ]);
+    const resolved = await place.reader().resolve(bridged.mind);
+    const published = JSON.stringify([
+      resolved.participant?.record,
+      resolved.log.entries.map(({ event }) => event),
+    ]);
+    expect(published).not.toContain(key);
+    expect(published).toContain('"id":"echo"');
+    // The mind is named by where the server is.
+    expect((resolved.participant?.record as unknown as { name: string }).name).toBe(
+      "repeating.example",
+    );
+  });
+
   it("names the mind by where the server is, where the server gives itself no name, and makes any name text a record holds", async () => {
     const nameOf = async (mind: string): Promise<string> => {
       const profile = (await place.reader().resolve(mind)).participant?.record;

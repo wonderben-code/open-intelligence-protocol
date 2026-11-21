@@ -239,6 +239,110 @@ describe("what a server says back of the credentials", () => {
     expect(secretsOf(NONE)).toStrictEqual([]);
   });
 
+  it("is searched for a parameter of the query as the gateway itself writes it in a URL, in either case of its escapes", () => {
+    // The characters a form writes otherwise than a path does: a space, and five signs.
+    const key = "k~ey!with'(signs)*and a space";
+    const found = secretsOf({ ...NONE, query: { api_key: key } });
+    // As the gateway adds a parameter to the address it asks at, which a server says back.
+    const url = new URL("https://tools.example/mcp");
+    url.searchParams.append("api_key", key);
+    expect(url.search).not.toContain(encodeURIComponent(key));
+    const written = url.search.slice("?api_key=".length);
+    expect(holdsSecret(`Cannot POST /mcp${url.search}`, found)).toBe(true);
+    expect(withoutSecrets(`Cannot POST /mcp${url.search}`, found)).toBe(
+      `Cannot POST /mcp?api_key=${WITHHELD}`,
+    );
+    // A server may write the escapes in lower case, or as a path writes them.
+    const lower = written.replace(/%[0-9A-F]{2}/gu, (escape) => escape.toLowerCase());
+    expect(lower).not.toBe(written);
+    for (const said of [written, lower, encodeURIComponent(key)]) {
+      expect(holdsSecret(`asked at ?api_key=${said}`, found), said).toBe(true);
+    }
+  });
+
+  it("is searched for a secret that is part of a word, inside what base64 holds, as JSON writes it and in hexadecimal", () => {
+    const secret = "s3cr3t-0f-th3-s3ss10n";
+    const quoted = 'pass"word\\with-marks';
+    const found = secretsOf({
+      ...NONE,
+      headers: {
+        Cookie: `sid=${secret}; theme=dark`,
+        "X-Auth": `token=${secret}`,
+        Authorization: `Digest username="u", response="${quoted}"`,
+      },
+    });
+    // The secret alone, in a server's words, though it stood in the middle of a value.
+    expect(holdsSecret(`no session ${secret} is open`, found)).toBe(true);
+    expect(found).not.toContain("theme");
+    expect(found).not.toContain("dark");
+    // A dump of the request in base64 holds it at whichever of three places it fell.
+    for (const before of ["", "x", "xy", "GET /mcp\r\nCookie: sid="]) {
+      const dump = Buffer.from(`${before}${secret}; and what follows`).toString("base64");
+      expect(holdsSecret(`the request was ${dump}`, found), before).toBe(true);
+    }
+    // As JSON text writes a value with a quotation mark and a backslash in it.
+    expect(holdsSecret(JSON.stringify({ said: quoted }), found)).toBe(true);
+    // In hexadecimal, in either case.
+    const hex = Buffer.from(secret).toString("hex");
+    expect(holdsSecret(`key ${hex}`, found)).toBe(true);
+    expect(holdsSecret(`key ${hex.toUpperCase()}`, found)).toBe(true);
+    // What holds none of it holds none of it.
+    expect(holdsSecret("The theme is dark, and the session is open.", found)).toBe(false);
+    expect(
+      holdsSecret(Buffer.from("Nothing of the operator's is in here.").toString("base64"), found),
+    ).toBe(false);
+  });
+
+  it("is not searched for what the operator says is no secret: a version, a region, a word of the environment", () => {
+    const file = write(CREDENTIALS_FILE, {
+      headers: { Authorization: "Bearer sk-live-0123456789abcdef" },
+      env: { API_TOKEN: "t0ken-of-the-env" },
+      notSecret: {
+        headers: { "X-Api-Version": "2024-10-01" },
+        query: { "api-version": "2024-10-01", region: "eu-central-1" },
+        env: { NODE_ENV: "production" },
+      },
+    });
+    const read = credentialsIn(file);
+    // All of it is sent, as before.
+    expect(read).toStrictEqual({
+      headers: { "X-Api-Version": "2024-10-01", Authorization: "Bearer sk-live-0123456789abcdef" },
+      query: { "api-version": "2024-10-01", region: "eu-central-1" },
+      env: { NODE_ENV: "production", API_TOKEN: "t0ken-of-the-env" },
+      open: {
+        headers: ["X-Api-Version"],
+        query: ["api-version", "region"],
+        env: ["NODE_ENV"],
+      },
+    });
+    const found = secretsOf(read);
+    // A result that says where it ran, and of which version, is passed on.
+    expect(
+      repeatsSecret({ text: "Served from eu-central-1 in production, API 2024-10-01." }, found),
+    ).toBe(false);
+    expect(repeatsSecret({ text: "Your token is t0ken-of-the-env." }, found)).toBe(true);
+    expect(holdsSecret("sk-live-0123456789abcdef", found)).toBe(true);
+    // Listed nowhere as no secret, the same words are searched for.
+    expect(
+      holdsSecret("in production", secretsOf({ ...NONE, env: { NODE_ENV: "production" } })),
+    ).toBe(true);
+  });
+
+  it("takes no file in which a name is a secret and no secret at once, or in which what is no secret is no such list", () => {
+    for (const [wrong, why] of [
+      [{ query: { region: "a" }, notSecret: { query: { region: "b" } } }, "is sent once"],
+      [{ notSecret: [] }, "is no credentials"],
+      [{ notSecret: "none" }, "is no credentials"],
+      [{ notSecret: { cookies: {} } }, "under `notSecret`"],
+      [{ notSecret: { query: { "bad name": "x" } } }, "at place 1, under `notSecret`"],
+      [{ notSecret: { headers: { Host: "x" } } }, "at place 1, under `notSecret`"],
+    ] as const) {
+      const file = write(CREDENTIALS_FILE, wrong);
+      expect(() => credentialsIn(file), JSON.stringify(wrong)).toThrow(UsageError);
+      expect(() => credentialsIn(file), JSON.stringify(wrong)).toThrow(why);
+    }
+  });
+
   it("is passed on with each credential taken out, the whole value before a word of it", () => {
     expect(
       withoutSecrets(

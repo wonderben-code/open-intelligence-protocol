@@ -519,17 +519,16 @@ export class Dealings {
     }
     let held = 0;
     for (const [author, delegations] of asked) {
-      let entries;
-      let home = "";
+      let read;
       try {
-        const read = await lookup.feed(author);
-        ({ entries } = read.feed);
-        home = read.sources[0]?.home ?? "";
+        read = await lookup.feed(author);
       } catch (error) {
         // A mind with no home has no feed, and has published nothing there.
         if (error instanceof OipError && error.code === "not-found") continue;
         throw error;
       }
+      const { entries } = read.feed;
+      const home = read.sources[0]?.home ?? "";
       let fetched = 0;
       for (const { entry } of entries) {
         if (entry.objectType !== "Revocation" || this.#revoked.has(entry.object)) continue;

@@ -508,6 +508,106 @@ describe("the operator's checks", () => {
     }
   });
 
+  it(`${clause("L0 2.1")} are asked before anything is read for a requester: a mind they do not name, sending for another they do not name, has no feed fetched for it`, async () => {
+    // What the gateway's own mind asks of the network, by the path of each request.
+    const asked: string[] = [];
+    const watched = (): Gateway =>
+      new Gateway(
+        place.where("gateway", {
+          fetch: (request) => {
+            asked.push(new URL(request.url).pathname);
+            return fetch(request);
+          },
+        }),
+        { connect: tools.connect },
+      );
+    const feeds = (): string[] => asked.filter((path) => path.endsWith("/feed"));
+    const opened = await place.mind("firm");
+    let stranger: string;
+    let named: string;
+    try {
+      // Two minds the operator has named for nothing: one sends for the other, by a sound chain.
+      const delegation = await opened.mind.delegate({
+        delegate: boris,
+        command: "/oip/send",
+        expires: "2099-01-01T00:00:00Z",
+      });
+      const forTheFirm = (words: string): Promise<string> =>
+        call("boris", "echo", { text: words }, { onBehalfOf: { mind: firm, chain: [delegation] } });
+      stranger = await forTheFirm("For a firm nobody named.");
+      const calls = tools.calls.length;
+      const did = await watched().relay(ENDPOINT);
+      expect(did).toMatchObject({ called: [], declined: [stranger], failed: [] });
+      expect(tools.calls).toHaveLength(calls);
+      expect(feeds()).toStrictEqual([]);
+      expect((await answers("boris")).map(({ verb }) => verb)).toStrictEqual(["decline"]);
+      // Once the operator names the firm, its feed is what is read before its delegate is served.
+      allow({ "*": [firm] });
+      named = await forTheFirm("For a firm the operator named.");
+      expect(await watched().relay(ENDPOINT)).toMatchObject({ called: [named], declined: [] });
+      expect(feeds().length).toBeGreaterThan(0);
+      expect((await answers("boris")).map(({ verb }) => verb)).toStrictEqual(["deliver"]);
+    } finally {
+      keepRecords(opened);
+      opened.mind.close();
+      allow({ "*": [amina] });
+    }
+  });
+
+  it("let no request that cannot be judged keep the others waiting: what a pass could not deal with stands behind what was tried less often", async () => {
+    const opened = await place.mind("firm");
+    try {
+      allow({ "*": [firm, amina] });
+      const delegation = await opened.mind.delegate({
+        delegate: boris,
+        command: "/oip/send",
+        expires: "2099-01-01T00:00:00Z",
+      });
+      // The oldest request is one whose authority cannot be judged: the firm's feed cannot be read.
+      const unjudged = await call(
+        "boris",
+        "echo",
+        { text: "For the firm." },
+        { onBehalfOf: { mind: firm, chain: [delegation] } },
+      );
+      const hers = await call("amina", "echo", { text: "Mine." });
+      const state = { reading: false };
+      const unread = (): Gateway =>
+        new Gateway(
+          place.where("gateway", {
+            fetch: (request) => {
+              if (!new URL(request.url).pathname.endsWith("/feed")) return fetch(request);
+              state.reading = true;
+              return Promise.reject(new TypeError("fetch failed"));
+            },
+          }),
+          { connect: tools.connect },
+        );
+      // A pass whose time is spent once it has tried the feed: it got to the oldest alone.
+      const first = await unread().relay(ENDPOINT, () => state.reading);
+      expect(first.called).toStrictEqual([]);
+      expect(first.failed.map(({ packet }) => packet)).toStrictEqual([unjudged]);
+      // The next pass begins with the request that was not tried yet, though it is the younger.
+      state.reading = false;
+      const second = await unread().relay(ENDPOINT, () => state.reading);
+      expect(second.called).toStrictEqual([hers]);
+      expect(second.failed.map(({ packet }) => packet)).toStrictEqual([unjudged]);
+      expect(await answer("amina")).toMatchObject({ verb: "deliver", replyTo: hers });
+      // What is written of the request that waits: how often it was tried, and nothing else.
+      expect(new Store<unknown>(join(directory, "calls")).get(unjudged)).toStrictEqual({
+        state: "waiting",
+        tries: 2,
+      });
+      // With the feed there again, it is judged and called.
+      expect(await relay()).toMatchObject({ called: [unjudged], failed: [] });
+      expect((await answers("boris")).map(({ verb }) => verb)).toStrictEqual(["deliver"]);
+    } finally {
+      keepRecords(opened);
+      opened.mind.close();
+      allow({ "*": [amina] });
+    }
+  });
+
   it("are read before any tool is called: with checks that cannot be read, the requests wait", async () => {
     const id = await call("amina", "echo", { text: "Wait for me." });
     const calls = tools.calls.length;
@@ -747,6 +847,26 @@ describe("a call of a tool", () => {
     );
     // And the request is done with.
     expect(await relay()).toMatchObject({ called: [], sent: [] });
+  });
+
+  it("is not made where what is written of the request cannot be read: it may be that the tool was being called", async () => {
+    const id = await call("amina", "echo", { text: "Send the money, once." });
+    // A pass wrote down that it was calling, and the file is damaged since.
+    const calls = join(directory, "calls");
+    new Store<unknown>(calls).put(id, { state: "calling" });
+    const file = join(calls, `${fileNameOf(id)}.json`);
+    expect(existsSync(file)).toBe(true);
+    writeFileSync(file, '{"key":');
+    expect(new Store<unknown>(calls).get(id)).toBeUndefined();
+    const before = tools.calls.length;
+    const did = await relay();
+    expect(did).toMatchObject({ called: [], failed: [] });
+    expect(tools.calls).toHaveLength(before);
+    const said = await answer("amina");
+    expect(said).toMatchObject({ verb: "error", replyTo: id });
+    expect((said.content as { body: string }).body).toContain(
+      "It does not know whether the tool ran, and does not call it a second time.",
+    );
   });
 
   it("is not made a second time where it did not end as a call does", async () => {

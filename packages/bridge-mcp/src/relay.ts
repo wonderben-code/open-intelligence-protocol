@@ -110,6 +110,15 @@ interface Part {
 /** What the gateway has written down of a request. */
 type Call =
   | {
+      /**
+       * The request could not be dealt with by the passes that tried: a feed
+       * the gateway reads before it acts, or the server, could not be had.
+       * It waits, behind what has been tried less often.
+       */
+      readonly state: "waiting";
+      readonly tries: number;
+    }
+  | {
       /** The tool is about to be called, or was being called when a pass stopped. */
       readonly state: "calling";
     }
@@ -262,8 +271,17 @@ export class Relay {
       if (!still.has(key) && !this.#arrivals.has(key)) this.#calls.delete(key);
     }
     const policy = readPolicy(this.#dir);
+    // What earlier passes could not deal with stands behind what has been tried less often, and
+    // within that the oldest is first: a request that cannot be judged keeps nobody else waiting.
+    const tries = (id: string): number => {
+      const noted = this.#calls.get(id);
+      return noted?.state === "waiting" ? noted.tries : 0;
+    };
+    const inTurn = waiting
+      .map((kept, place) => ({ kept, place, tried: tries(kept.id) }))
+      .sort((a, b) => a.tried - b.tried || a.place - b.place);
     try {
-      for (const kept of waiting) {
+      for (const { kept, tried } of inTurn) {
         if (this.#edges.spent?.() === true) break;
         try {
           await this.#handle(kept, policy);
@@ -272,6 +290,11 @@ export class Relay {
           // What went wrong may hold what a server said: nothing of the credentials is noted.
           const said = error instanceof Error ? error.message : String(error);
           this.#did.failed.push({ packet: kept.id, message: withoutSecrets(said, this.#secrets) });
+          // How often it was tried, unless something else is written of it by now: that its
+          // tool is being called, or its answer.
+          if (!this.#calls.has(kept.id) || this.#calls.get(kept.id)?.state === "waiting") {
+            this.#calls.put(kept.id, { state: "waiting", tries: tried + 1 });
+          }
         }
       }
     } finally {
@@ -296,6 +319,27 @@ export class Relay {
   }
 
   /**
+   * Whether the delegations a packet was sent under stand now.
+   *
+   * @param sentFor - The mind the packet was sent for, as its chain said when it came.
+   * @throws What `Mind.holdRevocations` throws, where the feed of a
+   *   delegation's author cannot be read, or the pass's time is spent:
+   *   nothing was shown either way, and the request waits.
+   */
+  async #stands(kept: KeptPacket, sentFor: string): Promise<boolean> {
+    const { packet } = kept;
+    // Layer 1, 11.5: an author publishes its revocations in its feed. Read before the gateway
+    // acts on the delegate's word, and not only when somebody sends them. The reading keeps to
+    // the pass's time.
+    await this.#mind.holdRevocations(packet, {
+      ...(this.#edges.spent === undefined ? {} : { spent: this.#edges.spent }),
+    });
+    return (
+      (await this.#mind.delegationsStand(packet)) && (await this.#mind.sentFor(packet)) === sentFor
+    );
+  }
+
+  /**
    * The minds a request has the authority of, as the gateway judges it at
    * the moment it acts: the sender, and the mind the packet was sent for,
    * where the delegations that say so stand now.
@@ -304,15 +348,14 @@ export class Relay {
    *   delegation's author cannot be read: nothing was shown either way, and
    *   the request waits.
    */
-  async #authority(kept: KeptPacket): Promise<string[]> {
-    const { from, sentFor, packet } = kept;
+  async #authority(kept: KeptPacket, policy: Policy, tool: string): Promise<string[]> {
+    const { from, sentFor } = kept;
     if (sentFor === undefined) return [from];
-    // Layer 1, 11.5: an author publishes its revocations in its feed. Read before the gateway
-    // acts on the delegate's word, and not only when somebody sends them.
-    await this.#mind.holdRevocations(packet);
-    const stands =
-      (await this.#mind.delegationsStand(packet)) && (await this.#mind.sentFor(packet)) === sentFor;
-    return stands ? [from, sentFor] : [from];
+    // The policy is asked first. Where the tool is open to neither mind, nothing is read for
+    // them: a stranger with two minds of its own, one sending for the other, has the gateway
+    // read no feed.
+    if (!allows(policy, tool, [from]) && !allows(policy, tool, [sentFor])) return [from];
+    return (await this.#stands(kept, sentFor)) ? [from, sentFor] : [from];
   }
 
   /** Deals with one packet that reached the bridged mind. */
@@ -329,7 +372,9 @@ export class Relay {
       await this.#finish(kept, before, false);
       return;
     }
-    if (before?.state === "calling") {
+    // Something is written of the request that cannot be read: it may be that its tool was
+    // being called. "Not read" is not taken for "not there", and the tool is not called.
+    if (before?.state === "calling" || (before === undefined && this.#calls.has(id))) {
       // A pass stopped while the tool was being called. It is not called again.
       await this.#answer(kept, {
         state: "answered",
@@ -363,7 +408,7 @@ export class Relay {
     }
     // The requester's authority: its own, and that of the mind it was sent for, where a chain
     // of delegations that covers sending says so (Layer 1, 11.2) and stands now.
-    const minds = await this.#authority(kept);
+    const minds = await this.#authority(kept, policy, asked.tool);
     if (!allows(policy, asked.tool, minds)) {
       this.#did.declined.push(id);
       await this.#answer(kept, {

@@ -78,7 +78,14 @@ import type { Status } from "@oip/web";
 
 import { type Clock, Lookup, type LookupOptions, type Resolved, systemClock } from "./lookup.ts";
 import { Memory } from "./memory.ts";
-import { type Acting, Dealings, type Fields, type Grant, type Sightings } from "./dealings.ts";
+import {
+  type Acting,
+  Dealings,
+  type Fields,
+  type Grant,
+  type RevocationReading,
+  type Sightings,
+} from "./dealings.ts";
 import {
   type Delivery,
   type Inbox,
@@ -1257,12 +1264,20 @@ export class Mind {
    * anyone can give out a record they have read under a signature that is
    * nobody's. A mind with no home has no feed.
    *
+   * Only a `Revocation` of a delegation that was asked about is held. What
+   * else a feed lists as one is fetched once, and not kept.
+   *
+   * @param reading - How far the reading goes: a time to keep to, and how
+   *   many Revocations of one feed are fetched. Default: 64 of a feed.
    * @returns How many Revocations were fetched and held.
    * @throws What `Lookup.feed` and `Lookup.record` throw, where a feed or
-   *   a record it lists cannot be had: nothing was shown either way.
+   *   a record it lists cannot be had. TransportError `timeout` where the
+   *   reading was given up, and OipError `too-large` where a feed lists
+   *   more than was to be fetched: read again for the rest. In each case
+   *   nothing was shown either way.
    */
-  holdRevocations(record: unknown): Promise<number> {
-    return this.#dealings.holdRevocations(record);
+  holdRevocations(record: unknown, reading?: RevocationReading): Promise<number> {
+    return this.#dealings.holdRevocations(record, reading);
   }
 
   /**

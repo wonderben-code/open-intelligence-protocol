@@ -816,6 +816,87 @@ describe(`${clause("L1 11.5")} a verifier that looks before it acts`, () => {
     expect(await agent.sentFor(arrived?.packet)).toBe(principal.address);
   });
 
+  it(`${clause("L1 11.5")} keeps of a feed only the Revocations that bear on what was asked, and reads so many of it and no more`, async () => {
+    const { amina, assistant, agent } = await cast();
+    const grant = (command: string) =>
+      amina.delegate({ delegate: assistant.address, command, expires: FAR });
+    const asked = await grant("/oip/sign/Intent");
+    // Five more delegations, each taken back: none of them is what the record rests on.
+    for (let index = 0; index < 5; index += 1) {
+      world.clock.at = at(1100 + index);
+      await amina.revoke(await grant(`/oip/sign/Offer`));
+    }
+    world.clock.at = at(1200);
+    const wanted = await assistant.intent(
+      { author: amina.address, want: "A lease translated." },
+      { chain: [asked] },
+    );
+    world.clock.at = at(1300);
+    const fetches = (): number => world.asked.filter((line) => line.includes("/obj/")).length;
+    // A reading that fetches three of a feed at most says that there is more, and holds nothing.
+    const before = fetches();
+    expect(await refusal(() => agent.holdRevocations(wanted, { most: 3 }))).toBe("oip: too-large");
+    expect(fetches() - before).toBe(3);
+    expect(agent.records().map(({ type }) => type)).not.toContain("Revocation");
+    // Read again, it goes on where it was: what it fetched before is not fetched again.
+    expect(await agent.holdRevocations(wanted, { most: 3 })).toBe(0);
+    expect(fetches() - before).toBe(5);
+    // None of the five bears on the delegation asked about, and none is held.
+    expect(agent.records().map(({ type }) => type)).not.toContain("Revocation");
+    expect(await agent.delegationsStand(wanted)).toBe(true);
+    expect(await agent.holdRevocations(wanted)).toBe(0);
+    expect(fetches() - before).toBe(5);
+    // One that does bear on it is held.
+    world.clock.at = at(1400);
+    await amina.revoke(asked);
+    world.clock.at = at(1500);
+    expect(await agent.holdRevocations(wanted)).toBe(1);
+    expect(agent.records().filter(({ type }) => type === "Revocation")).toHaveLength(1);
+    expect(await agent.delegationsStand(wanted)).toBe(false);
+    // A record that rests on one of the five finds its Revocation, though it was passed over before.
+    const [offering] = amina
+      .records()
+      .filter((record): record is Delegation => record.type === "Delegation")
+      .filter(({ command }) => command === "/oip/sign/Offer");
+    if (offering === undefined) throw new Error("no such delegation");
+    agent.hold(offering);
+    const offered = await assistant.sign(
+      {
+        oip: "1",
+        type: "Offer",
+        author: amina.address,
+        created: T(1500),
+        provides: "A room.",
+        terms: { summary: "For a week." },
+      },
+      [offering],
+    );
+    expect(await agent.holdRevocations(offered)).toBe(1);
+    expect(await agent.delegationsStand(offered)).toBe(false);
+  });
+
+  it("gives a reading up where its caller's time is spent, before the next record is fetched", async () => {
+    const { amina, assistant, agent } = await cast();
+    const sending = await amina.delegate({
+      delegate: assistant.address,
+      command: "/oip/sign/Intent",
+      expires: FAR,
+    });
+    world.clock.at = at(1100);
+    await amina.revoke(sending);
+    world.clock.at = at(1200);
+    const wanted = await assistant.intent(
+      { author: amina.address, want: "A lease translated." },
+      { chain: [sending] },
+    );
+    const before = world.asked.filter((line) => line.includes("/obj/")).length;
+    expect(await refusal(() => agent.holdRevocations(wanted, { spent: () => true }))).toBe(
+      "transport: timeout",
+    );
+    expect(world.asked.filter((line) => line.includes("/obj/")).length).toBe(before);
+    expect(await agent.holdRevocations(wanted, { spent: () => false })).toBe(1);
+  });
+
   it("asks of a record, and has nothing to read for what is none", async () => {
     const { amina, agent } = await cast();
     const resting = (...authority: unknown[]) => ({ proof: [{ authority }] });

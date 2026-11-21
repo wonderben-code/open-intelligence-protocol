@@ -67,7 +67,14 @@ export {
   type PublicJwk,
   verifySignatures,
 } from "./signature.ts";
-export { BridgeError, type Bridged, Gateway, type GatewayEdges, PROTOCOL } from "./gateway.ts";
+export {
+  BridgeError,
+  type Bridged,
+  Gateway,
+  type GatewayEdges,
+  PROTOCOL,
+  RELAY_HOLD_FILE,
+} from "./gateway.ts";
 export {
   type Asked,
   type Held,

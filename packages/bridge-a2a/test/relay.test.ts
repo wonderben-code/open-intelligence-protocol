@@ -7,11 +7,12 @@
  * A2A says an agent answers: with a message, or with a task in a state.
  */
 
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { contentId, type JsonObject, sha256, sha256Digest } from "@oip/core";
 import { judgeRecord } from "@oip/identity";
-import { Home, Kept, type Machine, openMind, Store } from "@oip/local";
+import { Home, Kept, type Machine, openMind, Store, UsageError } from "@oip/local";
 import type { Packet } from "@oip/schema";
 import { clause } from "@oip/testkit";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -23,6 +24,7 @@ import {
   MAX_FETCHED,
   MAX_OPEN_TASKS,
   OIP_EXTENSION,
+  RELAY_HOLD_FILE,
   type Relayed,
 } from "../src/index.ts";
 import { cardOf, Place, served } from "./harness.ts";
@@ -1615,5 +1617,71 @@ describe("a gateway asked to relay", () => {
     await expect(gateway().relay("https://unknown.example")).rejects.toThrow(
       "is not an agent this gateway bridges",
     );
+  });
+
+  it("relays for a bridged mind one pass at a time: a second pass is refused while the first runs", async () => {
+    await inbox();
+    const request = await send(bridged, "translate");
+    let second: Promise<unknown> | undefined;
+    const during: Agent = Object.create(lexis) as Agent;
+    Object.defineProperty(during, "ask", {
+      value: (asked: Parameters<Agent["ask"]>[0]) => {
+        // While the agent is asked, another pass begins for the same mind.
+        second ??= relay().then(
+          () => "relayed",
+          (error: unknown) => error,
+        );
+        return lexis.ask(asked);
+      },
+    });
+    agents[LEXIS] = during;
+    let did: Relayed;
+    try {
+      did = await relay();
+    } finally {
+      agents[LEXIS] = lexis;
+    }
+    expect(did.passed).toStrictEqual([request]);
+    const refused = await second;
+    expect(refused).toBeInstanceOf(UsageError);
+    expect((refused as Error).message).toContain("another process relays for this bridged mind");
+    // One request was passed on once, and one Receipt signed.
+    expect(did.receipts).toHaveLength(1);
+    expect((await inbox()).map(({ verb, replyTo }) => [verb, replyTo])).toStrictEqual([
+      ["deliver", request],
+    ]);
+    // The hold is let go with the pass.
+    expect(existsSync(join(agentDir(LEXIS), RELAY_HOLD_FILE))).toBe(false);
+    expect(await relay()).toMatchObject({ passed: [], receipts: [] });
+  });
+
+  it("passes nothing more on once another process has its hold: a pass asks before each piece of its work", async () => {
+    await inbox();
+    const first = await send(bridged, "translate");
+    const second = await send(bridged, "translate");
+    const file = join(agentDir(LEXIS), RELAY_HOLD_FILE);
+    const taken: Agent = Object.create(lexis) as Agent;
+    Object.defineProperty(taken, "ask", {
+      value: (asked: Parameters<Agent["ask"]>[0]) => {
+        // While the first request is with the agent, another process takes the hold over.
+        writeFileSync(file, "1 0123456789abcdef01234567\n");
+        return lexis.ask(asked);
+      },
+    });
+    agents[LEXIS] = taken;
+    let did: Relayed;
+    try {
+      did = await relay();
+    } finally {
+      agents[LEXIS] = lexis;
+    }
+    // What was under way ended as it would. The second request was not begun.
+    expect(did.passed).toStrictEqual([first]);
+    // What is the other's is left to it.
+    expect(readFileSync(file, "utf8")).toBe("1 0123456789abcdef01234567\n");
+    rmSync(file);
+    // The next pass has the second.
+    expect((await relay()).passed).toStrictEqual([second]);
+    await inbox();
   });
 });

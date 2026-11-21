@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { httpsOrigin, systemClock } from "@oip/client";
 import {
   fileNameOf,
+  hold,
   keepRecords,
   openMind,
   recordText,
@@ -85,6 +86,9 @@ const AGENT_FILE = "agent.json";
 /** The longest name and summary a profile carries (Layer 1, 16.1). */
 const MAX_NAME = 128;
 const MAX_SUMMARY = 1024;
+
+/** The name of the file that says a process relays for a bridged mind, in the mind's directory. */
+export const RELAY_HOLD_FILE = "relay.hold";
 
 /** A gateway, in the directory of its own mind. */
 export class Gateway {
@@ -253,23 +257,36 @@ export class Gateway {
     if (bridged === undefined) {
       throw new UsageError(`${origin} is not an agent this gateway bridges: bridge it first`);
     }
-    const opened = await openMind({ edges: this.#where.edges, dir: this.#directory(origin) });
+    // One pass at a time for a bridged mind, whoever starts it: two that read one mailbox would
+    // each pass a request on, and each sign a Receipt for its task.
+    const directory = this.#directory(origin);
+    const held = hold(directory, RELAY_HOLD_FILE, "relays for this bridged mind");
     try {
-      const { ask, get } = this.#edges;
-      const clock = this.#where.edges.clock ?? systemClock;
-      return await new Relay(opened, bridged, {
-        ask,
-        get,
-        clock,
-        ...(spent === undefined ? {} : { spent }),
-      }).pass();
-    } finally {
+      const opened = await openMind({ edges: this.#where.edges, dir: directory });
       try {
-        // What the mind signed, it signed: its records are written down whatever became of the pass.
-        keepRecords(opened);
+        const { ask, get } = this.#edges;
+        const clock = this.#where.edges.clock ?? systemClock;
+        return await new Relay(opened, bridged, {
+          ask,
+          get,
+          clock,
+          spent: () => {
+            // Looked at where it lies, and not as it was a few seconds ago: a process that stood
+            // still for half a minute has lost its hold to another, and passes nothing more on.
+            held.beat();
+            return !held.held || spent?.() === true;
+          },
+        }).pass();
       } finally {
-        opened.mind.close();
+        try {
+          // What the mind signed, it signed: its records are written down whatever became of the pass.
+          keepRecords(opened);
+        } finally {
+          opened.mind.close();
+        }
       }
+    } finally {
+      held.release();
     }
   }
 }

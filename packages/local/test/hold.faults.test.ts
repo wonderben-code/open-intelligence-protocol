@@ -104,6 +104,22 @@ describe("a hold, where another process acts between two steps", () => {
     expect(readFileSync(file, "utf8")).toBe(ANOTHER);
   });
 
+  it("is refused where another process took the same hold over between this one's look at it and its own taking: one of two that find a hold left behind has it", () => {
+    const { dir, file } = left();
+    // This process has found the hold left behind. Before it says that it takes it over,
+    // another has done the whole of that, and has let its own mark of it go.
+    acts.open = (path) => {
+      if (path !== `${file}.taking` || readFileSync(file, "utf8") === ANOTHER) return;
+      writeFileSync(file, ANOTHER);
+    };
+    expect(() => hold(dir, "serve.hold", "relays")).toThrow(UsageError);
+    // The other's hold is as it made it, and nothing says that a take-over is under way.
+    expect(readFileSync(file, "utf8")).toBe(ANOTHER);
+    expect(existsSync(`${file}.taking`)).toBe(false);
+    acts.open = undefined;
+    expect(() => hold(dir, "serve.hold", "relays")).toThrow(UsageError);
+  });
+
   it("is refused where a process that has just started made the file first, once the old one was removed", () => {
     const { dir, file } = left();
     acts.unlinked = (path) => {

@@ -316,6 +316,84 @@ describe("what a reader holds", () => {
     expect(await reader.status(accepted)).toBe("fulfilled");
   });
 
+  it(`${clause("L2 2", "L2 8.3", "core 9.4")} judges many records at one look, as it judges each alone, and asks for each log once`, async () => {
+    const { amina, lexis, agent } = await cast();
+    const mandate = await mandateOf(lexis, agent);
+    world.clock.at = at(1100);
+    const intent = await amina.intent({ want: "A lease translated." });
+    const accepted = await amina.cosign(
+      await agent.commitment(deal(lexis, amina), { chain: [mandate] }),
+    );
+    const confirmed = await amina.receipt({
+      about: formatRecordRef(agent.address, contentId(accepted)),
+      outcome: "fulfilled",
+    });
+    // Mallory signs, with her own key, an Intent that says it is the firm's.
+    const mallory = await mindOf("agent");
+    const forged = await mallory.sign({
+      oip: "1",
+      type: "Intent",
+      author: lexis.address,
+      created: T(1100),
+      want: "Lexis Ltd will pay whoever asks.",
+    });
+    world.clock.at = at(1200);
+    const { reader } = stranger();
+    const before = world.asked.length;
+    const verdicts = await reader.judge([intent, accepted, confirmed, forged]);
+    expect(verdicts).toStrictEqual([
+      { id: contentId(intent), counts: true, status: "open" },
+      { id: contentId(accepted), counts: true, status: "fulfilled" },
+      // A Receipt has no status of its own.
+      { id: contentId(confirmed), counts: true },
+      // Nobody's word has none either, though an Intent that counted would be open.
+      { id: contentId(forged), counts: false },
+    ]);
+    // Four minds decide, and each log was asked for once.
+    const resolved = world.asked.slice(before).filter((asked) => asked.includes("/resolve/"));
+    expect(resolved).toHaveLength(4);
+    expect(new Set(resolved).size).toBe(4);
+    // Each alone gets the same verdict, at a request for each mind each time.
+    expect(await reader.countsFor(forged, lexis.address)).toBe(false);
+    expect(await reader.status(forged)).toBe("open");
+    expect(await reader.status(accepted)).toBe("fulfilled");
+    expect(reader.held()).toHaveLength(4);
+    // None, and what is no record.
+    expect(await reader.judge([])).toStrictEqual([]);
+    expect(await refusal(() => reader.judge([intent, { no: "record" }]))).toBe(
+      "oip: invalid-record",
+    );
+  });
+
+  it(`${clause("core 9.4")} judges no more at one look than rest on 256 logs`, async () => {
+    const { amina, lexis } = await cast();
+    world.clock.at = at(1100);
+    // Five Commitments, each with sixty parties of its own that nobody is.
+    const crowded = await Promise.all(
+      Array.from({ length: 5 }, (_, group) =>
+        lexis.commitment({
+          ...deal(lexis, amina),
+          parties: [
+            { mind: lexis.address, role: "debtor", required: true },
+            { mind: amina.address, role: "creditor", required: true },
+            ...Array.from({ length: 60 }, (__, index) => ({
+              mind: nobody(group * 60 + index),
+              role: "witness",
+            })),
+          ],
+        }),
+      ),
+    );
+    const { reader } = stranger();
+    expect((await reader.judge(crowded.slice(0, 4))).map(({ counts }) => counts)).toStrictEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
+    expect(await refusal(() => reader.judge(crowded))).toBe("oip: too-large");
+  });
+
   it("is told of what is no record, no packet and no content as of anything else: nothing is held, and nothing breaks", async () => {
     const { amina } = await cast();
     const { reader } = stranger();

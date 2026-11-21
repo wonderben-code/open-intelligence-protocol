@@ -162,12 +162,36 @@ describe.skipIf(CHROMIUM === undefined)("the Explorer in a browser", () => {
   it("reads the feed when its reader says so, and shows how each record stands", async () => {
     await page.getByRole("button", { name: "Read the feed" }).click();
     await page.locator("ol.entries").waitFor();
-    const entries = await page.locator("ol.entries > li > h3").allTextContents();
+    const entries = await page.locator("ol.entries > li > h4").allTextContents();
     expect(entries).toStrictEqual(["0. Intent satisfied", "1. Commitment fulfilled", "2. Receipt"]);
     expect(await page.textContent("ol.entries")).toContain(told.commitment);
+    // A reader who does not see the page is told in a line that it was read, and how far.
+    expect(
+      await page.locator("section[aria-labelledby=feed-title] [role=status]").textContent(),
+    ).toBe("3 of 3 entries read.");
+    // The button that was pressed has the focus still.
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe(
+      "Read the feed again",
+    );
     // And what a checkpoint over the feed must say, worked out here.
     const feed = (await page.textContent("section[aria-labelledby=feed-title]")) ?? "";
-    expect(feed).toContain("What a checkpoint over this feed says");
+    expect(feed).toContain("What a checkpoint over this feed must say");
+    // Whose word each record is, and what a status is judged by.
+    expect(feed).toContain(
+      `It counts for its author, ${told.cast["amina"] ?? ""}, whose feed this is.`,
+    );
+    expect(feed).toContain("from the records this page has read and from nothing else");
+    // The Commitment is the agent's, signed for the firm under the firm's delegation: whether
+    // the firm took that back is on the firm's feed, which was not read.
+    const promised = page.locator("ol.entries > li").nth(1);
+    expect(await promised.textContent()).toContain(
+      `A delegate signed it, under a delegation of ${told.cast["lexis-ltd"] ?? ""}`,
+    );
+    expect(await promised.textContent()).toContain("its feed was not read here whole");
+    expect(await promised.locator("a").first().getAttribute("href")).toBe(
+      `#/mind/${told.cast["lexis-ltd"] ?? ""}`,
+    );
+    expect(feed).toContain(`${LOCAL.host}: answered`);
     expect(feed).toMatch(/Merkle rootbciq[a-z2-7]{52}/u);
     // The homes were asked now, and not before.
     expect(asked).toContain(LOCAL.host);
@@ -175,10 +199,23 @@ describe.skipIf(CHROMIUM === undefined)("the Explorer in a browser", () => {
     const shot = process.env["OIP_EXPLORER_SHOT"];
     if (shot !== undefined) await page.screenshot({ path: shot, fullPage: true });
     // The record itself can be read, as text.
-    await page.locator("ol.entries > li").nth(1).locator("details > summary").first().click();
-    expect(await page.locator("ol.entries > li").nth(1).locator("pre").textContent()).toContain(
-      '"type": "Commitment"',
-    );
+    // It is laid out only once its reader opens it.
+    expect(await promised.locator("pre").count()).toBe(0);
+    await promised.locator("details:not(.why) > summary").click();
+    expect(await promised.locator("pre").textContent()).toContain('"type": "Commitment"');
+    // The reason beside a status is the one for the type of the record that was read.
+    const why = promised.locator("details.why").last();
+    expect(await why.locator("summary").textContent()).toBe("Why: the status of entry 1");
+    expect(await why.locator("a").allTextContents()).toStrictEqual(["L2 7.3", "L2 8.3"]);
+    expect(
+      await page
+        .locator("ol.entries > li")
+        .nth(0)
+        .locator("details.why")
+        .last()
+        .locator("a")
+        .allTextContents(),
+    ).toStrictEqual(["L2 8.1"]);
   });
 
   it("looks up an address that is typed, and says so where what is typed is none", async () => {

@@ -116,6 +116,25 @@ const isFailure = (error: unknown): error is Failure =>
 
 /** The most minds whose logs are fetched to judge one record. */
 const MAX_MINDS = 64;
+/** The most minds whose logs are fetched to judge several records at one look. */
+export const MAX_MINDS_AT_ONCE = 256;
+
+/** What a reader makes of one record among several it judged at one look. */
+export interface Verdict {
+  /** The record's content ID. */
+  readonly id: string;
+  /**
+   * Whether the record counts for the author it names (Layer 2, Section 2).
+   * A record that does not is nobody's word, whatever it says.
+   */
+  readonly counts: boolean;
+  /**
+   * How the record stands (Layer 2, Section 8): for an Intent, an Offer, a
+   * Commitment or a charter that counts for its author. A record of any
+   * other type has no status, and neither has one that nobody signed.
+   */
+  readonly status?: Status;
+}
 /** An address of a mind, wherever it stands in a string: alone, or at the head of a reference. */
 const ADDRESS = /did:oip:[a-z2-7]{20,}/gu;
 
@@ -451,6 +470,75 @@ export class Reader {
       "invalid-record",
       "that record has no status",
     );
+  }
+
+  /**
+   * Judges several records at one look: whether each counts for the author
+   * it names, and how it stands.
+   *
+   * Each is held, as by `hold`, and all at one reading of the clock. The
+   * logs that decide for any of them are asked for once, after that
+   * reading, and every record is judged by them: where `countsFor` and
+   * `status` ask afresh for each record, this asks once for them all.
+   *
+   * @returns A verdict for each record, in their order.
+   * @throws OipError `invalid-record` if one of them is no record;
+   *   `too-large` if they rest on the logs of more than 256 minds: judge
+   *   fewer at once.
+   */
+  async judge(records: readonly unknown[]): Promise<Verdict[]> {
+    const own = this.#at;
+    const now = own.clock.now();
+    const taken = records.map((record) => this.#take(record, undefined, now));
+    const minds = new Set<string>();
+    for (const { id, judged } of taken) {
+      deciding(judged, minds);
+      for (const related of [
+        ...this.#records.receiptsAbout(id),
+        ...this.#records.resolversOf(id),
+        ...this.#records.supersedersOf(id),
+      ]) {
+        witnessProofs(
+          related,
+          now,
+          this.#live
+            ? own.lookup.seen
+            : new EachProof((digest, at) => {
+                this.#read.add(digest);
+                return at;
+              }),
+        );
+        deciding(related, minds);
+      }
+    }
+    if (minds.size > MAX_MINDS_AT_ONCE) {
+      throw new OipError(
+        "too-large",
+        `the records rest on the logs of ${String(minds.size)} minds, and a client asks for ${String(MAX_MINDS_AT_ONCE)} at one look: judge fewer at once`,
+        { clause: "core 9.4" },
+      );
+    }
+    for (const mind of minds) {
+      try {
+        await own.lookup.resolve(mind);
+      } catch (error) {
+        // A mind whose log cannot be had signs nothing that counts here.
+        if (!isFailure(error)) throw error;
+      }
+    }
+    const context = this.#context();
+    return taken.map(({ id, judged }) => {
+      // With the proofs of every copy, those that came later in the same look among them.
+      const whole = withHeld(judged, this.#records);
+      const { author } = whole.record as { author?: unknown };
+      const counts = isMindAddress(author) && countsFor(whole, author, context);
+      const standing = counts ? status(whole, now, context) : undefined;
+      return {
+        id,
+        counts,
+        ...(standing?.ok === true ? { status: standing.value } : {}),
+      };
+    });
   }
 
   /**

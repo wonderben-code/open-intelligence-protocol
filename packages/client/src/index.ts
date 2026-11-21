@@ -54,10 +54,12 @@ export {
   carried,
   type Fields,
   type Grant,
+  MAX_MINDS_AT_ONCE,
   Reader,
   type ReadingContext,
   type Sight,
   type Sightings,
+  type Verdict,
 } from "./dealings.ts";
 export {
   DEFAULT_EXPIRES_IN,

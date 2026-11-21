@@ -5,6 +5,7 @@ import type { Lookup, Reader } from "@oip/client";
 import { useEffect, useState } from "react";
 
 import type { Asked } from "../oip/asked.ts";
+import type { FeedView } from "../oip/feed.ts";
 import { type KeyView, type MindView, mindView, type Said as SaidOf } from "../oip/mind.ts";
 import { shown, shownJson, shownName } from "../oip/text.ts";
 import { WHY } from "../oip/why.ts";
@@ -22,14 +23,19 @@ export function MindPage({
   asked,
   lookup,
   reader,
+  fed,
   address,
 }: {
   asked: Asked;
   lookup: Lookup;
   reader: Reader;
+  /** The minds whose whole feed was read since the services were chosen. */
+  fed: Set<string>;
   address: string;
 }): React.JSX.Element {
   const [found, setFound] = useState<Found>({ state: "asking" });
+  // The feed, once it was read: a mind may publish its profile there (Layer 1, 16.4).
+  const [feed, setFeed] = useState<FeedView>();
   useEffect(() => {
     let wanted = true;
     setFound({ state: "asking" });
@@ -79,13 +85,15 @@ export function MindPage({
           <Summary view={found.view} />
           <Log view={found.view} />
           <Keys view={found.view} />
-          <Said view={found.view} />
+          <Said view={found.view} published={publishedProfile(feed, address)} />
           <Feed
             asked={asked}
             lookup={lookup}
             reader={reader}
             mind={address}
             homes={found.view.homes}
+            fed={fed}
+            onRead={setFeed}
           />
           <Sources view={found.view} />
         </>
@@ -271,19 +279,60 @@ function Keys({ view }: { view: MindView }): React.JSX.Element {
   );
 }
 
-function Said({ view }: { view: MindView }): React.JSX.Element {
-  const profile = view.profile?.record as
-    | { name?: string; summary?: string; capabilities?: { id: string; summary: string }[] }
-    | undefined;
+/** The words of a profile. */
+interface Profile {
+  readonly name?: string;
+  readonly summary?: string;
+  readonly capabilities?: readonly { readonly id: string; readonly summary: string }[];
+}
+
+/**
+ * The latest profile a mind's feed publishes, among the entries that were
+ * read: one that the mind is the author of, and that counts for it.
+ */
+export function publishedProfile(
+  feed: FeedView | undefined,
+  mind: string,
+): { readonly seq: number; readonly record: object; readonly whole: boolean } | undefined {
+  if (feed === undefined) return undefined;
+  const found = feed.entries
+    .slice(0, feed.read)
+    .findLast(
+      (entry) =>
+        entry.type === "Participant" &&
+        entry.author === mind &&
+        entry.counts === true &&
+        entry.listedTruly === true,
+    );
+  return found?.record === undefined
+    ? undefined
+    : { seq: found.seq, record: found.record, whole: feed.read === feed.entries.length };
+}
+
+function Said({
+  view,
+  published,
+}: {
+  view: MindView;
+  published: ReturnType<typeof publishedProfile>;
+}): React.JSX.Element {
+  const named = view.profile?.record ?? published?.record;
+  const profile = named as Profile | undefined;
   return (
     <section aria-labelledby="said-title">
       <h2 id="said-title">What it says of itself</h2>
       {profile === undefined ? (
-        <p>It has no profile that its location record names.</p>
+        <p>
+          It has no profile that its location record names. A mind may publish one on its feed all
+          the same: read the feed below, and this page looks there.
+        </p>
       ) : (
         <>
           <p>
             These are the mind&apos;s own words, signed by it. Nobody else vouches for them here.
+            {view.profile === undefined &&
+              published !== undefined &&
+              ` Its location record names no profile. This one is entry ${String(published.seq)} of its feed: the latest it publishes${published.whole ? "" : ", among the entries read here"}.`}
           </p>
           <dl>
             <dt>Name</dt>
@@ -311,7 +360,7 @@ function Said({ view }: { view: MindView }): React.JSX.Element {
           </dl>
           <details>
             <summary>The profile record</summary>
-            <pre>{shownJson(view.profile?.record)}</pre>
+            <pre>{shownJson(named)}</pre>
           </details>
         </>
       )}

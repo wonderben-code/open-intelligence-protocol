@@ -68,6 +68,11 @@ export async function example(
   }
   const held = reader.held().map((record) => record.type);
   output.push(`a stranger holds a ${held.join(" and a ")}`);
+  // All of them judged at one look: the logs they rest on are asked for once.
+  const verdicts = await reader.judge(reader.held());
+  output.push(
+    `each counts for its author: ${verdicts.map(({ counts }) => String(counts)).join(", ")}`,
+  );
   output.push(
     `the Commitment binds the firm: ${String(await reader.countsFor(accepted, lexis.address))}`,
   );

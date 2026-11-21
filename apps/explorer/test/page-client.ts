@@ -28,20 +28,32 @@ export interface PageClient {
 /**
  * @param chosen - The services chosen. Default: the telling's resolver and indexer.
  * @param down - Origins that cannot be reached.
+ * @param instead - What a service that is not honest answers in place of the network's own:
+ *   a value to send as JSON, or `undefined` to leave a request to the network.
  */
 export function pageClient(
   stage: Stage,
   chosen: { readonly resolvers?: readonly string[]; readonly indexers?: readonly string[] } = {},
   down: readonly string[] = [],
+  instead: (url: URL) => object | undefined = () => undefined,
 ): PageClient {
   const { resolvers = [LOCAL.resolver], indexers = [LOCAL.indexer] } = chosen;
   const { routes } = readNetwork(join(stage.root, "network"));
   const carry = routed(routes, (request) => fetch(request));
   const made: string[] = [];
   const asked = new Asked([...resolvers, ...indexers], (request) => {
-    const { origin } = new URL(request.url);
+    const url = new URL(request.url);
+    const { origin } = url;
     made.push(origin);
-    return down.includes(origin) ? Promise.reject(new TypeError("fetch failed")) : carry(request);
+    if (down.includes(origin)) return Promise.reject(new TypeError("fetch failed"));
+    const answer = instead(url);
+    return answer === undefined
+      ? carry(request)
+      : Promise.resolve(
+          new Response(JSON.stringify(answer), {
+            headers: { "content-type": "application/oip+json" },
+          }),
+        );
   });
   const lookup = new Lookup({ resolvers, indexers, fetch: asked.fetch });
   return { asked, lookup, reader: new Reader({ lookup }), made };

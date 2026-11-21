@@ -136,7 +136,7 @@ export const WHY = {
     "L1 15.2",
   ),
   profile: reason(
-    "The profile shown is the one the mind's current location record names, with a proof by the mind that counts now. A mind whose location record names none may publish one on its feed all the same: this page has not looked there.",
+    "The profile shown is the one the mind's current location record names, with a proof by the mind that counts now. A mind whose location record names none may publish one on its feed all the same: once the feed is read, this page shows the latest one there that counts for the mind.",
     "L1 16.1",
     "L1 16.4",
   ),

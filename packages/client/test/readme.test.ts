@@ -442,6 +442,7 @@ describe("the README", () => {
     );
     expect(output).toStrictEqual([
       "a stranger holds a Commitment and a Receipt",
+      "each counts for its author: true, true",
       "the Commitment binds the firm: true",
       "and is fulfilled",
       "by what another was handed, a later one binds the firm: true",
@@ -535,11 +536,13 @@ describe("the README", () => {
         "Sent",
         "SessionEvent",
         "SessionView",
+        "Sight",
         "Sightings",
         "SocketLike",
         "SocketState",
         "TransportFailure",
         "TransportOptions",
+        "Verdict",
       ].sort(),
     );
   });

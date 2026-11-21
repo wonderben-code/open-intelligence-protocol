@@ -59,7 +59,8 @@ export function App(): React.JSX.Element {
       indexers: settings.indexers,
       fetch: asked.fetch,
     });
-    return { asked, lookup, reader: new Reader({ lookup }) };
+    // And the minds whose whole feed was read: a Revocation of theirs would be among what is held.
+    return { asked, lookup, reader: new Reader({ lookup }), fed: new Set<string>() };
   }, [settings]);
 
   return (
@@ -96,6 +97,7 @@ export function App(): React.JSX.Element {
               asked={network.asked}
               lookup={network.lookup}
               reader={network.reader}
+              fed={network.fed}
               address={route.address}
             />
           ))}

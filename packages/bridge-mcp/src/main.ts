@@ -59,6 +59,8 @@ export interface Reach {
   readonly connect: Connect;
   /** The machine, for the gateway's mind and the minds it makes. */
   readonly machine: Machine;
+  /** How long one pass for one server may take under `serve`, in milliseconds. Default: 30 seconds. */
+  readonly passMs?: number;
 }
 
 /** A program that serves: it ends when it is asked to stop. */
@@ -287,7 +289,6 @@ export async function main(
     const run = { stopped: false };
     // Asked each time round: a signal changes the answer while the loop waits.
     const stopping = (): boolean => run.stopped;
-    let wake: (() => void) | undefined;
     /** Ends the serving, as a signal does. */
     let stop = (): void => {
       run.stopped = true;
@@ -297,7 +298,7 @@ export async function main(
         // A pass has so long. What a server that is slow, or many requests, leave undone waits
         // for the next pass, and the other servers are not kept waiting for it. A call that is
         // under way is not cut short: it ends as the server ends it.
-        const until = Date.now() + PASS_MS;
+        const until = Date.now() + (reach.passMs ?? PASS_MS);
         const did = await gateway.relay(
           endpoint,
           () => stopping() || !held.held || Date.now() > until,
@@ -321,37 +322,59 @@ export async function main(
         failed(error);
       }
     };
-    const relaying = (async (): Promise<void> => {
-      while (!stopping()) {
-        if (!held.held) {
-          // Another process took this one for ended, and serves in its place.
-          log(
-            "oip-bridge-mcp: another process has taken over this gateway's directory. This one ends",
-          );
-          setImmediate(() => {
-            stop();
-          });
-          break;
+    // Each server has its own turn: its next pass begins so long after its last one ended,
+    // whatever the passes for the other servers take. A few are relayed for side by side, and a
+    // server that does not answer holds up nobody else.
+    const due = new Map<string, number>();
+    const busy = new Set<string>();
+    const wakers = new Set<() => void>();
+    /** Waits so long, or until the serving is told to stop. */
+    const pause = (ms: number): Promise<void> =>
+      new Promise<void>((resolve) => {
+        const woken = (): void => {
+          clearTimeout(timer);
+          wakers.delete(woken);
+          resolve();
+        };
+        const timer = setTimeout(woken, ms);
+        wakers.add(woken);
+      });
+    /** Ends every wait: the serving is to stop. */
+    const wake = (): void => {
+      for (const waker of [...wakers]) waker();
+    };
+    const turn = async (): Promise<void> => {
+      while (!stopping() && held.held) {
+        const now = Date.now();
+        const waiting = gateway
+          .servers()
+          .map(({ endpoint }) => ({ endpoint, at: due.get(endpoint) ?? 0 }))
+          .filter(({ endpoint }) => !busy.has(endpoint))
+          .sort((one, other) => one.at - other.at);
+        const [next] = waiting;
+        if (next === undefined || next.at > now) {
+          // Nothing is due: until the first of them is, or for as long as a round is apart.
+          await pause(Math.max(1, Math.min(every, (next?.at ?? now + every) - now)));
+          continue;
         }
-        // Side by side, a few at a time: a server that does not answer holds up nobody else.
-        const endpoints = gateway.servers().map(({ endpoint }) => endpoint);
-        const beside = Array.from(
-          { length: Math.min(SIDE_BY_SIDE, endpoints.length) },
-          async () => {
-            for (let next = endpoints.shift(); next !== undefined; next = endpoints.shift()) {
-              if (stopping()) return;
-              await relayFor(next);
-            }
-          },
+        busy.add(next.endpoint);
+        try {
+          await relayFor(next.endpoint);
+        } finally {
+          busy.delete(next.endpoint);
+          due.set(next.endpoint, Date.now() + every);
+        }
+      }
+    };
+    const relaying = (async (): Promise<void> => {
+      await Promise.all(Array.from({ length: SIDE_BY_SIDE }, turn));
+      if (!held.held && !stopping()) {
+        // Another process took this one for ended, and serves in its place.
+        log(
+          "oip-bridge-mcp: another process has taken over this gateway's directory. This one ends",
         );
-        await Promise.all(beside);
-        if (stopping()) break;
-        await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, every);
-          wake = (): void => {
-            clearTimeout(timer);
-            resolve();
-          };
+        setImmediate(() => {
+          stop();
         });
       }
     })();
@@ -364,7 +387,7 @@ export async function main(
         if (ending) return;
         ending = true;
         run.stopped = true;
-        wake?.();
+        wake();
         void relaying.catch(failed).then(() => {
           held.release();
           resolve();

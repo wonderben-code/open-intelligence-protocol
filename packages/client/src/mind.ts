@@ -1245,13 +1245,17 @@ export class Mind {
    * value at stake warrants it": a program that is about to act for a
    * delegate calls this first, and asks `countsFor` or `sentFor` after.
    *
-   * The delegations are those the record's proofs carry or name in
-   * `authority`. The feed of each of their authors is read, and every
-   * `Revocation` it lists is fetched and held, unless this mind holds a
-   * copy that counts for its author. A copy that does not count is no
-   * reason to leave the author's own unread: anyone can give out a record
-   * they have read under a signature that is nobody's. A mind with no home
-   * has no feed.
+   * The delegations are those the record's proofs carry, or name in
+   * `authority` and this mind holds. Whose a delegation is, the delegation
+   * says: the mind a reference to it begins with is a hint of where to
+   * look (core 6.3), which whoever wrote the reference chose. A delegation
+   * that is named and not held says nothing, and no feed is read for it.
+   *
+   * The feed of each author is read, and every `Revocation` it lists is
+   * fetched and held, unless this mind holds a copy that is its author's
+   * own. A copy that is not is no reason to leave the author's unread:
+   * anyone can give out a record they have read under a signature that is
+   * nobody's. A mind with no home has no feed.
    *
    * @returns How many Revocations were fetched and held.
    * @throws What `Lookup.feed` and `Lookup.record` throw, where a feed or
@@ -1262,9 +1266,13 @@ export class Mind {
   }
 
   /**
-   * Whether the delegations a record's proofs rest on stand now: none has
-   * expired, and none is revoked by a `Revocation` this mind holds that
-   * counts for its author.
+   * Whether the delegations a record's proofs rest on stand now: whether
+   * each proof that names an authority would count for the mind its chain
+   * begins with, or whose charter it names, if the proof were made now.
+   * The rule is that of Layer 1, 11.4, asked of this moment: a delegation
+   * that has run out, that a `Revocation` this mind holds takes back, or
+   * whose author has retired, carries nothing. The logs are fetched afresh
+   * first.
    *
    * `countsFor` and `sentFor` judge a proof as of when it was made, by the
    * evidence of time (core 9): a record that was signed before a
@@ -1275,6 +1283,7 @@ export class Mind {
    * and then this.
    *
    * @returns `false` too where a proof names a delegation this mind does not hold.
+   * @throws OipError `invalid-record` for what is no record.
    */
   delegationsStand(record: unknown): Promise<boolean> {
     return this.#dealings.delegationsStand(record);

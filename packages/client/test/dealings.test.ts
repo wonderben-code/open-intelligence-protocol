@@ -707,31 +707,135 @@ describe(`${clause("L1 11.5")} a verifier that looks before it acts`, () => {
     expect(await agent.delegationsStand(wanted)).toBe(false);
   });
 
-  it("takes nothing that is no delegation for one that stands", async () => {
+  it(`${clause("core 6.3", "L1 11.5")} reads the feed of the delegation's author, whichever mind a reference to the delegation begins with`, async () => {
+    const { amina, assistant, agent } = await cast();
+    const grant = await amina.delegate({
+      delegate: assistant.address,
+      command: "/oip/sign/Intent",
+      expires: FAR,
+    });
+    agent.hold(grant);
+    world.clock.at = at(2000);
+    await amina.revoke(grant);
+    // The delegate names the delegation by a reference of its own writing: its own address,
+    // and the delegation's content ID. The mind a reference begins with is a hint of where to
+    // look, and the record is the one the content ID names.
+    world.clock.at = at(2100);
+    const own = `${assistant.address}/${contentId(grant)}`;
+    const wanted = await assistant.sign(
+      {
+        oip: "1",
+        type: "Intent",
+        author: amina.address,
+        created: T(2100),
+        want: "A lease translated.",
+      },
+      [own],
+    );
+    world.clock.at = at(2200);
+    // By what the verifier holds, the Intent is hers: nobody sent it the Revocation.
+    expect(await agent.countsFor(wanted, amina.address)).toBe(true);
+    const before = world.asked.length;
+    expect(await agent.holdRevocations(wanted)).toBe(1);
+    // It is Amina's feed that was read. The delegate's own has nothing to say of it.
+    const feeds = world.asked.slice(before).filter((asked) => asked.includes("/feed"));
+    expect(feeds.some((asked) => asked.includes(amina.address.slice("did:oip:".length)))).toBe(
+      true,
+    );
+    expect(feeds.some((asked) => asked.includes(assistant.address.slice("did:oip:".length)))).toBe(
+      false,
+    );
+    expect(await agent.delegationsStand(wanted)).toBe(false);
+  });
+
+  it(`${clause("L1 11.5")} takes a Revocation as its author's, whatever the author later declares of the key that signed it`, async () => {
+    const { amina, assistant, agent } = await cast();
+    const made = await freshKeystore(world, [A]);
+    const principal = await Mind.create(made.options, { kind: "human", homes: [HOME] });
+    world.clock.at = at(1100);
+    const grant = await principal.delegate({
+      delegate: assistant.address,
+      command: "/oip/sign/Intent",
+      expires: FAR,
+    });
+    world.clock.at = at(1200);
+    const wanted = await assistant.intent(
+      { author: principal.address, want: "A room." },
+      { chain: [grant] },
+    );
+    world.clock.at = at(2000);
+    const [first = ""] = principal.state.keys;
+    await principal.revoke(grant);
+    world.clock.at = at(2050);
+    expect(await agent.holdRevocations(wanted)).toBe(1);
+    expect(await agent.delegationsStand(wanted)).toBe(false);
+    // She then gives the key up, and declares it compromised from before the Revocation.
+    world.clock.at = at(2100);
+    await principal.addKey({ control: made.lock, label: "second" });
+    await principal.revokeKey(first, { control: made.lock, compromisedSince: T(1500) });
+    world.clock.at = at(2200);
+    // The Revocation's own signature counts for her no more. A revocation takes authority away
+    // and grants none: it stands (11.5), and the delegate is acted for no more than before.
+    expect(await agent.countsFor(agent.records().find(({ type }) => type === "Revocation"))).toBe(
+      false,
+    );
+    expect(await agent.delegationsStand(wanted)).toBe(false);
+    // It is held as hers: what her feed still lists is not fetched again for it.
+    expect(await agent.holdRevocations(wanted)).toBe(0);
+    amina.close();
+  });
+
+  it(`${clause("L1 11.4")} acts for no delegate of a mind that has retired: what it delegated ends with it`, async () => {
+    const { assistant, agent } = await cast();
+    const made = await freshKeystore(world, [A]);
+    const principal = await Mind.create(made.options, { kind: "human", homes: [HOME] });
+    await principal.publishLocation();
+    world.clock.at = at(1100);
+    const sending = await principal.delegate({
+      delegate: assistant.address,
+      command: "/oip/send",
+      expires: FAR,
+    });
+    await assistant.send({
+      to: [agent.address],
+      verb: "request",
+      content: { mediaType: "text/plain", body: "Could it be sooner?" },
+      onBehalfOf: { mind: principal.address, chain: [sending] },
+    });
+    world.clock.at = at(1200);
+    const [arrived] = (await agent.receive()).received;
+    expect(arrived?.sentFor).toBe(principal.address);
+    expect(await agent.delegationsStand(arrived?.packet)).toBe(true);
+    world.clock.at = at(2000);
+    await principal.retire({ control: made.lock });
+    world.clock.at = at(2100);
+    // Nothing is on her feed. Her log says it, and the log is asked for afresh.
+    expect(await agent.holdRevocations(arrived?.packet)).toBe(0);
+    expect(await agent.delegationsStand(arrived?.packet)).toBe(false);
+    // The packet was sent for her when it was sent, and that stands.
+    expect(await agent.sentFor(arrived?.packet)).toBe(principal.address);
+  });
+
+  it("asks of a record, and has nothing to read for what is none", async () => {
     const { amina, agent } = await cast();
     const resting = (...authority: unknown[]) => ({ proof: [{ authority }] });
     const whole = { type: "Delegation", author: amina.address, expires: FAR };
-    expect(await agent.delegationsStand(resting(whole))).toBe(true);
-    // Nobody's, or with no end that can be read (11.1).
-    for (const wrong of [
-      { author: "nobody" },
-      { author: 7 },
-      { expires: undefined },
-      { expires: "tomorrow" },
-      { expires: 4_102_444_800 },
-    ]) {
-      expect(await agent.delegationsStand(resting(whole, { ...whole, ...wrong }))).toBe(false);
+    // Whether delegations stand is asked of a record, as whether it counts is.
+    for (const none of [resting(whole), { no: "record" }, null]) {
+      expect(await refusal(() => agent.delegationsStand(none))).toBe("oip: invalid-record");
     }
-    // A reference that is none names nothing that is held.
-    expect(await agent.delegationsStand(resting("no reference"))).toBe(false);
-    // What is neither is not a Revocation's to take back: a charter is judged where the
-    // proof is (Layer 2, 6.2).
-    expect(await agent.delegationsStand(resting({ type: "Collective" }, null))).toBe(true);
-    // Only a mind has a feed to read.
+    // Only a delegation that is carried or held says whose feed to read.
     expect(
-      await agent.holdRevocations(resting({ ...whole, author: "nobody" }, "no reference", null, 7)),
+      await agent.holdRevocations(
+        resting({ ...whole, author: "nobody" }, { type: "Collective", author: amina.address }),
+      ),
+    ).toBe(0);
+    expect(await agent.holdRevocations(resting("no reference", null, 7))).toBe(0);
+    expect(
+      await agent.holdRevocations(resting(`${amina.address}/${contentId({ not: "held" })}`)),
     ).toBe(0);
     expect(await agent.holdRevocations({ proof: [null, { authority: "none" }] })).toBe(0);
+    expect(world.asked.filter((asked) => asked.includes("/feed"))).toStrictEqual([]);
   });
 
   it("reads no feed of a mind that has no home, and stops where a feed cannot be read", async () => {
@@ -794,7 +898,10 @@ describe(`${clause("L1 11.5")} a verifier that looks before it acts`, () => {
     const [arrived] = (await agent.receive()).received;
     expect([arrived?.id, arrived?.sentFor]).toStrictEqual([sent.id, amina.address]);
     expect(await agent.delegationsStand(arrived?.packet)).toBe(true);
+    // A verifier allows 300 seconds for two clocks (core 9.1), and no more.
     world.clock.at = at(1501);
+    expect(await agent.delegationsStand(arrived?.packet)).toBe(true);
+    world.clock.at = at(1801);
     expect(await agent.delegationsStand(arrived?.packet)).toBe(false);
     expect(await agent.sentFor(arrived?.packet)).toBe(amina.address);
   });

@@ -26,7 +26,6 @@ import {
   OipError,
   type OipRecord,
   parseRecordRef,
-  parseTimestamp,
 } from "@oip/core";
 import {
   authorityOf,
@@ -36,7 +35,14 @@ import {
   sentFor,
   witnessProofs,
 } from "@oip/delegation";
-import { FirstSeen, type JudgedRecord, judgeRecord } from "@oip/identity";
+import {
+  disregardingCompromise,
+  FirstSeen,
+  type IdentityView,
+  type JudgedRecord,
+  judgeRecord,
+  ownSignedTime,
+} from "@oip/identity";
 import {
   type AuthorityItem,
   type Collective as Charter,
@@ -410,35 +416,64 @@ export class Dealings {
   }
 
   /**
+   * An item of a proof's `authority` as a record: carried whole, or named
+   * and held. A reference names a record by its content ID. The mind it
+   * begins with is a hint of where to look (core 6.3), and whoever wrote
+   * the reference chose it: it says nothing of whose the record is.
+   */
+  #authority(item: unknown): { type?: unknown; author?: unknown } | undefined {
+    if (typeof item !== "string") {
+      return typeof item === "object" && item !== null ? item : undefined;
+    }
+    const named = parseRecordRef(item);
+    return named === undefined ? undefined : this.#held.get(named.contentId);
+  }
+
+  /**
+   * The logs and the evidence held, with a record's own proofs taken as
+   * first seen at `now`: what the record would be if it were signed now.
+   */
+  #asOf(judged: JudgedRecord, now: Instant): { identity: IdentityView; records: WebRecordSet } {
+    const { view } = this.#own.lookup;
+    const own = new Set(judged.proofs.map(({ digest }) => digest));
+    return {
+      identity: {
+        log: (mind) => view.log(mind),
+        evidence: {
+          eventSeen: (id) => view.evidence.eventSeen(id),
+          proofSeen: (digest) => (own.has(digest) ? now : view.evidence.proofSeen(digest)),
+        },
+      },
+      records: this.#records,
+    };
+  }
+
+  /**
    * Whether the delegations a record's proofs rest on stand now: see
    * `Mind.delegationsStand`.
    */
   async delegationsStand(record: unknown): Promise<boolean> {
-    const now = this.#own.clock.now();
-    for (const item of this.#authorityOf(record)) {
-      // Carried whole, or named and held.
-      let delegation = item as
-        { type?: unknown; author?: unknown; expires?: unknown } | null | undefined;
-      if (typeof item === "string") {
-        const named = parseRecordRef(item);
-        delegation = named === undefined ? undefined : this.#held.get(named.contentId);
-        // One that is named and not held shows nothing.
-        if (delegation === undefined) return false;
-      }
-      // A charter is authority too, and is not taken back by a Revocation.
-      if (delegation?.type !== "Delegation") continue;
-      const { author, expires } = delegation;
+    // The logs it rests on are asked for after this reading of the clock, and it is judged at it.
+    const { judged, now } = await this.#fresh(record);
+    const principals = new Set<string>();
+    for (const { proof } of judged.proofs) {
+      const [root] = (proof.authority ?? []) as readonly unknown[];
+      if (root === undefined) continue;
+      // The mind a chain begins with, or whose charter it is. One that is named and not held
+      // shows nothing, and neither does what names no mind.
+      const author = this.#authority(root)?.author;
       if (!isMindAddress(author)) return false;
-      // One with no end that can be read is no delegation (Layer 1, 11.1).
-      const until = parseTimestamp(expires);
-      if (until === undefined || until <= now) return false;
-      const revoked = formatRecordRef(author, contentId(delegation));
-      for (const held of this.#held.values()) {
-        const { type, revokes } = held as { type: string; revokes?: unknown };
-        if (type !== "Revocation" || revokes !== revoked) continue;
-        // Its author's own word, whenever it was first seen.
-        if (await this.countsFor(held, author)) return false;
-      }
+      principals.add(author);
+    }
+    // The rule is that of a proof made now (Layer 1, 11.4): a delegation that has run out, that
+    // its author took back, or whose author has retired carries nothing.
+    const context = this.#asOf(judged, now);
+    for (const principal of principals) {
+      const stands =
+        judged.record.type === "Packet"
+          ? sentFor(judged, principal, context) !== undefined
+          : countsFor(judged, principal, context);
+      if (!stands) return false;
     }
     return true;
   }
@@ -451,12 +486,11 @@ export class Dealings {
     const { lookup } = this.#own;
     const authors = new Set<string>();
     for (const item of this.#authorityOf(record)) {
-      // A delegation is carried whole, or named by its reference: either says whose it is.
-      const author =
-        typeof item === "string"
-          ? parseRecordRef(item)?.mind
-          : (item as { author?: unknown } | null)?.author;
-      if (isMindAddress(author)) authors.add(author);
+      // Whose a delegation is, the delegation says: carried whole, or held under the content
+      // ID a reference names. One that is named and not held shows nothing, and no feed is
+      // read for it: the mind a reference begins with is whoever its writer chose.
+      const { type, author } = this.#authority(item) ?? {};
+      if (type === "Delegation" && isMindAddress(author)) authors.add(author);
     }
     let held = 0;
     for (const author of authors) {
@@ -472,11 +506,11 @@ export class Dealings {
       }
       for (const { entry } of entries) {
         if (entry.objectType !== "Revocation" || this.#revoked.has(entry.object)) continue;
-        // A copy that is held shows nothing unless it counts for its author. Anyone who has
+        // A copy that is held shows nothing unless it is its author's own. Anyone who has
         // read a Revocation can give out the same record, by its content ID, under a
         // signature that is nobody's: with that copy held, the author's own is fetched still.
         const before = this.#held.get(entry.object);
-        if (before === undefined || !(await this.countsFor(before, author))) {
+        if (before === undefined || !(await this.#revokes(before, author))) {
           const fetched = await lookup.record(author, entry.object);
           this.hold(fetched.record);
           held += 1;
@@ -487,6 +521,17 @@ export class Dealings {
       }
     }
     return held;
+  }
+
+  /**
+   * Whether a Revocation that is held is its author's own, as a delegation
+   * is judged to be revoked by it (Layer 1, 11.5): signed by the author's
+   * own authority, whatever was later declared of the key that signed it.
+   */
+  async #revokes(revocation: unknown, author: string): Promise<boolean> {
+    const { judged } = await this.#fresh(revocation);
+    const { view } = this.#own.lookup;
+    return ownSignedTime(judged, author, disregardingCompromise(view)) !== undefined;
   }
 
   /**

@@ -16,7 +16,7 @@ This branch is `m8-mcp-server`. It is stacked on `m7-cli`, `m6-client`, `m5-serv
 | M5. Servers | `m5-servers`, pushed | Yes, see below | Green | Reviews, the mutation score, the review record |
 | M6. Client and keystore | `m6-client` | Yes, see below | Green | Reviews, the mutation score, the review record |
 | M7. The `oip` command | `m7-cli`, pushed | Yes, see below | Green | Reviews, the mutation score, the review record |
-| M8. The MCP server | `m8-mcp-server` | Yes, see below | To run | Reviews, the mutation score, the review record. A look at it in Claude Desktop needs Eks |
+| M8. The MCP server | `m8-mcp-server` | Yes, see below | To run | A review of the fixes to what the first review found ([the record](reviews/build/M8-mcp-server.md)), and the mutation score. A look at it in Claude Desktop needs Eks |
 
 Reviews are made by fresh agents, which were not to be had between 19 and 21 November (a usage limit). The build went on with what does not need them.
 
@@ -101,6 +101,17 @@ Reviews are made by fresh agents, which were not to be had between 19 and 21 Nov
 - **A rate limiter kept a client out for as long as the clock had been set back.** It now keeps it out for no longer than its own tolerance.
 - **How a mind brings a host its records is not in Layer 1.** The client speaks the reference host's own interface. A second host would have to offer the same, which is a matter for an OEP when one exists.
 - **A host learns that a mind it serves has retired only if the mind brings it the event.** A host that follows the resolvers for the minds it serves would close this. It is noted in the client's threat model, and is for a later milestone.
+
+**What the review of M8 found** ([the record](reviews/build/M8-mcp-server.md), [ADR-0035](docs/adr/0035-what-the-mcp-server-review-changed.md)). It did not call the milestone ready. The mechanism held: nothing was signed without a question or a policy. What failed was what the question showed, and what the model was told. Four findings were of High severity, 22 in all, and 12 planted faults went unnoticed. Every finding is fixed, or queued with where it goes, or said to be left open in the threat model.
+
+- **A stranger wrote lines of the question** through a party's role, the one text of it that was not escaped. Every text of a record is now on one line, after words of the server's own.
+- **The question left out terms that bind**: conditions, `selfReport`, extensions. It now shows or names every member of the record, and a record that cannot be shown whole is not signed through the server.
+- **The example policy signed any promise at up to 50 USD.** A policy now lets through only what it speaks of, member by member.
+- **A stranger's words reached the model as the server's**, in the results of `oip_status` and `oip_commit`. They are under `untrusted`.
+- **A flood of packets hid another sender's for good**, and one result could bring ten megabytes. The mailbox is shown each sender in turn, and a result has one budget.
+- **One call made 4,161 requests.** Whom a record binds is judged with the logs fetched once.
+
+Queued from the review: how much a mind holds for good (M12), and a bound for a namespaced role and a currency (Q31).
 
 **For Eks, from M8:** (1) Try the server in Claude Desktop, with the snippet in its [README](packages/mcp-server/README.md): Claude Code and the MCP Inspector were tried here, and Claude Desktop cannot be. (2) The server's name in the MCP Registry is prepared as `io.github.wonderben-code/oip`, which needs only the GitHub account. A name under a domain of the project's (gate G3) would be `<the domain, reversed>/oip`: say which you want before G6. (3) [OEP-0006](oeps/oep-0006-bridge-clarifications.md): Layer 0, 2.2 asks for confirmation before a Receipt as well, as the server now does. It changes normative text and waits for your word.
 
@@ -211,6 +222,7 @@ Gaps and ambiguities that the build has found. Q1 to Q8 were settled in M1 by [O
 | Q27 | M5 | Should receivers be required to reject duplicate member names? core 1.1 says SHOULD. A MUST would let the vectors include the case. | Both implementations reject them. |
 | Q28 | M5 | Is there a limit on the text of a record, as distinct from its canonical form? White space and escapes are unbounded. | 8 MiB of text by default, reported as an implementation limit, and set by the reader. |
 | Q29 | M5 | How should the vectors carry cases too large to write out, such as a record of exactly 1 MiB? Each would add a megabyte to the file. | The two implementations are compared at the size limit in the differential tests; no vector is at it. |
+| Q31 | M8 | Should a namespaced role (Layer 2, 5.1) and a price's `currency` be bounded in length, and free of control characters? Each is any text, line breaks included. The review of the MCP server wrote lines of a confirmation question through a role. (Q30 is on the M11 branch.) | The server quotes each as a string of JSON in ASCII, and does not show one longer than 64 characters: such a record is not signed through it. |
 
 ## Done earlier (on `main`, Bitcoin-timestamped)
 

@@ -7,11 +7,15 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import type { JsonObject } from "@oip/core";
 import { repoRoot } from "@oip/testkit";
 import { describe, expect, it } from "vitest";
 
+import { ANSWER_SECONDS } from "../src/confirm.ts";
 import * as server from "../src/index.ts";
 import { permits, POLICY_FILE, readPolicy, TOOLS } from "../src/index.ts";
+import { MAX_QUESTION, MAX_WORDS } from "../src/question.ts";
+import { MAX_CHARACTERS } from "../src/untrusted.ts";
 
 const directory = join(repoRoot, "packages", "mcp-server");
 const readme = readFileSync(join(directory, "README.md"), "utf8");
@@ -105,16 +109,67 @@ describe("the README", () => {
     try {
       writeFileSync(join(dir, POLICY_FILE), after("policy", "json"));
       const policy = readPolicy(dir);
-      const priced = (amount: string, currency: string) => ({
+      const me = `did:oip:bciq${"a".repeat(52)}`;
+      const them = `did:oip:bciq${"b".repeat(52)}`;
+      const price = { amount: "50", currency: "USD", payer: me, payee: them };
+      const deal = (more: object = {}): JsonObject => ({
         type: "Commitment",
-        terms: { price: { amount, currency } },
+        author: me,
+        parties: [
+          { mind: them, role: "debtor", required: true },
+          { mind: me, role: "creditor", required: true },
+        ],
+        promise: "One page translated, Swahili to English.",
+        terms: { price },
+        ...more,
       });
-      expect(permits(policy.commit, priced("50", "USD"))).toBe(true);
-      expect(permits(policy.commit, priced("50.01", "USD"))).toBe(false);
-      expect(permits(policy.commit, priced("5", "EUR"))).toBe(false);
-      expect(permits(policy.commit, { type: "Commitment", terms: {} })).toBe(false);
-      expect(permits(policy.receipt, { type: "Receipt", outcome: "progress" })).toBe(true);
-      expect(permits(policy.receipt, { type: "Receipt", outcome: "fulfilled" })).toBe(false);
+      // That promise, between those two, at up to 50 USD, paid by the one to the other.
+      expect(permits(policy.commit, deal())).toBe(true);
+      // And anything else is asked about, as the README says.
+      for (const [other, what] of [
+        [{ promise: "The car, handed over." }, "another promise"],
+        [
+          {
+            parties: [
+              ...(deal()["parties"] as JsonObject[]),
+              { mind: me.replace("a", "c"), role: "witness" },
+            ],
+          },
+          "a third party",
+        ],
+        [{ terms: { price: { ...price, currency: "EUR" } } }, "another currency"],
+        [{ terms: { price: { ...price, amount: "50.01" } } }, "a higher amount"],
+        [{ terms: {} }, "no price at all"],
+        [{ terms: { price, deadline: "2031-01-31T12:00:00Z" } }, "a deadline"],
+        [{ terms: { price, conditions: ["And more."] } }, "a condition"],
+        [{ ext: { "com.example.more": {} } }, "any other member"],
+      ] as const) {
+        expect(permits(policy.commit, deal(other)), what).toBe(false);
+      }
+      const report = (more: object = {}): JsonObject => ({
+        type: "Receipt",
+        author: me,
+        about: `${them}/bciq${"c".repeat(52)}`,
+        outcome: "progress",
+        ...more,
+      });
+      expect(permits(policy.receipt, report())).toBe(true);
+      expect(permits(policy.receipt, report({ outcome: "fulfilled" }))).toBe(false);
+      expect(permits(policy.receipt, report({ statement: "And more." }))).toBe(false);
+      expect(permits(policy.receipt, report({ about: `${them}/bciq${"d".repeat(52)}` }))).toBe(
+        false,
+      );
+      // A statement that speaks of a member without limiting it lets any such member through.
+      const any = [["!=", ".promise", ""], ...(policy.commit ?? []).slice(1)];
+      expect(permits(any, deal({ promise: "Anything." }))).toBe(true);
+      // The numbers the text gives are the server's.
+      expect(readme).toContain(`longer than ${MAX_WORDS.toLocaleString("en-GB")} characters`);
+      expect(readme).toContain(`longer than ${MAX_QUESTION.toLocaleString("en-GB")}, is not asked`);
+      expect(readme).toContain(
+        `room for ${MAX_CHARACTERS.toLocaleString("en-GB")} characters of other parties' words`,
+      );
+      expect(ANSWER_SECONDS).toBe(600);
+      expect(readme).toContain("A question stands for ten minutes.");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

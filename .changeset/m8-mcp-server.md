@@ -11,3 +11,13 @@ First version: the OIP MCP server, `oip-mcp` (Layer 0, 2.2).
 - A Commitment or a Receipt is signed only once the person has confirmed it through MCP elicitation, or a policy of theirs (`policy.json`, in the policy language of Layer 1, 11.3) permits it. The question is written by the server from the record. An answer counts for the question it was given to, once. A host that cannot ask gets no signature.
 - No tool signs a Delegation.
 - A prompt-injection suite sets a model that does whatever it reads against a mind that writes calls for it in packets, a profile, an Offer and the promise of a Commitment.
+
+What the independent review of the server changed ([ADR-0035](../docs/adr/0035-what-the-mcp-server-review-changed.md)):
+
+- The question shows or names every member of the record, or is not put: conditions, deliverables, `selfReport`, unknown terms, extensions, what a record replaces. A record that cannot be shown whole is not signed through the server.
+- Every text of a record is on one line of the question, after words of the server's own. A role or a currency of its writer's making is quoted. A Receipt's question names its record by content ID, with its price, deadline and status.
+- A policy lets through only what it speaks of, member by member. A price limit alone permits nothing. `oip_status` no longer says what the policy would permit. A `policy.json` that is there and cannot be read stops the server.
+- A role its writer made up, and the words of a Commitment another mind wrote, are under `untrusted` in every result.
+- An Offer is taken up only if it counts for its author and stands open. A draft no Commitment may be is refused before the person is asked.
+- `oip_inbox` shows the packets it has not shown, the oldest of each sender in turn, and has `before` and `packet`. One result has room for 60,000 characters of other minds' words.
+- An error does not say where on the machine the mind's directory is. `oip_receipt` is marked as what cannot be taken back.

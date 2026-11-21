@@ -8,7 +8,7 @@ Three things hold whatever the model is told, and by whom:
 
 - **The keys stay in the server.** No tool returns a key or takes one, and no tool reads a file.
 - **What other minds wrote reaches the model as data.** It is under a member named `untrusted`, apart from what the server verified for itself.
-- **You confirm what binds you.** A Commitment or a Receipt is signed only once you have said yes to the very terms that are signed, as the server shows them to you, or a policy of yours permits them.
+- **You confirm what binds you.** A Commitment or a Receipt is signed only once you have said yes to the whole of it, as the server shows it to you, or a policy of yours permits it. What cannot be shown to you whole is not signed here.
 
 The design and its reasons are in [ADR-0028](../../docs/adr/0028-the-mcp-server.md). What it does and does not protect against is in the [threat model](../../docs/threat-models/mcp-server.md).
 
@@ -101,7 +101,7 @@ A record is named by its content ID (`bciq…`): one the mind signed, one `oip_i
 
 ### What a result looks like
 
-A result is JSON, as text for the model and as structured content for a program. What the server verified is at the top. What another party said is under `untrusted`, where control characters are written as escapes and long texts are cut:
+A result is JSON, as text for the model and as structured content for a program. What the server verified is at the top. What another party said is under `untrusted`, where control characters and characters that hide or reorder text are written as escapes, and long texts are cut. One result has room for 60,000 characters of other parties' words, counted as they are shown:
 
 ```json
 {
@@ -125,35 +125,76 @@ A result is JSON, as text for the model and as structured content for a program.
 }
 ```
 
-A call that fails comes back with `error`, in words to act on, and a `code` where the protocol or a service gave one.
+A call that fails comes back with `error`, in words to act on, and a `code` where the protocol or a service gave one. An error does not say where on your machine the mind's directory is: the server's log does.
+
+### Reading the mailbox
+
+`oip_inbox` returns the packets the assistant has not been shown yet, the oldest of each sender in turn. A sender that fills the mailbox does not keep another sender's packet from being shown. Where there are more than fit, the result says `notShown`, and the next call goes on with those. A packet too long for a result is cut, with a note, and `oip_inbox { "packet": … }` reads it whole. `all` lists what is kept again, newest first, and `before` goes further back.
 
 ## What you are asked
 
-Before a Commitment is signed, your host shows you a question that the server wrote from the Commitment itself. It names the parties and marks which one is you, gives the promise word for word, the price with who pays and who is paid, and the deadline. Nothing in it comes from what the assistant says about the Commitment. A Receipt is asked about in the same way, with what it says became of the record.
+Before a Commitment is signed, your host shows you a question that the server wrote from the Commitment itself. Nothing in it comes from what the assistant says about the Commitment. Two rules hold for it.
 
-- If you say yes, that Commitment or Receipt is signed, once.
+- **All of it, or no question.** The question names the parties and marks which one is you, and gives the promise word for word, the price with who pays and who is paid, the deadline, the conditions, the deliverables, and whether the party that owes may itself say that the promise is kept. Every other member of the record is named and shown as the record has it: terms the server does not know, extensions, the record it replaces. A Commitment that cannot be shown whole, because its promise is longer than 2,000 characters or the whole is longer than 8,000, is not asked about and is not signed. You can read and sign it with `oip commit`.
+- **Every line begins with the server's own words.** What the record says is another party's text, a party's role and the currency too. Each such text is on one line, with nothing in it that breaks the line or hides. A role or a currency of its writer's own making is in quotation marks, and said to be so.
+
+A Receipt is asked about in the same way, with what it says became of the record. The question names the record by its content ID, with its parties, its promise, its price, its deadline and how it stands now, so that two records that read alike are told apart.
+
+- If you say yes, that Commitment or Receipt is signed, once. A question stands for ten minutes.
 - If you say no, or close the question, nothing is signed, and the assistant is told so.
 - If your host cannot show such a question (it does not support MCP elicitation), nothing is signed. You can sign with `oip commit` or `oip receipt` yourself, or write a policy.
 
 ### A policy
 
-A file `policy.json` in the mind's directory says what need not be asked about. It is written in the policy language of a delegation (Layer 1, 11.3): a list of statements, every one of which must hold for the record.
+A file `policy.json` in the mind's directory says what need not be asked about. It is written in the policy language of a delegation (Layer 1, 11.3): a list of statements. A record is signed without a question only if both of these hold:
+
+- every statement holds for the record;
+- the policy **speaks of everything the record says**. For each member the record has, a statement selects it, something in it, or something it is in. For the terms and the price, that is asked of each of their members.
+
+The second rule is there because a price limit does not limit a promise. A policy of "at most 50 USD" alone would sign a promise to hand over a car, priced at 1 USD. What your policy does not speak of, you are asked about.
 
 <!-- policy -->
 
 ```json
 {
   "commit": [
+    ["==", ".promise", "One page translated, Swahili to English."],
+    [
+      "all",
+      ".parties",
+      [
+        "or",
+        [
+          ["==", ".mind", "did:oip:bciqaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],
+          ["==", ".mind", "did:oip:bciqbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]
+        ]
+      ]
+    ],
     ["==", ".terms.price.currency", "USD"],
-    ["<=", ".terms.price.amount", "50"]
+    ["<=", ".terms.price.amount", "50"],
+    [
+      "==",
+      ".terms.price.payer",
+      "did:oip:bciqaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    ["==", ".terms.price.payee", "did:oip:bciqbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]
   ],
-  "receipt": [["==", ".outcome", "progress"]]
+  "receipt": [
+    ["==", ".outcome", "progress"],
+    [
+      "==",
+      ".about",
+      "did:oip:bciqbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/bciqcccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    ]
+  ]
 }
 ```
 
-With this policy a Commitment priced at up to 50 USD is signed without a question, and so is a Receipt that reports progress. Anything else is asked about: a Commitment in another currency, one over the amount, and one that names no price at all, since a statement about a member the record does not have does not hold.
+The first address is your mind's, and the second the other party's. With this policy one Commitment is signed without a question: that promise, between those two minds, at up to 50 USD, paid by you to them. So is a Receipt that reports progress on one record, and says nothing more. Anything else is asked about: another promise, a third party, another currency, a higher amount, no price at all, and a Commitment with a deadline, a condition or any other member the policy does not speak of.
 
-The server reads the policy once, when it starts, and does not start with a file it cannot read. It never writes the file. A policy is a standing yes to whoever can write a record that meets it, so keep it narrow.
+A statement can speak of a member without limiting it. `["!=", ".promise", ""]` lets any promise through, and says that you mean it to.
+
+The server reads the policy once, when it starts, and does not start with a file that is no policy, or that is there and cannot be read. It never writes the file. A policy is a standing yes to whoever can write a record that meets it, so keep it narrow. No tool tells the assistant what your policy would let through.
 
 ## What it does not do
 

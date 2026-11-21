@@ -8,6 +8,8 @@ import { contentId, type JsonObject, type JsonValue, OipError } from "@oip/core"
 import { type Opened, UsageError } from "@oip/local";
 import { validateRecordOfType } from "@oip/schema";
 
+import { untrusted } from "../untrusted.ts";
+
 /**
  * A record this mind holds, by its content ID.
  *
@@ -36,22 +38,35 @@ export function saying(record: object): JsonObject {
   return said;
 }
 
-/** Whom a Commitment binds now: each party, and whether a signature on it counts for that party. */
-export async function binding(
-  mind: Mind,
-  record: JsonObject,
-): Promise<{ mind: string; role: string; bound: boolean }[]> {
+/** The roles the protocol defines (Layer 2, 5.1). Any other is the text of whoever wrote the record. */
+const ROLES = new Set(["debtor", "creditor", "witness"]);
+
+/**
+ * Whom a Commitment binds now: each party, and whether a signature on it
+ * counts for that party.
+ *
+ * A role the protocol defines is given as it is. Any other is the words of
+ * whoever wrote the record, and is under `untrusted`, beside what the
+ * server found out: who is bound.
+ *
+ * The logs of the minds the record names are fetched once for all the
+ * parties, and not once for each.
+ */
+export async function binding(mind: Mind, record: JsonObject): Promise<JsonObject[]> {
   const commitment = validateRecordOfType("Commitment", record);
   if (!commitment.ok) return [];
-  const parties: { mind: string; role: string; bound: boolean }[] = [];
-  for (const party of commitment.value.parties) {
-    parties.push({
-      mind: party.mind,
-      role: party.role,
-      bound: await mind.countsFor(record, party.mind),
-    });
-  }
-  return parties;
+  const { parties } = commitment.value;
+  const bound = await mind.countsForEach(
+    record,
+    parties.map((party) => party.mind),
+  );
+  return parties.map((party, at) => ({
+    mind: party.mind,
+    ...(ROLES.has(party.role)
+      ? { role: party.role }
+      : { role: "one its writer made up, under `untrusted`", ...untrusted({ role: party.role }) }),
+    bound: bound[at] === true,
+  }));
 }
 
 /** What became of a packet for one recipient, as a result says it. */

@@ -317,7 +317,7 @@ describe("oip_status", () => {
     await expect(call(adas, "oip_status", {})).rejects.toThrow("`record` names the record");
   });
 
-  it("says whether the person's policy would let a Commitment be signed unasked", async () => {
+  it("does not say what the person's policy would let through: a model is not told which Commitment is signed unasked", async () => {
     const carol = await place.make("carol");
     const terms = {
       debtors: [bob],
@@ -329,12 +329,13 @@ describe("oip_status", () => {
     };
     const question = await asked(adas, "oip_commit", terms);
     const signed = await call(adas, "oip_commit", terms, answering(question.digest, "yes"));
-    const permitted = place.work("ada", { commit: [["<=", ".terms.price.amount", "5"]] });
-    expect(await call(permitted, "oip_status", { record: id(signed["commitment"]) })).toMatchObject(
-      { status: "proposed", policyPermitsSigningUnasked: true },
-    );
-    expect(await call(adas, "oip_status", { record: id(signed["commitment"]) })).toMatchObject({
-      policyPermitsSigningUnasked: false,
-    });
+    const permitted = place.work("ada", { commit: [["==", ".", {}]] });
+    for (const work of [permitted, adas]) {
+      const stands = await call(work, "oip_status", { record: id(signed["commitment"]) });
+      expect(stands).toMatchObject({ status: "proposed" });
+      expect(Object.keys(stands).sort()).toStrictEqual(
+        ["notice", "parties", "record", "status", "type"].sort(),
+      );
+    }
   });
 });

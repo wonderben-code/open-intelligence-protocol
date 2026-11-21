@@ -44,4 +44,12 @@ export {
 export { keptFrom, keptOf, type KeptPacket } from "./packets.ts";
 export { Kept, type KeptRecord, KeptRecords } from "./records.ts";
 export { routed, routedSocket } from "./routes.ts";
-export { counted, printable, printableJson, quoted } from "./text.ts";
+export {
+  asciiJson,
+  counted,
+  jsonText,
+  printable,
+  printableJson,
+  quoted,
+  recordText,
+} from "./text.ts";

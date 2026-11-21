@@ -206,7 +206,16 @@ describe.each<Era>(["legacy", "modern"])("an MCP host of the %s era", (era) => {
   });
 
   it(`${clause("L0 2.2")} gets a signature unasked where the person's policy permits it`, async () => {
-    const permitted = place.work("ada", { commit: [["<=", ".terms.price.amount", "5"]] });
+    const permitted = place.work("ada", {
+      commit: [
+        ["==", ".promise", "A chapter proofread"],
+        ["all", ".parties", ["!=", ".role", "witness"]],
+        ["==", ".terms.price.currency", "USD"],
+        ["<=", ".terms.price.amount", "5"],
+        ["==", ".terms.price.payer", ada],
+        ["==", ".terms.price.payee", bob],
+      ],
+    });
     const host = await connect(era, permitted);
     try {
       const result = await host.client.callTool({ name: "oip_commit", arguments: deal("5") });

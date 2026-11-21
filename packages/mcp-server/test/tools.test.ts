@@ -253,6 +253,13 @@ describe("a deal, from an Offer to a Receipt", () => {
         { mind: bob, role: "debtor", bound: false },
         { mind: ada, role: "creditor", bound: true },
       ],
+      deliveries: [{ to: bob, delivered: true, sealed: true }],
+    });
+    // What it promises is the Offer's words, which another mind wrote: signed by Ada or not,
+    // the model is given them as data.
+    expect(said["notice"]).toBe(NOTICE);
+    expect(said["says"]).toBeUndefined();
+    expect(under(said)).toMatchObject({
       says: {
         type: "Commitment",
         author: ada,
@@ -262,7 +269,6 @@ describe("a deal, from an Offer to a Receipt", () => {
           price: { amount: "120", currency: "USD", payer: ada, payee: bob },
         },
       },
-      deliveries: [{ to: bob, delivered: true, sealed: true }],
     });
     commitment = id(said["commitment"]);
   });
@@ -291,7 +297,7 @@ describe("a deal, from an Offer to a Receipt", () => {
         { mind: bob, role: "debtor", bound: false },
         { mind: ada, role: "creditor", bound: true },
       ],
-      policyPermitsSigningUnasked: false,
+      notice: NOTICE,
     });
     expect(await call(adas, "oip_status", { record: offer })).toMatchObject({
       type: "Offer",
@@ -398,12 +404,34 @@ describe("a deal, from an Offer to a Receipt", () => {
   });
 
   it(`${clause("L0 2.2")} oip_receipt signs unasked what the person's policy permits of Receipts, and no more`, async () => {
-    const permitted = place.work("bob", { receipt: [["==", ".outcome", "progress"]] });
+    // A policy speaks of all a Receipt says: here, of which record, and of what became of it.
+    const permitted = place.work("bob", {
+      receipt: [
+        ["==", ".outcome", "progress"],
+        ["==", ".about", `${ada}/${commitment}`],
+      ],
+    });
     expect(
       await call(permitted, "oip_receipt", { about: commitment, outcome: "progress" }, SILENT),
     ).toMatchObject({ signed: true, confirmedBy: "the user's policy" });
     await expect(
       call(permitted, "oip_receipt", { about: commitment, outcome: "disputed" }, SILENT),
+    ).rejects.toThrow(/^NOT SIGNED\./u);
+    // What the policy does not speak of, the person is asked about: words of the assistant's
+    // that would be published in their name.
+    await expect(
+      call(
+        permitted,
+        "oip_receipt",
+        { about: commitment, outcome: "progress", statement: "Anything at all." },
+        SILENT,
+      ),
+    ).rejects.toThrow(/^NOT SIGNED\./u);
+    // A policy of the outcome alone would let any Receipt of that outcome through, about any
+    // record: it permits none.
+    const loose = place.work("bob", { receipt: [["==", ".outcome", "progress"]] });
+    await expect(
+      call(loose, "oip_receipt", { about: commitment, outcome: "progress" }, SILENT),
     ).rejects.toThrow(/^NOT SIGNED\./u);
     // What permits a Receipt permits no Commitment.
     await expect(
@@ -523,7 +551,26 @@ describe("a policy of the person's", () => {
   ];
 
   it(`${clause("L0 2.2")} lets a Commitment it permits be signed unasked, and no other`, async () => {
-    const permitted = place.work("ada", { commit: cheap });
+    // A policy speaks of all a Commitment says: what is promised, by and to whom, at what price.
+    const permitted = place.work("ada", {
+      commit: [
+        ["==", ".promise", "A page proofread"],
+        [
+          "all",
+          ".parties",
+          [
+            "or",
+            [
+              ["==", ".mind", ada],
+              ["==", ".mind", bob],
+            ],
+          ],
+        ],
+        ...cheap,
+        ["==", ".terms.price.payer", ada],
+        ["==", ".terms.price.payee", bob],
+      ],
+    });
     const small = {
       debtors: [bob],
       creditors: ["me"],
@@ -546,6 +593,19 @@ describe("a policy of the person's", () => {
     }
     const { price: _, ...free } = small;
     await expect(call(permitted, "oip_commit", free, SILENT)).rejects.toThrow(/^NOT SIGNED\./u);
+    // Another promise at the same price, or the same with a deadline the policy says nothing of.
+    for (const other of [
+      { promise: "Ada's car, handed over to Bob" },
+      { deadline: "2031-01-31T12:00:00Z" },
+      { closesIntent: true },
+    ]) {
+      await expect(call(permitted, "oip_commit", { ...small, ...other }, SILENT)).rejects.toThrow(
+        /^NOT SIGNED\./u,
+      );
+    }
+    // A price limit does not limit what is promised: a policy of the price alone permits nothing.
+    const loose = place.work("ada", { commit: cheap });
+    await expect(call(loose, "oip_commit", small, SILENT)).rejects.toThrow(/^NOT SIGNED\./u);
     // Without the policy the same Commitment is asked about.
     await expect(call(adas, "oip_commit", small, SILENT)).rejects.toThrow(/^NOT SIGNED\./u);
   });

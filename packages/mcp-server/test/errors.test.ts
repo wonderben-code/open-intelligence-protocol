@@ -13,9 +13,12 @@ import { describe, expect, it } from "vitest";
 import { failureOf } from "../src/server.ts";
 
 /** A failure as a host is given it, with what was logged. */
-function failed(error: unknown): { said: JsonObject; text: string; logged: string[] } {
+function failed(
+  error: unknown,
+  places: readonly string[] = [],
+): { said: JsonObject; text: string; logged: string[] } {
   const logged: string[] = [];
-  const result = failureOf(error, (line) => logged.push(line));
+  const result = failureOf(error, (line) => logged.push(line), places);
   expect(result.isError).toBe(true);
   const [block] = result.content as { type: string; text: string }[];
   expect(JSON.parse(block?.text ?? "")).toEqual(result.structuredContent);
@@ -27,6 +30,46 @@ describe("a call that failed", () => {
     const { said, logged } = failed(new UsageError("`limit` is a whole number from 1 to 100"));
     expect(said).toStrictEqual({ error: "`limit` is a whole number from 1 to 100" });
     expect(logged).toStrictEqual([]);
+  });
+
+  it("says nothing of where on the machine the mind is: the model is told of the mind's directory, and the log has the path", () => {
+    const home = "/Users/alice";
+    const dir = "/Users/alice/work/.oip";
+    const { said, logged } = failed(
+      new UsageError(`there is no mind in ${dir}: make one with \`oip init\``),
+      [dir, home],
+    );
+    expect(said).toStrictEqual({
+      error: "there is no mind in the mind's directory: make one with `oip init`",
+    });
+    expect(logged).toStrictEqual([
+      `oip-mcp: there is no mind in ${dir}: make one with \`oip init\``,
+    ]);
+    // A file of the directory, and another place under the person's home.
+    expect(
+      failed(new UsageError(`${dir}/config.json is not a configuration`), [dir, home]).said,
+    ).toStrictEqual({ error: "the mind's directory/config.json is not a configuration" });
+    expect(
+      failed(new UsageError(`${home}/notes.txt cannot be read`), [dir, home]).said,
+    ).toStrictEqual({ error: "a directory of this machine/notes.txt cannot be read" });
+    // A place that is no place, an empty one or the root, takes nothing out of a sentence.
+    expect(failed(new UsageError("a / b"), ["", "/"]).said).toStrictEqual({ error: "a / b" });
+  });
+
+  it("is written as text that nothing in it can reorder: the result a model reads, and a line of the log", () => {
+    const override = String.fromCodePoint(0x202e);
+    const escape = String.fromCodePoint(0x1b);
+    const { said, text } = failed(new UsageError(`the mind holds no record x${override}y`));
+    // A program is given the value as it is, and the text a person may be shown has the escape.
+    expect(said).toStrictEqual({ error: `the mind holds no record x${override}y` });
+    expect(text).not.toContain(override);
+    expect(text).toContain("x\\u202ey");
+    const bug = failed(new TypeError(`a stranger wrote ${escape}[2J${override}`));
+    expect(bug.logged).toStrictEqual([
+      "oip-mcp: a tool failed unexpectedly: TypeError: a stranger wrote \\u001b[2J\\u202e",
+    ]);
+    const path = failed(new UsageError(`/srv/mind${escape} is odd`), [`/srv/mind`]);
+    expect(path.logged).toStrictEqual(["oip-mcp: /srv/mind\\u001b is odd"]);
   });
 
   it(`${clause("L0 2.2")} says of the keys what their code says, and nothing a keystore wrote`, () => {

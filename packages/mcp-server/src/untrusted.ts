@@ -14,6 +14,11 @@
  * that would reorder or hide text are written as escapes, long texts are
  * cut short with a note of how much is missing, and large structures end
  * with a note in place of what was left out.
+ *
+ * A copy has a budget of characters, counted as they are shown, with
+ * every escape written out. One result shares one budget among all the
+ * copies in it: a model's context is filled by the whole of a result, and
+ * not by each text of it.
  */
 
 import type { JsonValue } from "@oip/core";
@@ -27,6 +32,20 @@ export const MAX_NAME = 128;
 export const MAX_VALUES = 500;
 /** How deep another mind's data is followed. */
 export const MAX_DEPTH = 16;
+/**
+ * The most characters of other minds' data in one result, counted as they
+ * are shown: after escaping, which makes six of one.
+ */
+export const MAX_CHARACTERS = 60_000;
+
+/** What is left of a result's room for other minds' data. A tool makes one for a result, and shares it. */
+export interface Room {
+  /** The characters that may still be given. */
+  characters: number;
+}
+
+/** The room of one result. */
+export const room = (characters = MAX_CHARACTERS): Room => ({ characters });
 
 /** What a result says of the data under `untrusted`. It is the server's own sentence, always the same. */
 export const NOTICE =
@@ -52,19 +71,36 @@ export function shown(text: string, most = MAX_TEXT): string {
  * A copy of another mind's data that is safe to show.
  *
  * @param value - Anything that was read from JSON.
- * @returns The copy: texts and names escaped and cut, and no more than
- *   `MAX_VALUES` values, `MAX_DEPTH` deep.
+ * @param within - The room that is left for it in its result. Default:
+ *   the room of a result of its own.
+ * @returns The copy: texts and names escaped and cut, no more than
+ *   `MAX_VALUES` values, `MAX_DEPTH` deep, and no more characters than
+ *   there was room for.
  */
-export function safe(value: unknown): JsonValue {
-  const left = { values: MAX_VALUES };
-  return copy(value, 0, left);
+export function safe(value: unknown, within: Room = room()): JsonValue {
+  return copy(value, 0, { values: MAX_VALUES, room: within });
 }
 
 const LEFT_OUT = "[more, not shown]";
 
-function copy(value: unknown, depth: number, left: { values: number }): JsonValue {
+/** A text as it is given, within the room that is left: cut, with a note, where there is not room for all of it. */
+function fitted(text: string, most: number, left: { room: Room }): string {
+  const whole = shown(text, most);
+  if (whole.length <= left.room.characters) {
+    left.room.characters -= whole.length;
+    return whole;
+  }
+  // Cut where the room ends, and not through an escape: half of one would read as another text.
+  const kept = whole.slice(0, Math.max(0, left.room.characters)).replace(/\\u?[0-9a-f]{0,3}$/u, "");
+  left.room.characters = 0;
+  return `${kept} … ${LEFT_OUT}`;
+}
+
+function copy(value: unknown, depth: number, left: { values: number; room: Room }): JsonValue {
   left.values--;
-  if (typeof value === "string") return shown(value);
+  if (typeof value === "string") {
+    return left.room.characters <= 0 ? LEFT_OUT : fitted(value, MAX_TEXT, left);
+  }
   if (typeof value === "number") return Number.isFinite(value) ? value : null;
   if (typeof value === "boolean" || value === null) return value;
   if (typeof value === "bigint") return String(value);
@@ -73,7 +109,7 @@ function copy(value: unknown, depth: number, left: { values: number }): JsonValu
   if (Array.isArray(value)) {
     const items: JsonValue[] = [];
     for (const item of value as readonly unknown[]) {
-      if (left.values <= 0) {
+      if (left.values <= 0 || left.room.characters <= 0) {
         items.push(LEFT_OUT);
         break;
       }
@@ -83,14 +119,22 @@ function copy(value: unknown, depth: number, left: { values: number }): JsonValu
   }
   const members: Record<string, JsonValue> = {};
   for (const [name, member] of Object.entries(value)) {
-    if (left.values <= 0) {
+    if (left.values <= 0 || left.room.characters <= 0) {
       members["…"] = LEFT_OUT;
       break;
     }
     // A name is another's word as much as a value is. Two names that are cut to the same
     // are told apart by nothing here: the first is kept.
-    const key = shown(name, MAX_NAME);
-    if (!Object.hasOwn(members, key)) members[key] = copy(member, depth + 1, left);
+    const key = fitted(name, MAX_NAME, left);
+    if (Object.hasOwn(members, key)) continue;
+    // Defined, and not assigned: a member named `__proto__` is a member like another, and
+    // assigning to that name would make the stranger's value the copy's prototype.
+    Object.defineProperty(members, key, {
+      value: copy(member, depth + 1, left),
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
   return members;
 }
@@ -101,7 +145,11 @@ export interface Untrusted {
   readonly untrusted: JsonValue;
 }
 
-/** Marks another mind's data as such. */
-export function untrusted(value: unknown): Untrusted {
-  return { untrusted: safe(value) };
+/**
+ * Marks another mind's data as such.
+ *
+ * @param within - The room that is left for it in its result: see `safe`.
+ */
+export function untrusted(value: unknown, within?: Room): Untrusted {
+  return { untrusted: safe(value, within) };
 }

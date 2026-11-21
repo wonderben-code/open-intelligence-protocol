@@ -33,7 +33,14 @@ export function held(opened: Opened, id: string, what: string): JsonObject {
 export function saying(record: object): JsonObject {
   const said: Record<string, JsonValue> = {};
   for (const [name, value] of Object.entries(record)) {
-    if (name !== "proof" && name !== "oip") said[name] = value as JsonValue;
+    if (name === "proof" || name === "oip") continue;
+    // Defined, and not assigned: a member named `__proto__` stays a member.
+    Object.defineProperty(said, name, {
+      value: value as JsonValue,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
   return said;
 }

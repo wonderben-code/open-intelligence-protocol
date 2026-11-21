@@ -74,10 +74,16 @@ describe.each<Era>(["legacy", "modern"])("an MCP host of the %s era", (era) => {
           destructiveHint: ours?.binds === true,
         });
       }
-      expect(tools.find(({ name }) => name === "oip_commit")?.annotations).toMatchObject({
-        readOnlyHint: false,
-        destructiveHint: true,
-      });
+      // What cannot be taken back is said to be so: a Commitment, and a Receipt.
+      for (const binding of ["oip_commit", "oip_receipt"]) {
+        expect(tools.find(({ name }) => name === binding)?.annotations, binding).toMatchObject({
+          readOnlyHint: false,
+          destructiveHint: true,
+        });
+      }
+      expect(tools.filter(({ annotations }) => annotations?.destructiveHint === true)).toHaveLength(
+        2,
+      );
     } finally {
       await host.close();
     }
@@ -338,6 +344,33 @@ describe("a host that does not behave", () => {
       expect(await commitments("ada")).toBe(before + 1);
     } finally {
       await host.close();
+    }
+  });
+
+  it("puts no question through a client that can only open a URL: the person would not be shown the terms", async () => {
+    const before = await commitments("ada");
+    const answer = (): { action: "accept"; content: { sign: boolean } } => ({
+      action: "accept",
+      content: { sign: true },
+    });
+    const urlOnly = await connect("modern", adas, { answer, elicitation: { url: {} } });
+    try {
+      const result = await urlOnly.client.callTool({ name: "oip_commit", arguments: deal("26") });
+      expect(result.isError).toBe(true);
+      expect(said(result)["error"]).toMatch(/^NOT SIGNED\./u);
+      expect(urlOnly.questions).toStrictEqual([]);
+    } finally {
+      await urlOnly.close();
+    }
+    expect(await commitments("ada")).toBe(before);
+    // A client that names no way of asking takes a form, as clients did before there were two.
+    const plain = await connect("modern", adas, { answer, elicitation: {} });
+    try {
+      const result = await plain.client.callTool({ name: "oip_commit", arguments: deal("26") });
+      expect(said(result)).toMatchObject({ signed: true });
+      expect(plain.questions).toHaveLength(1);
+    } finally {
+      await plain.close();
     }
   });
 

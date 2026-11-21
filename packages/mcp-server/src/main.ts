@@ -17,7 +17,7 @@ import { parseArgs } from "node:util";
 import type { McpServerFactory } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { systemKeychain } from "@oip/keystore/node";
-import { directoryOf, type Machine, UsageError } from "@oip/local";
+import { directoryOf, type Machine, printable, UsageError } from "@oip/local";
 
 import { readPolicy } from "./policy.ts";
 import { serverFactory, VERSION } from "./server.ts";
@@ -106,7 +106,7 @@ export function main(
     const policy = readPolicy(dir);
     const handle = serve(serverFactory(new Work({ edges, dir }, policy), { log }), {
       onerror: (error) => {
-        log(`oip-mcp: ${error.name}: ${error.message}`);
+        log(printable(`oip-mcp: ${error.name}: ${error.message}`));
       },
     });
     const stop = (): void => {

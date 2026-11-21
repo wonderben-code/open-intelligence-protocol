@@ -50,6 +50,8 @@ export async function connect(
     readonly answer?: (question: string) => Answer;
     readonly manual?: boolean;
     readonly factory?: McpServerFactory;
+    /** What the client says of how it can ask a person. Default: a form, where it can answer. */
+    readonly elicitation?: { form?: Record<string, never>; url?: Record<string, never> };
   } = {},
 ): Promise<Connected> {
   const factory = options.factory ?? serverFactory(work, { log: () => undefined });
@@ -57,7 +59,12 @@ export async function connect(
   const client = new Client(
     { name: "a-test-host", version: "1.0.0" },
     {
-      capabilities: options.answer === undefined ? {} : { elicitation: { form: {} } },
+      capabilities:
+        options.elicitation === undefined
+          ? options.answer === undefined
+            ? {}
+            : { elicitation: { form: {} } }
+          : { elicitation: options.elicitation },
       ...(era === "modern" ? { versionNegotiation: { mode: "auto" as const } } : {}),
       ...(options.manual === true ? { inputRequired: { autoFulfill: false } } : {}),
     },

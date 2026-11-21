@@ -49,9 +49,18 @@ export interface Tool {
   readonly description: string;
   /** The JSON Schema of its arguments. */
   readonly input: JsonObject;
-  /** Whether it changes nothing: it sends nothing, signs nothing, and takes nothing from a mailbox. */
+  /**
+   * Whether it changes nothing outside the mind's own directory: it sends
+   * nothing, signs nothing, publishes nothing, and takes nothing from a
+   * mailbox. Such a tool still asks the mind's services, and may note in
+   * the directory what it found.
+   */
   readonly reads: boolean;
-  /** Whether what it does cannot be taken back. A host may ask the person before such a call. */
+  /**
+   * Whether what it does cannot be taken back: a Commitment that binds, or
+   * a Receipt that is public for good. A host may ask the person before
+   * such a call.
+   */
   readonly binds?: true;
   /**
    * Does it.

@@ -16,7 +16,7 @@ import {
   safe,
   untrusted,
 } from "../src/index.ts";
-import { shown } from "../src/untrusted.ts";
+import { MAX_CHARACTERS, room, shown } from "../src/untrusted.ts";
 
 /** A character by its code point: the source of a test holds none that a reader would trip on. */
 const char = (code: number): string => String.fromCodePoint(code);
@@ -137,6 +137,47 @@ describe(`${clause("L0 2.2")} what another mind wrote`, () => {
       }),
       { numRuns: 300 },
     );
+  });
+
+  it("has room for so much in one result, counted as it is shown: what is beyond is said to be left out", () => {
+    // A character that is shown as six. Four thousand of them are 24,000 characters.
+    const wall = String.fromCodePoint(0x85).repeat(4000);
+    const within = room(30_000);
+    const first = safe({ a: wall, b: wall, c: wall, d: [wall, wall] }, within) as Record<
+      string,
+      unknown
+    >;
+    expect(within.characters).toBe(0);
+    expect(String(first["a"])).toHaveLength(24_000);
+    // The second is cut where the room ends, between two escapes and never through one.
+    expect(String(first["b"])).toMatch(/^(?:\\u0085)+ … \[more, not shown\]$/u);
+    expect(String(first["b"]).length).toBeLessThan(6020);
+    // And nothing after it is begun.
+    expect(first["c"]).toBeUndefined();
+    expect(first["…"]).toBe("[more, not shown]");
+    expect(JSON.stringify(first).length).toBeLessThan(31_000 * 1.2);
+    // The same room serves every copy of one result: once it is spent, a text is not shown.
+    expect(safe("more", within)).toBe("[more, not shown]");
+    expect(safe(["more"], within)).toStrictEqual(["[more, not shown]"]);
+    expect(untrusted({ more: 1 }, within)).toStrictEqual({
+      untrusted: { "…": "[more, not shown]" },
+    });
+    // The names of members are counted too.
+    const names = room(10);
+    safe({ abcdefgh: 1, ijklmnop: 2 }, names);
+    expect(names.characters).toBe(0);
+    // A copy of its own has the room of a result.
+    expect(room().characters).toBe(MAX_CHARACTERS);
+    expect(String((safe([wall, wall, wall, wall]) as string[])[2])).toContain("[more, not shown]");
+  });
+
+  it("keeps a member named `__proto__` a member: the copy's prototype is no stranger's to choose", () => {
+    const sent: unknown = JSON.parse('{"a":1,"__proto__":{"hidden":"a stranger\'s"},"b":2}');
+    const made = safe(sent) as Record<string, unknown>;
+    expect(JSON.stringify(made)).toBe('{"a":1,"__proto__":{"hidden":"a stranger\'s"},"b":2}');
+    expect(Object.getPrototypeOf(made)).toBe(Object.prototype);
+    expect((made as { hidden?: unknown }).hidden).toBeUndefined();
+    expect(Object.keys(made)).toStrictEqual(["a", "__proto__", "b"]);
   });
 
   it("is never the thing it was given: a copy shares nothing with it", () => {

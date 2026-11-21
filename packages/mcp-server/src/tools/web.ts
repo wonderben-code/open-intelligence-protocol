@@ -573,6 +573,7 @@ export const receipt: Tool = {
     ["about", "outcome"],
   ),
   reads: false,
+  binds: true,
   run: (work, given, confirming) => {
     only(given, ["about", "outcome", "statement", "score", "sendTo"]);
     const about = recordId(given, "about");

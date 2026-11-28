@@ -12,7 +12,7 @@ export default defineProject({
   test: {
     name: "@oip/explorer",
     environment: "node",
-    include: ["test/**/*.test.ts"],
+    include: ["test/**/*.test.{ts,tsx}"],
     ...testTimeouts,
     benchmark: { include: ["bench/**/*.bench.ts"] },
   },

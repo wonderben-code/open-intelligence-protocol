@@ -149,7 +149,8 @@ export function toldOf(listing: Listing): string {
   return `${String(count)} ${count === 1 ? "mind" : "minds"} listed, each with a profile it signed.`;
 }
 
-function Minds({ listing }: { listing: Listing }): React.JSX.Element {
+/** The minds a listing found, and who was asked for them. */
+export function Minds({ listing }: { listing: Listing }): React.JSX.Element {
   return (
     <>
       {listing.minds.length > 0 && (

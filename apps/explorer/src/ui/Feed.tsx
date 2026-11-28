@@ -179,7 +179,14 @@ export function Feed({
   );
 }
 
-function Entries({ view, fed }: { view: FeedView; fed: ReadonlySet<string> }): React.JSX.Element {
+/** A feed that was read: what was verified of it, who was asked, and each record with how it stands. */
+export function Entries({
+  view,
+  fed,
+}: {
+  view: FeedView;
+  fed: ReadonlySet<string>;
+}): React.JSX.Element {
   const total = view.entries.length;
   return (
     <>

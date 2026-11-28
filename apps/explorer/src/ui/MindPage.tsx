@@ -121,7 +121,8 @@ function Line({ said }: { said: SaidOf }): React.JSX.Element {
   );
 }
 
-function Summary({ view }: { view: MindView }): React.JSX.Element {
+/** What was verified of a mind, and how it stands. Each part of a mind's page lays out the view it is given, and holds nothing of its own. */
+export function Summary({ view }: { view: MindView }): React.JSX.Element {
   return (
     <section aria-labelledby="summary-title">
       <h2 id="summary-title">Verified in this browser</h2>
@@ -173,7 +174,8 @@ function Summary({ view }: { view: MindView }): React.JSX.Element {
   );
 }
 
-function Log({ view }: { view: MindView }): React.JSX.Element {
+/** The identity log, an event to a line. */
+export function Log({ view }: { view: MindView }): React.JSX.Element {
   return (
     <section aria-labelledby="log-title">
       <h2 id="log-title">Identity log</h2>
@@ -233,7 +235,8 @@ function endOf(key: KeyView): string {
     : `${event}${ended.time}: removed.`;
 }
 
-function Keys({ view }: { view: MindView }): React.JSX.Element {
+/** Each key, with the stretch of the log in which it is the mind's. */
+export function Keys({ view }: { view: MindView }): React.JSX.Element {
   return (
     <section aria-labelledby="keys-title">
       <h2 id="keys-title">Keys</h2>
@@ -309,7 +312,8 @@ export function publishedProfile(
     : { seq: found.seq, record: found.record, whole: feed.read === feed.entries.length };
 }
 
-function Said({
+/** What a mind says of itself: its profile, its other names, where it is reached, its DID document. */
+export function Said({
   view,
   published,
 }: {
@@ -404,7 +408,8 @@ function Said({
   );
 }
 
-function Sources({ view }: { view: MindView }): React.JSX.Element {
+/** What each resolver answered. */
+export function Sources({ view }: { view: MindView }): React.JSX.Element {
   return (
     <section aria-labelledby="sources-title">
       <h2 id="sources-title">Who was asked</h2>

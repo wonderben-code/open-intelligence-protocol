@@ -32,6 +32,7 @@ import {
   MAX_FETCHED,
   MAX_KEPT,
   MAX_KEPT_FOR_ONE,
+  MAX_OPEN_FOR_ONE,
   MAX_OPEN_TASKS,
   MAX_RESEND_SECONDS,
   OIP_EXTENSION,
@@ -1700,10 +1701,11 @@ describe("a pass that cannot do all of its work", () => {
     const theirs = await openMind({ edges: place.machine(), dir: agentDir(LEXIS) });
     try {
       const waiting = await theirs.mind.outbox();
-      expect(waiting).toHaveLength(1);
-      expect(waiting[0]?.packet).toMatchObject({ session: few.session });
-      expect(waiting[0]?.packet.expires).toBeDefined();
-      expect(waiting[0]?.to).toHaveLength(MAX_SESSION_OTHERS - 1);
+      const inFew = waiting.filter(({ packet }) => packet.session === few.session);
+      expect(inFew).toHaveLength(1);
+      expect(inFew[0]?.packet.expires).toBeDefined();
+      expect(inFew[0]?.to).toHaveLength(MAX_SESSION_OTHERS - 1);
+      expect(waiting.some(({ packet }) => packet.replyTo === many.request)).toBe(false);
     } finally {
       theirs.mind.close();
     }
@@ -2239,9 +2241,12 @@ describe("a pass that cannot do all of its work", () => {
     const mind = (await gateway().bridge(BUSY)).mind;
     const tasks = tasksOf(BUSY);
     const since = new Date().toISOString();
+    // The tasks of many requesters, each with fewer than one requester may have open.
+    const other = (n: number): string =>
+      `did:oip:bciqf${"abcdefghijklmnop"[n % 16] ?? "a"}${"abcdefghijklmnop"[Math.floor(n / 16) % 16] ?? "a"}${"a".repeat(48)}a`;
     for (let n = 0; n < MAX_OPEN_TASKS; n++) {
       const { id } = busy.working(`held-${String(n)}`);
-      tasks.put(id, { requester: amina, request: contentId({ n }), since });
+      tasks.put(id, { requester: other(n), request: contentId({ n }), since });
     }
     const request = await send(mind, "translate");
     const did = await relay(BUSY);
@@ -2261,6 +2266,56 @@ describe("a pass that cannot do all of its work", () => {
         ],
       },
     ]);
+    for (let n = 0; n < MAX_OPEN_TASKS; n++) tasks.delete(`held-${String(n)}`);
+  });
+
+  it("follows so many open tasks for one requester and no more: one mind does not have all an agent's tasks, and another is served beside it", async () => {
+    const mind = (await gateway().bridge(BUSY)).mind;
+    const tasks = tasksOf(BUSY);
+    await relay(BUSY);
+    await inbox();
+    await inbox("bilal");
+    const since = new Date().toISOString();
+    // An agent that asks for more in each task leaves each open. Amina has as many as one
+    // requester may: her endpoint took every question, so nothing is kept for her.
+    expect(MAX_OPEN_FOR_ONE).toBe(16);
+    const held: string[] = [];
+    for (let n = 0; n < MAX_OPEN_FOR_ONE; n++) {
+      const { id } = busy.working(`hers-${String(n)}`);
+      tasks.put(id, { requester: amina, request: contentId({ hers: n }), since });
+      held.push(id);
+    }
+    const asked = busy.asked.length;
+    const hers = await send(mind, "one more");
+    const his = await send(mind, "translate", { from: "bilal" });
+    const did = await relay(BUSY);
+    // Hers is refused, once, and the agent is not asked. His is passed on.
+    expect(did.passed).toStrictEqual([his]);
+    expect(did.sent).toContainEqual(expect.objectContaining({ verb: "error", to: amina }));
+    expect(busy.asked.slice(asked).filter(({ method }) => method === "SendMessage")).toHaveLength(
+      1,
+    );
+    expect(await inbox()).toMatchObject([
+      {
+        verb: "error",
+        replyTo: hers,
+        parts: [
+          {
+            body: `The agent at ${BUSY} has as many tasks open for you as this gateway follows for one requester. It was not asked. Answer what it asked in those, or ask again when one has ended.`,
+          },
+        ],
+      },
+    ]);
+    // Said once: nothing of it waits in the outbox, and nothing is kept to say again.
+    expect(did.kept).toBe(0);
+    // With one of hers ended, she may ask again.
+    tasks.delete(held[0] ?? "");
+    const again = await send(mind, "now");
+    expect((await relay(BUSY)).passed).toStrictEqual([again]);
+    for (const id of held) tasks.delete(id);
+    await relay(BUSY);
+    await inbox();
+    await inbox("bilal");
   });
 });
 

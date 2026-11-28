@@ -63,6 +63,7 @@ export interface GatewayEdges {
 
 /** Thrown when a server cannot be bridged, with why. Nothing was made, or what was made is gone on with later. */
 export class BridgeError extends Error {
+  /** The name every error of this class has. */
   override readonly name = "BridgeError";
   /** What was wrong: one word for a program. */
   readonly code: "unreachable" | "no-tools";

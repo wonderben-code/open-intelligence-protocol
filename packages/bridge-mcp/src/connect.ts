@@ -59,11 +59,13 @@ export interface Server {
    *   tool ran is then not known.
    */
   call(tool: string, args: Readonly<Record<string, unknown>>): Promise<unknown>;
+  /** Ends the connection to the server. */
   close(): Promise<void>;
 }
 
 /** Thrown where a server refused a call: it answered, with an error and no result. */
 export class Refused extends Error {
+  /** The name every error of this class has. */
   override readonly name = "Refused";
 }
 

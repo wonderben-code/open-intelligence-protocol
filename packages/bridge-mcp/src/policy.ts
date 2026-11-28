@@ -36,6 +36,11 @@ export const ANYONE = "anyone";
 
 /** The operator's checks: for each tool, the minds it is called for. */
 export interface Policy {
+  /**
+   * Who each tool is called for, by the tool's name: `anyone`, or the
+   * addresses of minds. The entry `*` is for every tool that has none of its
+   * own.
+   */
   readonly allow: Readonly<Record<string, typeof ANYONE | readonly string[]>>;
 }
 

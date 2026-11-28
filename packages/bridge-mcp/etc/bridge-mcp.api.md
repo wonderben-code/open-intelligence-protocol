@@ -42,7 +42,6 @@ export interface BridgedNow extends Bridged {
 export class BridgeError extends Error {
     constructor(code: BridgeError["code"], message: string);
     readonly code: "unreachable" | "no-tools";
-    // (undocumented)
     readonly name = "BridgeError";
 }
 
@@ -123,11 +122,9 @@ export function holds(value: unknown): boolean;
 export interface Host {
     readonly env: Readonly<Record<string, string | undefined>>;
     once(signal: "SIGINT" | "SIGTERM", heard: () => void): unknown;
-    // (undocumented)
     readonly stderr: {
         write(text: string): unknown;
     };
-    // (undocumented)
     readonly stdout: {
         write(text: string): unknown;
     };
@@ -198,7 +195,6 @@ export const NOT_SECRET = "notSecret";
 
 // @public
 export interface Policy {
-    // (undocumented)
     readonly allow: Readonly<Record<string, typeof ANYONE | readonly string[]>>;
 }
 
@@ -236,7 +232,6 @@ export function readPolicy(dir: string): Policy;
 
 // @public
 export class Refused extends Error {
-    // (undocumented)
     readonly name = "Refused";
 }
 
@@ -285,7 +280,6 @@ export interface RelayEdges {
 // @public
 export interface Server {
     call(tool: string, args: Readonly<Record<string, unknown>>): Promise<unknown>;
-    // (undocumented)
     close(): Promise<void>;
     readonly name?: string;
     tools(): Promise<unknown[]>;
@@ -309,19 +303,14 @@ export type Target = {
 
 // @public
 export interface ToolCapability {
-    // (undocumented)
     readonly ext?: {
         readonly [MCP_NAMESPACE]: {
             readonly inputSchema: JsonValue;
         };
     };
-    // (undocumented)
     readonly id: string;
-    // (undocumented)
     readonly inputs: string[];
-    // (undocumented)
     readonly outputs: string[];
-    // (undocumented)
     readonly summary: string;
 }
 

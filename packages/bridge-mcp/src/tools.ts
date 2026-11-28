@@ -42,10 +42,19 @@ export const SHORT_SUMMARY = 256;
 
 /** A capability the gateway writes for a tool. */
 export interface ToolCapability {
+  /** The tool's name. */
   readonly id: string;
+  /**
+   * The tool's description, or its title, or else its name: `MAX_SUMMARY`
+   * characters at most, and `SHORT_SUMMARY` where the profile has no room for
+   * more.
+   */
   readonly summary: string;
+  /** The media types the tool takes: `application/json` alone. */
   readonly inputs: string[];
+  /** The media types the tool gives: `application/json` alone. */
   readonly outputs: string[];
+  /** The tool's input schema, where it has one the profile has room for (Layer 0, 2.1). */
   readonly ext?: { readonly [MCP_NAMESPACE]: { readonly inputSchema: JsonValue } };
 }
 

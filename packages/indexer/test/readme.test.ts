@@ -102,6 +102,8 @@ describe("the README", () => {
         "InitOptions",
         "Item",
         "Kind",
+        "Rekeyed",
+        "RekeyOptions",
         "Running",
         "Search",
         "Submission",

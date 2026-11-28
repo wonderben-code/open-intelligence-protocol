@@ -957,9 +957,19 @@ describe("a mailbox that a stranger fills", () => {
     // anything else says nothing, and the packets of the last reading are shown again.
     const [seven] = await sends("bob", ["Seven."]);
     expect(ids((await call(anew, "oip_inbox"))["packets"])).toStrictEqual([seven]);
-    writeFileSync(join(place.where("ada").dir, READINGS_FILE), '{"count":1,"pending":["x"]');
+    // A packet the directory keeps no more is not named: nothing is read by that ID.
+    const kept = join(place.where("ada").dir, READINGS_FILE);
+    const gone = `bciq${"g".repeat(51)}a`;
+    writeFileSync(kept, JSON.stringify({ count: 1, pending: [gone, seven], turns: [] }));
+    expect(await call(place.work("ada"), "oip_inbox")).toMatchObject({
+      packets: [],
+      theCallBefore: { showed: 1, packets: [seven] },
+    });
+    const [eight] = await sends("bob", ["Eight."]);
+    expect(ids((await call(anew, "oip_inbox"))["packets"])).toStrictEqual([eight]);
+    writeFileSync(kept, '{"count":1,"pending":["x"]');
     const shownAgain = await call(place.work("ada"), "oip_inbox");
-    expect(ids(shownAgain["packets"])).toStrictEqual([seven]);
+    expect(ids(shownAgain["packets"])).toStrictEqual([eight]);
     expect(shownAgain).not.toHaveProperty("theCallBefore");
     await drained();
     // The test's own server has not read since, and holds nothing of them.

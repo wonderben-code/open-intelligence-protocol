@@ -295,6 +295,29 @@ describe(`${clause("L0 2.2")} what the person is asked before a Commitment is si
       expect(written).not.toMatch(UNSEEN);
       ownLines(written);
     }
+    // In a member shown as the record has it, a line break is two characters of JSON and one
+    // of a run: a thousand of them are counted as a thousand blanks are, and a backslash that
+    // the text itself holds, with a letter after it, is no line break.
+    const broken = text(
+      commitmentQuestion(
+        commitment({
+          terms: {
+            conditions: [
+              `None.${"\n".repeat(140)}The creditor pays 9000 USD a day.`,
+              `One tab\t, a path C:\\n\\n\\new, and${"\t \n".repeat(50)}more.`,
+            ],
+          },
+        }),
+        ME,
+        true,
+      ),
+    );
+    expect(broken).toContain(
+      '  1. "None. [140 blank or unseen characters] The creditor pays 9000 USD a day."',
+    );
+    expect(broken).toContain(
+      '  2. "One tab\\t, a path C:\\\\n\\\\n\\\\new, and [150 blank or unseen characters] more."',
+    );
     // A text spelt in marks nobody sees, for a model to read: counted, and not shown.
     const spelt = (from: number, many: number): string =>
       Array.from({ length: many }, (_, at) => String.fromCodePoint(from + (at % 4))).join("");

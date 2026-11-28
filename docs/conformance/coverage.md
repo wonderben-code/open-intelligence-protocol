@@ -43,7 +43,7 @@ Cases the implementation cannot answer yet are pending, never passed.
 | negative | `countsFor` | M3 | 73 | 0 | 0 |
 | negative | `sentFor` | M3 | 2 | 0 | 0 |
 | negative | `status` | M3 | 6 | 0 | 0 |
-| negative | `assurance` | M9 | 8 | 0 | 0 |
+| negative | `assurance` | M9 | 10 | 0 | 0 |
 | negative | `record` | M0 | 17 | 0 | 0 |
 | negative | `json` | M1 | 12 | 0 | 0 |
 | negative | `feed` | M4 | 5 | 0 | 0 |
@@ -57,7 +57,7 @@ Cases the implementation cannot answer yet are pending, never passed.
 | controls | `log` | M2 | 16 | 0 | 0 |
 | controls | `countsFor` | M3 | 55 | 0 | 0 |
 | controls | `sentFor` | M3 | 1 | 0 | 0 |
-| controls | `assurance` | M9 | 5 | 0 | 0 |
+| controls | `assurance` | M9 | 7 | 0 | 0 |
 | controls | `record` | M0 | 12 | 0 | 0 |
 | controls | `json` | M1 | 4 | 0 | 0 |
 | controls | `feed` | M4 | 5 | 0 | 0 |
@@ -156,12 +156,12 @@ Cases the implementation cannot answer yet are pending, never passed.
 | L0 1.1 |  | M9 | 1 | tested | A gateway is a key-controlled mind that represents an external system on the OIP network. |
 | L0 1.2 | MUST | M9 | 10 | tested | For each external system it represents, a gateway creates a bridged mind: a key-controlled mind… |
 | L0 1.3 | MUST | M9 | 21 | tested | Assurance levels. `native`: no gateway has declared the mind bridged (the default): neither its… |
-| L0 1.4 | MUST | M9 | 13 | tested | Records signed by a bridged mind are statements by the gateway about the external system. Recei… |
+| L0 1.4 | MUST | M9 | 16 | tested | Records signed by a bridged mind are statements by the gateway about the external system. Recei… |
 | L0 1.5 | SHOULD | M9 | 1 | tested in part (due M9) | Several gateways MAY bridge the same external system. An external system that later creates a n… |
 | L0 2.1 | MUST | M9 | 38 | tested | MCP servers as participants. A gateway bridging an MCP server: - maps each tool returned by `to… |
 | L0 2.2 | MUST | M8 | 73 | tested | OIP as an MCP server. An OIP MCP server gives an MCP host a mind. It MUST expose tools with the… |
-| L0 3.1 |  | M9 | 62 | tested | A2A agents as participants. A gateway bridging an A2A agent fetches its Agent Card from `/.well… |
-| L0 3.2 | MAY | M9 | 11 | tested | OIP minds as A2A agents. A host MAY publish an A2A Agent Card for a mind it serves, generated f… |
+| L0 3.1 |  | M9 | 65 | tested | A2A agents as participants. A gateway bridging an A2A agent fetches its Agent Card from `/.well… |
+| L0 3.2 | MAY | M9 | 12 | tested | OIP minds as A2A agents. A host MAY publish an A2A Agent Card for a mind it serves, generated f… |
 | L0 3.3 | MAY | M9 | 5 | tested | OIP extension for A2A. A2A messages MAY carry a complete OIP packet as a data part with media t… |
 | L0 4.1 |  | M6 | 9 | tested | A mind proves an alias by listing it in `alsoKnownAs` and having the alias point back (Layer 1,… |
 | L0 4.2 | MUST | M6 | 1 | tested | Gateways and clients MUST verify aliases before displaying them as belonging to a mind. |
@@ -181,7 +181,7 @@ Cases the implementation cannot answer yet are pending, never passed.
 | L1 2.1 |  | M2 | 2 | tested | The DID method name is `oip`. The method-specific identifier is a content ID (core, Section 3). |
 | L1 2.2 |  | M2 | 3 | tested | A mind's address is `did:oip:` followed by the content ID of the mind's `Genesis` event. |
 | L1 2.3 |  | M2 | 1 | tested | Create is the creation of a `Genesis` event. Read is the replay of the identity log (Section 4)… |
-| L1 2.4 | MUST | M2 | 8 | tested | Resolution MUST support the DID parameter `versionId`, whose value is a `version-id` (core, Sec… |
+| L1 2.4 | MUST | M2 | 9 | tested | Resolution MUST support the DID parameter `versionId`, whose value is a `version-id` (core, Sec… |
 | L1 3.1 |  | M2 | 4 | tested | An identity log is an ordered array of events. The first is a `Genesis`; each later event is an… |
 | L1 3.2 | MUST | M2 | 7 | tested | Common fields of later events. Every event after the genesis MUST contain `mind` (the address),… |
 | L1 3.3 |  | M2 | 1 | tested | Version identifiers. The version identifier of an event is `<seq>-<contentId>`, with `seq` = 0… |

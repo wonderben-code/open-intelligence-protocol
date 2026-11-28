@@ -272,6 +272,7 @@ export interface Relayed {
 export interface RelayEdges {
     readonly clock: Clock;
     readonly connect: Connect;
+    readonly lost?: () => boolean;
     readonly spent?: () => boolean;
 }
 

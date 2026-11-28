@@ -16,6 +16,7 @@ import {
   hpkeOpen,
   type HpkeOpenInput,
   type JsonObject,
+  keyHash,
   signEd25519,
   type SyncSigner,
 } from "@oip/core";
@@ -27,6 +28,7 @@ import {
   type HeldKey,
   isLabel,
   type KeyRole,
+  type LogPosition,
   MAX_KEYS,
   MAX_POSITIONS,
   newKey,
@@ -51,6 +53,16 @@ export interface ControlKeyInfo extends KeyInfo {
    * its publication is awaited. The key signs no other event.
    */
   readonly signing?: JsonObject;
+  /**
+   * The event of the mind's log that commits to this key, if this keystore
+   * has seen it published (`ControlKeys.published`). A log that does not
+   * hold that event at that position is not the mind's latest: nothing
+   * should be signed, and no key destroyed, on its word.
+   *
+   * A key restored from a backup has none: a backup cannot say how far the
+   * log has come since it was made.
+   */
+  readonly after?: LogPosition;
 }
 
 /** What `generate` takes. */
@@ -131,14 +143,16 @@ function changing<T>(handle: RoleKeys, change: (state: Unlocked) => Promise<T>):
       key,
       label: key.label,
       signing: key.signing,
+      after: key.after,
       signed: new Map(key.signed),
     }));
     try {
       return await change(state);
     } catch (error) {
-      state.keys = before.map(({ key, label, signing, signed }) => {
+      state.keys = before.map(({ key, label, signing, after, signed }) => {
         key.label = label;
         key.signing = signing;
+        key.after = after;
         key.signed.clear();
         for (const [position, event] of signed) key.signed.set(position, event);
         return key;
@@ -359,6 +373,7 @@ export class ControlKeys extends RoleKeys {
     return stateOf(this).keys.map((key) => ({
       ...infoOf(key),
       ...(key.signing === undefined ? {} : { signing: key.signing }),
+      ...(key.after === undefined ? {} : { after: key.after }),
     }));
   }
 
@@ -431,13 +446,23 @@ export class ControlKeys extends RoleKeys {
    * signed it (Layer 1, 3.11 and 7.4): a used control key that still exists
    * can sign an alternative event.
    *
+   * The keys held here that the event commits to remember it from then on
+   * (`after`), in the same write: they are the keys of the event that comes
+   * next, and a log that lacks this one is not the log they extend.
+   *
    * @param event - The event, with or without its proofs.
    * @returns How many keys were destroyed.
-   * @throws KeystoreError `not-found` if no key here signed that event.
+   * @throws KeystoreError `not-found` if no key here signed that event;
+   *   `argument` if it is no identity event.
    */
   published(event: object): Promise<number> {
     return changing(this, async (state) => {
       const gone = signedBy(state, event);
+      const after = placeOf(event);
+      const next = committed(event);
+      for (const key of state.keys) {
+        if (next.includes(keyHash(key.publicKey))) key.after = after;
+      }
       await destroy(state, gone);
       return gone.length;
     });
@@ -472,15 +497,39 @@ function revealed(event: object): readonly string[] {
   return keys;
 }
 
-/** The keys marked as signing an event. */
-function signedBy(state: Unlocked, event: object): HeldKey[] {
+/** The hashes of the control keys an event commits to: the `next` of its key controller, if it has one. */
+function committed(event: object): readonly string[] {
+  const controller: unknown = (event as { controller?: unknown }).controller;
+  const next: unknown =
+    typeof controller === "object" && controller !== null
+      ? (controller as { next?: unknown }).next
+      : undefined;
+  return Array.isArray(next) ? next.filter((hash) => typeof hash === "string") : [];
+}
+
+/** The content ID of an event, with or without its proofs. */
+function idOf(event: object): string {
   const { proof: _, ...unsigned } = event as { proof?: unknown };
-  let id: string;
   try {
-    id = contentId(unsigned);
+    return contentId(unsigned);
   } catch {
     throw new KeystoreError("argument", "that is not an identity event");
   }
+}
+
+/** An event as a control key remembers it: where it stands in the log, and its content ID. */
+function placeOf(event: object): LogPosition {
+  // A genesis names no position: it is the first event of its log (Layer 1, 3.6).
+  const { seq = 0 } = event as { seq?: unknown };
+  if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 0) {
+    throw new KeystoreError("argument", "that is not an identity event");
+  }
+  return { seq, event: idOf(event) };
+}
+
+/** The keys marked as signing an event. */
+function signedBy(state: Unlocked, event: object): HeldKey[] {
+  const id = idOf(event);
   const keys = state.keys.filter(
     (key) => key.signing !== undefined && contentId(key.signing) === id,
   );

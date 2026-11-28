@@ -84,6 +84,7 @@ describe("the README", () => {
         "LockContext",
         "LockHeader",
         "Locks",
+        "LogPosition",
         "MemberSigning",
         "PassphraseOptions",
         "Randomness",

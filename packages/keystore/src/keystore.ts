@@ -176,7 +176,10 @@ export class Keystore {
    * A backup holds the keys as they were when it was made. A control key
    * that has signed and been destroyed since is in it still: before any
    * identity event is signed from a restored keystore, find out what the
-   * mind has published, and destroy what was used (`ControlKeys.published`).
+   * mind has published, from every place it was published to, and destroy
+   * what was used (`ControlKeys.remove`). A restored control key does not
+   * say which event it comes after (`ControlKeyInfo.after`): the keystore
+   * cannot know that the log it is shown is the latest.
    *
    * @throws KeystoreError `not-opened` if the lock does not open the backup;
    *   `damaged` if it is not a backup; `exists` if a keystore is stored
@@ -209,7 +212,10 @@ export class Keystore {
         if (typeof generation !== "number" || !Number.isSafeInteger(generation) || generation < 0) {
           throw new KeystoreError("damaged");
         }
-        held.push([role, { generation, keys: keysOf(role, { keys: of?.["keys"] as JsonValue }) }]);
+        const keys = keysOf(role, { keys: of?.["keys"] as JsonValue });
+        // How far the mind's log had come when the backup was made is not how far it has come.
+        for (const key of keys) key.after = undefined;
+        held.push([role, { generation, keys }]);
       }
       const contents = Object.fromEntries(held) as Record<KeyRole, (typeof held)[number][1]>;
       const keystore = await Keystore.#write(

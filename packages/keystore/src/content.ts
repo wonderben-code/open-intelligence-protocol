@@ -50,6 +50,14 @@ export const MAX_LABEL_LENGTH = 64;
 /** The most positions an invocation key remembers having signed for. */
 export const MAX_POSITIONS = 10_000;
 
+/** An event of a mind's identity log, as a control key remembers it. */
+export interface LogPosition {
+  /** The event's position in the log. */
+  readonly seq: number;
+  /** The event's content ID. */
+  readonly event: string;
+}
+
 /** A key as the keystore holds it while its role is unlocked. */
 export interface HeldKey {
   /** The Multikey of the public key: Ed25519, or X25519 for an agreement key. */
@@ -59,6 +67,11 @@ export interface HeldKey {
   label: string | undefined;
   /** A control key: the identity event it was asked to sign, until that event is published. */
   signing: JsonObject | undefined;
+  /**
+   * A control key: the event that commits to it, once this keystore has seen
+   * that event published. A log without that event is older than the mind's.
+   */
+  after: LogPosition | undefined;
   /** An invocation key: the event it signed at each position, as `<mind>#<seq>` to content ID. */
   readonly signed: Map<string, string>;
 }
@@ -78,6 +91,7 @@ export function newKey(role: KeyRole, randomness: Randomness, label?: string): H
     privateKey,
     label,
     signing: undefined,
+    after: undefined,
     signed: new Map(),
   };
 }
@@ -94,6 +108,7 @@ export function keyValue(key: HeldKey): JsonObject {
     privateKey: bytesToBase64url(key.privateKey),
     ...(key.label === undefined ? {} : { label: key.label }),
     ...(key.signing === undefined ? {} : { signing: key.signing }),
+    ...(key.after === undefined ? {} : { after: { seq: key.after.seq, event: key.after.event } }),
     ...(key.signed.size === 0 ? {} : { signed: Object.fromEntries(key.signed) }),
   };
 }
@@ -122,7 +137,11 @@ export function keysOf(role: KeyRole, value: JsonValue | undefined): HeldKey[] {
 }
 
 function keyOf(role: KeyRole, value: JsonValue): HeldKey {
-  const entry = members(value, ["publicKey", "privateKey"], ["label", "signing", "signed"]);
+  const entry = members(
+    value,
+    ["publicKey", "privateKey"],
+    ["label", "signing", "after", "signed"],
+  );
   if (entry === undefined) throw new KeystoreError("damaged");
   const { label, signing, signed } = entry;
   const privateKey =
@@ -134,6 +153,7 @@ function keyOf(role: KeyRole, value: JsonValue): HeldKey {
   if (signing !== undefined && (role !== "control" || !isObject(signing))) {
     throw new KeystoreError("damaged");
   }
+  const after = entry["after"] === undefined ? undefined : positionOf(role, entry["after"]);
   const positions = new Map<string, string>();
   if (signed !== undefined) {
     if (role !== "invocation" || !isObject(signed)) throw new KeystoreError("damaged");
@@ -149,8 +169,26 @@ function keyOf(role: KeyRole, value: JsonValue): HeldKey {
     privateKey,
     label,
     signing,
+    after,
     signed: positions,
   };
+}
+
+/** The event a control key comes after, from what was sealed. */
+function positionOf(role: KeyRole, value: JsonValue): LogPosition {
+  const position = role === "control" ? members(value, ["seq", "event"]) : undefined;
+  const seq = position?.["seq"];
+  const event = position?.["event"];
+  if (
+    typeof seq !== "number" ||
+    !Number.isSafeInteger(seq) ||
+    seq < 0 ||
+    typeof event !== "string" ||
+    event === ""
+  ) {
+    throw new KeystoreError("damaged");
+  }
+  return { seq, event };
 }
 
 /** Whether a value is a label a key may have. */

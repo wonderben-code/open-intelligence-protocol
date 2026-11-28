@@ -162,6 +162,51 @@ describe("the keys that are sealed", () => {
         "control",
         first((key) => ({ ...key, signed: {} })),
       ],
+      [
+        "an event to come after, on a key that is not a control key",
+        "operational",
+        first((key) => ({ ...key, after: { seq: 0, event: HEAD } })),
+      ],
+      [
+        "an event to come after that is no object",
+        "control",
+        first((key) => ({ ...key, after: HEAD })),
+      ],
+      [
+        "an event to come after with no position",
+        "control",
+        first((key) => ({ ...key, after: { event: HEAD } })),
+      ],
+      [
+        "an event to come after at a position that is no count",
+        "control",
+        first((key) => ({ ...key, after: { seq: -1, event: HEAD } })),
+      ],
+      [
+        "an event to come after at a position that is a text",
+        "control",
+        first((key) => ({ ...key, after: { seq: "1", event: HEAD } })),
+      ],
+      [
+        "an event to come after that is not named",
+        "control",
+        first((key) => ({ ...key, after: { seq: 1 } })),
+      ],
+      [
+        "an event to come after with an empty name",
+        "control",
+        first((key) => ({ ...key, after: { seq: 1, event: "" } })),
+      ],
+      [
+        "an event to come after with a name that is no text",
+        "control",
+        first((key) => ({ ...key, after: { seq: 1, event: 7 } })),
+      ],
+      [
+        "an event to come after with a member too many",
+        "control",
+        first((key) => ({ ...key, after: { seq: 1, event: HEAD, more: true } })),
+      ],
       ["positions that are no object", "invocation", first((key) => ({ ...key, signed: [] }))],
       [
         "a position with no event",
@@ -194,6 +239,34 @@ describe("the keys that are sealed", () => {
       expect(await refusal(() => context.keystore.unlock(role, context.lock)), what).toBe(
         "damaged",
       );
+    }
+  });
+
+  it("say which event a control key comes after, where the document says so", async () => {
+    const context = await filled();
+    await resealed(context, "control", (content) => ({
+      keys: [{ ...content.keys[0], after: { seq: 0, event: HEAD } }, ...content.keys.slice(1)],
+    }));
+    const keys = await context.keystore.unlock("control", context.lock);
+    expect(keys.keys().map((key) => key.after)).toStrictEqual([{ seq: 0, event: HEAD }, undefined]);
+    keys.lock();
+  });
+
+  it("are not told that an event is published whose position is none", async () => {
+    // A document may bind a key to anything that is an object. What is remembered of it is not
+    // written unless it could be read back.
+    for (const seq of [-1, "1", null]) {
+      const context = await filled();
+      const event = { oip: "1", type: "Update", seq };
+      await resealed(context, "control", (content) => ({
+        keys: [{ ...content.keys[0], signing: event }, ...content.keys.slice(1)],
+      }));
+      const keys = await context.keystore.unlock("control", context.lock);
+      expect(await refusal(() => keys.published(event)), String(seq)).toBe("argument");
+      expect(keys.keys()).toHaveLength(2);
+      keys.lock();
+      // What is stored still opens.
+      (await context.keystore.unlock("control", context.lock)).lock();
     }
   });
 

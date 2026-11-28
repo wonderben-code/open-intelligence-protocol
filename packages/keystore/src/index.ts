@@ -10,7 +10,14 @@
  * @packageDocumentation
  */
 
-export { KEY_ROLES, type KeyRole, MAX_KEYS, MAX_LABEL_LENGTH, MAX_POSITIONS } from "./content.ts";
+export {
+  KEY_ROLES,
+  type KeyRole,
+  type LogPosition,
+  MAX_KEYS,
+  MAX_LABEL_LENGTH,
+  MAX_POSITIONS,
+} from "./content.ts";
 export { KEYSTORE_ERRORS, KeystoreError, type KeystoreErrorCode } from "./errors.ts";
 export {
   AgreementKeys,

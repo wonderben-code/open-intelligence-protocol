@@ -96,13 +96,28 @@ async function refusal(work: () => Promise<unknown>): Promise<string> {
 async function controlOf(keystore: Keystore, lock: Lock) {
   const control = await keystore.unlock("control", lock);
   try {
-    return { keys: control.keys().map((key) => key.publicKey), pending: control.pending() };
+    return {
+      keys: control.keys().map((key) => key.publicKey),
+      pending: control.pending(),
+      after: control.keys().map((key) => key.after),
+    };
   } finally {
     control.lock();
   }
 }
 
-const seenBy = () => new Lookup({ resolvers: [A, B], fetch: world.fetch, clock: world.clock });
+/** The same documents in another storage, as a copied directory is. */
+async function clone(storage: KeyStorage): Promise<KeyStorage> {
+  const copy = memoryStorage();
+  for (const name of await storage.list()) {
+    const stored = await storage.get(name);
+    if (stored !== undefined) await copy.put(name, stored.value, undefined);
+  }
+  return copy;
+}
+
+const seenBy = (resolvers: readonly string[] = [A, B]) =>
+  new Lookup({ resolvers, fetch: world.fetch, clock: world.clock });
 
 describe(`${clause("L1 3.11", "L1 7.4")} an identity change that stops before it is published`, () => {
   it("is finished by the next change, with the same event, before anything new is signed", async () => {
@@ -172,7 +187,7 @@ describe(`${clause("L1 3.11", "L1 7.4")} an identity change that stops before it
     expect((await seenBy().resolve(mind.address)).duplicitous).toBe(false);
   });
 
-  it("signs nothing where the keystore fails as it binds the key, and leaves no key behind for long", async () => {
+  it("signs nothing where the keystore fails as it binds the key, and never reveals the key that was left behind", async () => {
     const storage = fragile();
     const { keystore, lock, mind } = await made(storage);
     world.clock.at = at(200);
@@ -190,13 +205,22 @@ describe(`${clause("L1 3.11", "L1 7.4")} an identity change that stops before it
     const stopped = await controlOf(keystore, lock);
     expect(stopped.pending).toStrictEqual([]);
     expect(stopped.keys).toHaveLength(2);
-    // The next change removes it, as a key that no event commits to, and makes its own.
+    // The next change makes a key of its own and commits to that one. The key left behind is
+    // kept: no log is taken as proof that a key is of no use (the log may be an older one).
     const state = await mind.update({}, { control: lock });
     expect(state.seq).toBe(1);
+    const next = state.controller.kind === "key" ? state.controller.next : [];
     const after = await controlOf(keystore, lock);
-    expect(after.keys.map((key) => keyHash(key))).toStrictEqual(
-      state.controller.kind === "key" ? state.controller.next : [],
+    expect(after.keys).toHaveLength(2);
+    expect(after.keys.filter((key) => next.includes(keyHash(key)))).toHaveLength(1);
+    // And it is never revealed: the event after commits to one key again, and reveals one.
+    expect((await mind.update({}, { control: lock })).seq).toBe(2);
+    const { log } = await seenBy().resolve(mind.address);
+    const revealed = log.entries.map(
+      ({ event }) => (event.controller as { keys?: readonly string[] } | undefined)?.keys?.length,
     );
+    expect(revealed).toStrictEqual([1, 1, 1]);
+    expect((await controlOf(keystore, lock)).keys).toHaveLength(2);
   });
 
   it("signs nothing where the keystore cannot remember what is about to be signed", async () => {
@@ -273,6 +297,75 @@ describe(`${clause("L1 7.4")} a keystore that holds control keys that have signe
     expect(stale.signingKey()).toBe(original.state.keys[0]);
   });
 
+  it("signs nothing while a resolver is silent: the log it is shown may be the log as the backup knew it", async () => {
+    const first = await made();
+    first.mind.close();
+    const copy = await copyOf(first.keystore, first.lock);
+    // A restored key does not say which event it comes after: a backup cannot know.
+    expect((await controlOf(first.keystore, first.lock)).after).toHaveLength(1);
+    expect((await controlOf(copy.keystore, copy.lock)).after).toStrictEqual([undefined]);
+    // The first machine changes the mind's identity while B is away, and is lost.
+    world.clock.at = at(200);
+    world.down(B);
+    const original = await Mind.open(first.options);
+    await original.update({}, { control: first.lock });
+    original.close();
+    world.up(B);
+    // The backup is restored while A is away. B serves the log as the backup knew it, and by
+    // that log the copy's key has not signed.
+    world.clock.at = at(300);
+    world.down(A);
+    const before = await controlOf(copy.keystore, copy.lock);
+    const restored = await Mind.open({
+      ...first.options,
+      keystore: copy.keystore,
+      lock: copy.lock,
+    });
+    expect(restored.state.seq).toBe(0);
+    const asked = world.asked.length;
+    const refused = await restored
+      .update({}, { control: copy.lock })
+      .catch((thrown: unknown) => thrown);
+    expect(refused).toMatchObject({ code: "stale-version", clause: "L1 7.4" });
+    expect((refused as OipError).message).toContain(`${A} did not serve it (unreachable)`);
+    // No second event for position 1 was signed, and nothing was published.
+    expect(world.asked.slice(asked).filter((request) => request.startsWith("PUT"))).toStrictEqual(
+      [],
+    );
+    expect(await controlOf(copy.keystore, copy.lock)).toStrictEqual(before);
+    restored.close();
+    // With A back the log shows that the key has signed. It is destroyed, and the mind is not
+    // duplicitous for anyone.
+    world.up(A);
+    world.clock.at = at(400);
+    const later = await Mind.open({ ...first.options, keystore: copy.keystore, lock: copy.lock });
+    expect(await refusal(() => later.update({}, { control: copy.lock }))).toBe("oip: forbidden");
+    expect((await controlOf(copy.keystore, copy.lock)).keys).toStrictEqual([]);
+    expect((await seenBy().resolve(later.address)).duplicitous).toBe(false);
+  });
+
+  it("goes on where a resolver answers that it holds no such mind, and needs every resolver once only", async () => {
+    // The mind is made while B is away: B holds nothing of it.
+    world.down(B);
+    const first = await made();
+    first.mind.close();
+    world.up(B);
+    const copy = await copyOf(first.keystore, first.lock);
+    world.clock.at = at(200);
+    const options = { ...first.options, keystore: copy.keystore, lock: copy.lock };
+    const mind = await Mind.open(options);
+    // B answers `not-found`. That is an answer: it holds no later event than A does.
+    expect((await mind.update({}, { control: copy.lock })).seq).toBe(1);
+    mind.close();
+    // The key made for that event remembers it. From here on one resolver that serves the
+    // event is enough, as for a keystore that was never restored.
+    expect((await controlOf(copy.keystore, copy.lock)).after).toMatchObject([{ seq: 1 }]);
+    world.clock.at = at(300);
+    world.down(A);
+    const again = await Mind.open(options);
+    expect((await again.update({}, { control: copy.lock })).seq).toBe(2);
+  });
+
   it("lets go of an event it signed and never published, where the log has another at that position", async () => {
     const first = await made();
     first.mind.close();
@@ -307,6 +400,140 @@ describe(`${clause("L1 7.4")} a keystore that holds control keys that have signe
     const resolved = await seenBy().resolve(stale.address);
     expect(resolved.duplicitous).toBe(false);
     expect(resolved.state.homes).toStrictEqual(["https://won.example"]);
+  });
+});
+
+describe(`${clause("L1 7.4")} a log that is served short of its last event`, () => {
+  /** A mind whose second event only resolver A holds: B was away when it was published. */
+  async function ahead() {
+    const first = await made();
+    world.clock.at = at(200);
+    world.down(B);
+    const state = await first.mind.update({}, { control: first.lock });
+    world.up(B);
+    first.mind.close();
+    return { ...first, state };
+  }
+
+  it("is not the word on which a control key is destroyed: the key the true log commits to is kept", async () => {
+    const { keystore, lock, options, state } = await ahead();
+    const committed = state.controller.kind === "key" ? state.controller.next : [];
+    const before = await controlOf(keystore, lock);
+    expect(before.keys.map((key) => keyHash(key))).toStrictEqual(committed);
+    // The key remembers the event that commits to it.
+    expect(before.after).toStrictEqual([{ seq: 1, event: state.versionId.slice("1-".length) }]);
+    // Later A is away. B answers, with the log as it was: one event, which verifies.
+    world.clock.at = at(300);
+    world.down(A);
+    const mind = await Mind.open(options);
+    expect(mind.state.seq).toBe(0);
+    const asked = world.asked.length;
+    const refused = await mind.update({}, { control: lock }).catch((thrown: unknown) => thrown);
+    expect(refused).toBeInstanceOf(OipError);
+    expect(refused).toMatchObject({ code: "stale-version", clause: "L1 7.4" });
+    // The refusal names who is behind and who did not answer.
+    expect((refused as OipError).message).toContain(`${B} served 1 event`);
+    expect((refused as OipError).message).toContain(`${A} did not serve it (unreachable)`);
+    // Nothing was published, nothing signed, and the key is where it was.
+    expect(world.asked.slice(asked).filter((request) => request.startsWith("PUT"))).toStrictEqual(
+      [],
+    );
+    expect(await controlOf(keystore, lock)).toStrictEqual(before);
+    mind.close();
+    // A is back, and the mind changes its identity with the key it kept.
+    world.up(A);
+    world.clock.at = at(400);
+    const back = await Mind.open(options);
+    expect((await back.update({}, { control: lock })).seq).toBe(2);
+    expect((await seenBy().resolve(back.address)).duplicitous).toBe(false);
+  });
+
+  it("is refused by every change of identity alike, and none of them costs a key", async () => {
+    const { keystore, lock, options } = await ahead();
+    const before = await controlOf(keystore, lock);
+    world.clock.at = at(300);
+    world.down(A);
+    const mind = await Mind.open(options);
+    expect(await refusal(() => mind.addKey({ control: lock }))).toBe("oip: stale-version");
+    expect(await refusal(() => mind.retire({ control: lock }))).toBe("oip: stale-version");
+    expect(await controlOf(keystore, lock)).toStrictEqual(before);
+  });
+
+  it("is refused where the one resolver a mind names was put back as it was", async () => {
+    const { keystore, lock, options } = await ahead();
+    const before = await controlOf(keystore, lock);
+    world.clock.at = at(300);
+    // The mind names B alone from here on, which never held the second event.
+    const mind = await Mind.open({ ...options, resolvers: [B] });
+    expect(await refusal(() => mind.update({}, { control: lock }))).toBe("oip: stale-version");
+    expect(await controlOf(keystore, lock)).toStrictEqual(before);
+  });
+
+  it("leaves an event that was signed to be published where the whole log is served", async () => {
+    const { keystore, lock, options } = await ahead();
+    // A third event is signed, and not published: no resolver can be reached.
+    world.clock.at = at(300);
+    const mind = await Mind.open(options);
+    world.before = (request) => {
+      if (request.method === "PUT") throw new TypeError("fetch failed");
+    };
+    expect(await refusal(() => mind.update({}, { control: lock }))).toBe("transport: unreachable");
+    world.before = undefined;
+    const signed = await controlOf(keystore, lock);
+    expect(signed.pending).toHaveLength(1);
+    mind.close();
+    // The program starts again, and B alone answers, two events short of the one that waits.
+    // It is not given that event to put after its first, and no key is let go.
+    world.down(A);
+    const again = await Mind.open(options);
+    expect(again.state.seq).toBe(0);
+    const asked = world.asked.length;
+    expect(await refusal(() => again.update({}, { control: lock }))).toBe("oip: stale-version");
+    expect(world.asked.slice(asked).filter((request) => request.startsWith("PUT"))).toStrictEqual(
+      [],
+    );
+    expect(await controlOf(keystore, lock)).toStrictEqual(signed);
+    // With A back the event that waited is published first, and the next one after it.
+    world.up(A);
+    world.clock.at = at(400);
+    expect((await again.update({}, { control: lock })).seq).toBe(3);
+  });
+
+  it("is no danger to a client that has seen the whole log itself: it brings the resolver up to date", async () => {
+    const { lock, options } = await ahead();
+    world.clock.at = at(300);
+    const mind = await Mind.open(options);
+    expect(mind.state.seq).toBe(1);
+    // A goes away while the client is open. What it holds of its own log is what it verified.
+    world.down(A);
+    expect((await mind.update({}, { control: lock })).seq).toBe(2);
+    expect((await seenBy([B]).resolve(mind.address)).state.seq).toBe(2);
+  });
+});
+
+describe(`${clause("L1 7.3")} a log that has another event where the keystore published one`, () => {
+  it("is extended no further by that keystore, which keeps its keys", async () => {
+    const first = await made();
+    first.mind.close();
+    const twin = await Keystore.open({ storage: await clone(first.storage) });
+    world.clock.at = at(200);
+    // Two machines with the same keys. One reaches A only, the other B only.
+    const one = await Mind.open({ ...first.options, resolvers: [A] });
+    const two = await Mind.open({ ...first.options, keystore: twin, resolvers: [B] });
+    await one.update({ homes: ["https://one.example"] }, { control: first.lock });
+    await two.update({ homes: ["https://two.example"] }, { control: first.lock });
+    one.close();
+    two.close();
+    const before = await controlOf(first.keystore, first.lock);
+    // The first machine is shown B's log alone: whole, verified, and not the one it published.
+    world.clock.at = at(300);
+    const mind = await Mind.open({ ...first.options, resolvers: [B] });
+    expect(mind.state.homes).toStrictEqual(["https://two.example"]);
+    const refused = await mind
+      .update({}, { control: first.lock })
+      .catch((thrown: unknown) => thrown);
+    expect(refused).toMatchObject({ code: "duplicity", clause: "L1 7.3" });
+    expect(await controlOf(first.keystore, first.lock)).toStrictEqual(before);
   });
 });
 
@@ -372,14 +599,4 @@ describe(`${clause("L1 7.2")} two copies of a mind's keys that both change its i
     expect(control.pending).toStrictEqual([]);
     expect(control.keys).toStrictEqual([]);
   });
-
-  /** The same documents in another storage, as a copied directory is. */
-  async function clone(storage: KeyStorage): Promise<KeyStorage> {
-    const copy = memoryStorage();
-    for (const name of await storage.list()) {
-      const stored = await storage.get(name);
-      if (stored !== undefined) await copy.put(name, stored.value, undefined);
-    }
-    return copy;
-  }
 });

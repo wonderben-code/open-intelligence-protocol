@@ -376,12 +376,16 @@ describe(`${clause("L1 3.11", "L1 7.4")} a control key`, () => {
     ]);
     const generation = keys.control.generation;
     expect(await keys.control.published(signed)).toBe(1);
-    // It is gone from the handle, and from what is stored.
-    expect(keys.control.keys()).toStrictEqual([{ publicKey: next.publicKey, label: "next" }]);
+    // It is gone from the handle, and from what is stored. The key the event commits to
+    // remembers the event: it is the key of what comes after it.
+    const left = [
+      { publicKey: next.publicKey, label: "next", after: { seq: 0, event: contentId(genesis) } },
+    ];
+    expect(keys.control.keys()).toStrictEqual(left);
     expect(keys.control.generation).toBe(generation + 1);
     keys.control.lock();
     const again = await (await Keystore.open({ storage })).unlock("control", lock);
-    expect(again.keys()).toStrictEqual([{ publicKey: next.publicKey, label: "next" }]);
+    expect(again.keys()).toStrictEqual(left);
     // Nothing is left that could sign an alternative event for the position.
     const other = draftGenesis(T(1), {
       kind: "agent",
@@ -389,6 +393,63 @@ describe(`${clause("L1 3.11", "L1 7.4")} a control key`, () => {
     });
     expect(await refusal(() => again.sign(other))).toBe("not-found");
     expect(await refusal(() => again.published(signed))).toBe("not-found");
+  });
+
+  it("remembers the event that commits to it once that event is published, and no key remembers another's", async () => {
+    const { keystore, lock, storage } = await made();
+    const keys = await all(keystore, lock);
+    const { genesis, next } = await founding(keys);
+    // A key the genesis does not commit to, as one made for an event that was never signed is.
+    const stray = await keys.control.generate({ label: "stray" });
+    const signed = await keys.control.sign(genesis);
+    // Nothing is remembered of an event that is signed and not yet published.
+    expect(keys.control.keys().map((key) => key.after)).toStrictEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    await keys.control.published(signed);
+    const first = { seq: 0, event: contentId(genesis) };
+    expect(keys.control.keys()).toStrictEqual([
+      { publicKey: next.publicKey, label: "next", after: first },
+      { publicKey: stray.publicKey, label: "stray" },
+    ]);
+    // The event after it: its position is its `seq`, and the key it commits to comes after it.
+    const third = await keys.control.generate();
+    const address = mindAddress(contentId(genesis));
+    const update = draftUpdate({ mind: address, seq: 0, head: contentId(genesis) }, T(10), {
+      controller: { keys: [next.publicKey], next: [keyHash(third.publicKey)] },
+    });
+    await keys.control.published(await keys.control.sign(update));
+    const expected = [
+      { publicKey: stray.publicKey, label: "stray" },
+      { publicKey: third.publicKey, after: { seq: 1, event: contentId(update) } },
+    ];
+    expect(keys.control.keys()).toStrictEqual(expected);
+    keys.control.lock();
+    const again = await (await Keystore.open({ storage })).unlock("control", lock);
+    expect(again.keys()).toStrictEqual(expected);
+  });
+
+  it("remembers nothing of an event whose publication could not be written", async () => {
+    const inner = memoryStorage();
+    let failing = false;
+    const storage: KeyStorage = {
+      ...inner,
+      put: (name, value, expected) =>
+        failing ? Promise.reject(new Error("the disk is full")) : inner.put(name, value, expected),
+    };
+    const { keystore, lock } = await made("failing", storage);
+    const keys = await all(keystore, lock);
+    const { genesis, next } = await founding(keys);
+    const signed = await keys.control.sign(genesis);
+    failing = true;
+    await expect(keys.control.published(signed)).rejects.toThrow("the disk is full");
+    // Memory says what storage says: the key that comes next does not yet say what it comes after.
+    expect(keys.control.keys().find((key) => key.publicKey === next.publicKey)).toStrictEqual({
+      publicKey: next.publicKey,
+      label: "next",
+    });
   });
 
   it("signs one event, as often as it is asked, and never another", async () => {

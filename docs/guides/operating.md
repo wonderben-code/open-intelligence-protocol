@@ -111,7 +111,7 @@ Publish how to reach you about abuse. You cannot read packets, so a complaint ab
 
 **Back up** the database directory as a whole, with the service stopped, or with SQLite's own online backup. Copying the file of a running database without its write-ahead log gives you a broken copy.
 
-**A restore loses what came after the backup.** For a host, that is mail not yet read and records published since: senders still hold what they sent, and minds can publish again. For a resolver it is events seen since, which minds or other resolvers can publish again. The times it first saw them will then be the times of the second seeing, which is honest, and later than before.
+**A restore loses what came after the backup.** For a host, that is mail not yet read and records published since: senders still hold what they sent, and minds can publish again. For a resolver it is events seen since, which a mind publishes again with its next identity event, as it sends its whole log each time. Until then the resolver serves those minds' logs short. A mind's own client changes nothing on the word of a log that lacks an event it published, so a mind that names this resolver alone cannot change its identity until the event is served again. That is one more reason for a mind to name two resolvers (Layer 1, 7.4). The times it first saw them will then be the times of the second seeing, which is honest, and later than before.
 
 **Upgrade** by replacing the program and starting it. It migrates its database as it starts. A database made by a newer version is not opened by an older one, so back up before an upgrade: there is no way down but the backup.
 

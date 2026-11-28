@@ -150,6 +150,31 @@ describe("a backup", () => {
     );
   });
 
+  it("does not say for a control key which event it comes after: the log may have moved on since", async () => {
+    const { keystore, keys, first, next } = await filled();
+    const genesis = draftGenesis(T(0), {
+      kind: "agent",
+      controller: { keys: [first.publicKey], next: [keyHash(next.publicKey)] },
+    });
+    await keys.control.published(await keys.control.sign(genesis));
+    expect(keys.control.keys().map((key) => key.after)).toStrictEqual([
+      { seq: 0, event: contentId(genesis) },
+    ]);
+    const backup = await keystore.backup(keys, quick());
+    const lock = quick("a new passphrase");
+    const restored = await Keystore.restore({
+      storage: memoryStorage(),
+      locks: lock,
+      backup: backup.bytes,
+      backupLock: quick(),
+      randomness: randomnessOf("restored"),
+    });
+    const again = await all(restored, lock);
+    expect(again.control.keys()).toStrictEqual([{ publicKey: next.publicKey, label: "next" }]);
+    // The keystore the backup was made of goes on saying it.
+    expect(keys.control.keys().map((key) => key.after)).toHaveLength(1);
+  });
+
   it("is due for each role whose keys have changed since the last one that was saved", async () => {
     const { keystore, keys } = await filled();
     expect(await keystore.backupDue()).toStrictEqual([...KEY_ROLES]);

@@ -47,6 +47,7 @@ import {
 } from "@oip/identity";
 import {
   type AgreementKeys,
+  type ControlKeyInfo,
   type ControlKeys,
   type InvocationKeys,
   type Keystore,
@@ -1587,6 +1588,8 @@ export class Mind {
     const control = await this.#options.keystore.unlock("control", options.control);
     try {
       let resolved = (this.#resolved = await this.#lookup.resolve(this.address));
+      // Before anything is signed, published or destroyed on the word of this log.
+      mustBeLatest(control, resolved);
       // An event that was signed and may not have been published comes first: its keys sign no other.
       for (const pending of control.pending()) {
         const id = contentId(pending);
@@ -1594,9 +1597,13 @@ export class Mind {
         if (held !== undefined && contentId(held) !== id) {
           // The log has another event at that position, which the same control keys signed:
           // this one will never have it. Publishing it would add to the evidence of duplicity
-          // and change nothing else. Its keys have signed, and are destroyed (Layer 1, 7.4).
+          // and change nothing else. Its keys have signed, and are destroyed (Layer 1, 7.4),
+          // and so are the keys it alone commits to, which no event will reveal.
+          const stands = nextOf(held);
+          const made = nextOf(pending).filter((hash) => !stands.includes(hash));
           for (const key of control.keys()) {
-            if (key.signing !== undefined && contentId(key.signing) === id) {
+            const signed = key.signing !== undefined && contentId(key.signing) === id;
+            if (signed || made.includes(keyHash(key.publicKey))) {
               await control.remove(key.publicKey);
             }
           }
@@ -1620,11 +1627,9 @@ export class Mind {
         });
       }
       const committed = state.controller.next;
-      await destroyUseless(control, resolved, committed);
-      const revealing = control
-        .keys()
-        .map((key) => key.publicKey)
-        .filter((key) => committed.includes(keyHash(key)));
+      await destroyRevealed(control, resolved);
+      const committing = control.keys().filter((key) => committed.includes(keyHash(key.publicKey)));
+      const revealing = committing.map((key) => key.publicKey);
       if (revealing.length < state.controller.nextThreshold) {
         throw new OipError(
           "forbidden",
@@ -1632,6 +1637,7 @@ export class Mind {
           { clause: "L1 3.4" },
         );
       }
+      mustHaveAnswered(committing, resolved);
       const made = last ? undefined : await control.generate();
       // Not earlier than the event before it (Layer 1, 3.2), whatever this clock says.
       const now = this.#clock.now();
@@ -1800,21 +1806,17 @@ async function proved(
 }
 
 /**
- * Destroys the control keys that are of no more use: those a published event
- * has revealed, which have signed, whatever the keystore remembers of it
- * (Layer 1, 7.4), and those that no published event commits to, which were
- * made for an event that was never published. A keystore restored from a
- * backup holds keys of the first kind.
+ * Destroys the control keys that a published event has revealed. They have
+ * signed, whatever the keystore remembers of it (Layer 1, 7.4): a keystore
+ * restored from a backup holds such keys.
  *
- * It is called once every event the keystore knows to be signed is
- * published, so a key that is bound to nothing and committed to by nothing
- * is waited for by nothing.
+ * A key that no event of the log commits to is left as it is. The log may be
+ * older than the mind's, as a resolver that was away for the last event
+ * serves it, and the key may be the one the latest event commits to. A key
+ * that was made for an event that was never published is destroyed where
+ * that is known: where the event could not be signed, or was let go.
  */
-async function destroyUseless(
-  control: ControlKeys,
-  resolved: Resolved,
-  committed: readonly string[],
-): Promise<void> {
+async function destroyRevealed(control: ControlKeys, resolved: Resolved): Promise<void> {
   const revealed = new Set<string>();
   for (const { event } of resolved.log.entries) {
     // Every event of a key-controlled mind's log names the control keys it reveals (Layer 1, 3.4).
@@ -1822,10 +1824,88 @@ async function destroyUseless(
     for (const key of keys) revealed.add(key);
   }
   for (const { publicKey } of control.keys()) {
-    if (revealed.has(publicKey) || !committed.includes(keyHash(publicKey))) {
-      await control.remove(publicKey);
+    if (revealed.has(publicKey)) await control.remove(publicKey);
+  }
+}
+
+/** The hashes of the control keys an identity event commits to. */
+function nextOf(event: object): readonly string[] {
+  const { controller } = event as { controller?: { next?: readonly string[] } };
+  return controller?.next ?? [];
+}
+
+/** What each resolver served of a log, for a refusal that names who is behind. */
+function served(resolved: Resolved): string {
+  return resolved.sources
+    .map(({ resolver, events, failure }) =>
+      events === undefined
+        ? `${resolver} did not serve it (${failure ?? "no answer"})`
+        : `${resolver} served ${String(events)} ${events === 1 ? "event" : "events"}`,
+    )
+    .join("; ");
+}
+
+/**
+ * Refuses a log that is older than the mind's own keystore knows the log to
+ * be. A control key remembers the event that commits to it once that event
+ * is published. A resolver that was away for the event serves the log
+ * without it, and that log verifies: it is the beginning of the true one.
+ * An event signed on its word would be a second event for a position that
+ * has one, and a key destroyed on its word may be the mind's next.
+ *
+ * @throws OipError `stale-version` if the log lacks an event the keystore
+ *   saw published; `duplicity` if it has another in its place.
+ */
+function mustBeLatest(control: ControlKeys, resolved: Resolved): void {
+  // A log that shows duplicity is held up to where it parts, and is refused as that.
+  if (resolved.duplicitous) return;
+  for (const { after } of control.keys()) {
+    if (after === undefined) continue;
+    const held = resolved.log.entries[after.seq]?.event;
+    if (held === undefined) {
+      throw new OipError(
+        "stale-version",
+        `the mind's log was resolved without its event ${String(after.seq)}, which this keystore saw published: ` +
+          `${served(resolved)}. Nothing was signed or destroyed. Ask again when a resolver that holds the whole log answers`,
+        { clause: "L1 7.4" },
+      );
+    }
+    if (contentId(held) !== after.event) {
+      throw new OipError(
+        "duplicity",
+        `the mind's log has another event at position ${String(after.seq)} than the one this keystore published there: ` +
+          "whoever signed it holds the mind's control keys. The log is extended no further from here",
+        { clause: "L1 7.3" },
+      );
     }
   }
+}
+
+/**
+ * Refuses to extend the log with a key that does not say which event it
+ * comes after, unless every resolver answered. Such a key came from a
+ * backup, and a backup holds keys that have signed since it was made. Only
+ * the published log shows which, and a log from some of the resolvers may
+ * be the log as it was when the backup was made.
+ *
+ * A resolver that says it knows no such mind has answered: it holds no later
+ * event than the others.
+ *
+ * @throws OipError `stale-version` if a resolver did not answer.
+ */
+function mustHaveAnswered(revealing: readonly ControlKeyInfo[], resolved: Resolved): void {
+  if (revealing.every((key) => key.after !== undefined)) return;
+  const silent = resolved.sources.filter(
+    (source) => source.events === undefined && source.failure !== "not-found",
+  );
+  if (silent.length === 0) return;
+  throw new OipError(
+    "stale-version",
+    "the keystore's control keys do not say which event they come after, as keys restored from a backup do not, " +
+      "and so it cannot tell whether the log it was shown is the mind's latest: " +
+      `${served(resolved)}. Nothing was signed. Ask again when every resolver answers, or name only the resolvers the mind still uses`,
+    { clause: "L1 7.4" },
+  );
 }
 
 /**

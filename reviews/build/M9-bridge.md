@@ -245,7 +245,7 @@ Both findings of High severity were of one kind: a bound that the third round se
 | H13 | Low      | Documents that said what was not so, in eleven places | **Fixed.** Each says what is so, three rows of the table above among them |
 | H14 | Note     | Five things worth saying | What could not be brought in thirty days is among what a pass lost, and the notes of what readings passed over are swept: **fixed**. That a delivery's bound is as hard as the `fetch` a gateway is given, and that what the outbox brought is written down without the hold being asked for again: **said**, in the threat models. The words of one test vector's reason are **left**: the case holds what it is meant to hold |
 
-The fixes were planted against again: 52 faults in what this round wrote or first tested, each of which a test now notices.
+The fixes were planted against again: 53 faults in what this round wrote or first tested. Six survived the tests as they stood, and each has its test now: a reading's time that did not reach the pages of a feed; a Commitment owed to the sender as well, whose other creditor had its feed read; a refusal that the outbox kept; the bound on the copies of a question; the copies of a question left behind when its task ended; and the hold after a question was posted. Three more were noticed only by the test of a README, which failed for a reason of its own: they were planted again once it was mended, and tests of the order of arrival notice them. All 53 are noticed now.
 
 ## Still owed
 

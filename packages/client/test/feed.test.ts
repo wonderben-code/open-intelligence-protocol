@@ -7,7 +7,7 @@ import { clause } from "@oip/testkit";
 import { T } from "@oip/testkit/minds";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { Lookup, Mind } from "../src/index.ts";
+import { Lookup, MAX_FEED_PAGES, Mind, TransportError } from "../src/index.ts";
 import { freshKeystore, refusal } from "./helpers.ts";
 import { World } from "./world.ts";
 
@@ -136,6 +136,42 @@ describe("a feed read from a mind's homes", () => {
       "oip: too-large",
     );
     expect((await reader({ maxFeedEntries: 3 }).feed(mind.address)).feed.entries).toHaveLength(3);
+  });
+
+  it(`${clause("L1 13.1")} is not asked for in more pages than a client reads, or for longer than the reading has: a home chooses how many entries a page has`, async () => {
+    const { mind, written } = await writer(3);
+    // A home may serve fewer entries to a page than it was asked for. This one serves one,
+    // and says each time that more follows: the first three as they are, and then the third
+    // again at a place of its own making, without end.
+    const real = world.at(ONE);
+    const realTwo = world.at(TWO);
+    let asked = 0;
+    const onePage = (url: URL): Response => {
+      asked += 1;
+      const after = Number(url.searchParams.get("after") ?? -1);
+      return page(mind.address, [written[Math.min(after + 1, 2)]], after + 1);
+    };
+    feedAt(ONE, onePage);
+    feedAt(TWO, onePage);
+    expect(MAX_FEED_PAGES).toBe(100);
+    expect(await refusal(() => reader().feed(mind.address))).toBe("oip: too-large");
+    // A hundred pages of each home, and not the ten thousand its entries would allow.
+    expect(asked).toBe(2 * MAX_FEED_PAGES);
+    // A reading that is given the time it has stops between two pages when that is spent.
+    asked = 0;
+    const failed = await reader()
+      .feed(mind.address, { spent: () => asked >= 6 })
+      .catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(TransportError);
+    expect(failed).toMatchObject({ failure: "timeout" });
+    expect(asked).toBeLessThanOrEqual(7);
+    expect(asked).toBeGreaterThanOrEqual(6);
+    // With time to spare, and a home that serves the feed as it is, it is read as ever.
+    world.put(ONE, real);
+    world.put(TWO, realTwo);
+    expect((await reader().feed(mind.address, { spent: () => false })).feed.entries).toHaveLength(
+      3,
+    );
   });
 
   it(`${clause("L1 13.1")} a home that says more follows and does not go forward is read no further`, async () => {

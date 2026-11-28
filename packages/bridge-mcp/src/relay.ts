@@ -176,6 +176,12 @@ const MAX_QUOTED = 1024;
 /** How many of a request's references are looked at for a Commitment it is made under: the first so many of `context.refs`. */
 export const MAX_REFS = 8;
 /**
+ * The most Revocations a bridged mind keeps a note of having passed over.
+ * A note saves one fetch at a later reading, and nothing rests on it:
+ * beyond so many, the oldest go.
+ */
+export const MAX_PASSED_OVER = 4096;
+/**
  * How long a request that names no time of its own waits, in seconds: a
  * day. A request waits where the server cannot be reached, or a feed the
  * gateway reads before it acts. After that no tool is called for it, and
@@ -334,6 +340,7 @@ export class Relay {
    *   packets wait, and no tool is called on a guess.
    */
   async pass(): Promise<Relayed> {
+    this.#sweep();
     const waiting = await this.#arrivals.waiting();
     // What is written down of a request that waits no more is of no use to anyone. A request
     // whose file is there and could not be read just now waits still: what is written of it
@@ -460,6 +467,20 @@ export class Relay {
     );
   }
 
+  /** Lets go of the oldest notes of what readings passed over, beyond what is kept of them. */
+  #sweep(): void {
+    const stamps = this.#passedOver.stamps();
+    if (stamps.length <= MAX_PASSED_OVER) return;
+    const oldest = stamps
+      .map(({ file, stamp }) => ({ file, written: Number(stamp.split(" ")[0]) }))
+      .sort((one, other) => one.written - other.written)
+      .slice(0, stamps.length - MAX_PASSED_OVER);
+    for (const { file } of oldest) {
+      const noted = this.#passedOver.read(file);
+      if (noted !== undefined) this.#passedOver.delete(noted.key);
+    }
+  }
+
   /**
    * The minds a request has the authority of, as the gateway judges it at
    * the moment it acts: the sender, and the mind the packet was sent for,
@@ -471,12 +492,19 @@ export class Relay {
    *   declined (`cannotTell`).
    */
   async #authority(kept: KeptPacket, policy: Policy, tool: string): Promise<string[]> {
-    const { from, sentFor } = kept;
+    const { from, sentFor, packet } = kept;
     if (sentFor === undefined) return [from];
-    // The policy is asked first. Where the tool is open to neither mind, nothing is read for
-    // them: a stranger with two minds of its own, one sending for the other, has the gateway
-    // read no feed.
-    if (!allows(policy, tool, [from]) && !allows(policy, tool, [sentFor])) return [from];
+    // Asked before anything is read. The mind a packet was sent for changes the answer in two
+    // cases alone: the tool is open to that mind and not to the sender, or the request names
+    // a Commitment in which that mind is owed and the sender is not. In every other case
+    // nothing is read for it. A tool open to anyone is open to the sender: a stranger with
+    // two minds of its own, one sending for the other, has the gateway read no feed, whatever
+    // the policy.
+    const owed = this.#owing(packet.context?.refs).some(
+      ({ creditors }) => creditors.includes(sentFor) && !creditors.includes(from),
+    );
+    const matters = allows(policy, tool, [from]) ? owed : allows(policy, tool, [sentFor]);
+    if (!matters) return [from];
     return (await this.#stands(kept, sentFor)) ? [from, sentFor] : [from];
   }
 
@@ -761,31 +789,45 @@ export class Relay {
    * @returns The reference a Receipt gives as what it is about.
    */
   async #commitment(refs: unknown, minds: readonly string[]): Promise<string | undefined> {
-    if (!Array.isArray(refs)) return undefined;
+    for (const { id, author, record, creditors } of this.#owing(refs)) {
+      if (!creditors.some((mind) => minds.includes(mind))) continue;
+      // Accepted by every party that must sign, and not yet settled (Layer 2, 8.3).
+      const status = await this.#mind.statusOf(record);
+      if (status !== "accepted" && status !== "overdue") continue;
+      return formatRecordRef(author, id);
+    }
+    return undefined;
+  }
+
+  /**
+   * The Commitments a request names that the mind holds and owes under,
+   * each with the minds it is owed to, in the order the request names
+   * them. Nothing is fetched and nothing is judged: it reads what is held.
+   */
+  #owing(refs: unknown): { id: string; author: string; record: JsonObject; creditors: string[] }[] {
+    if (!Array.isArray(refs)) return [];
     // A request names what it likes, and as much of it as a packet holds. The first few of its
     // references are looked at, and each is looked up, not looked for.
     const named = (refs as readonly unknown[]).slice(0, MAX_REFS).flatMap((ref) => {
       const parsed = parseRecordRef(ref);
       return parsed === undefined ? [] : [parsed];
     });
-    if (named.length === 0) return undefined;
+    if (named.length === 0) return [];
     this.#held ??= new Map(
       this.#mind.records().map((record) => [contentId(record), record as unknown as JsonObject]),
     );
-    for (const { contentId: id } of named) {
-      const record = this.#held.get(id) as
+    return named.flatMap(({ contentId: id }) => {
+      const record = this.#held?.get(id) as
         (JsonObject & { parties?: readonly { mind?: unknown; role?: unknown }[] }) | undefined;
-      if (record?.["type"] !== "Commitment" || typeof record["author"] !== "string") continue;
+      const author = record?.["author"];
+      if (record?.["type"] !== "Commitment" || typeof author !== "string") return [];
       const parties = record.parties ?? [];
-      const owes = parties.some((p) => p.mind === this.#mind.address && p.role === "debtor");
-      const owed = parties.some((p) => p.role === "creditor" && minds.includes(p.mind as string));
-      if (!owes || !owed) continue;
-      // Accepted by every party that must sign, and not yet settled (Layer 2, 8.3).
-      const status = await this.#mind.statusOf(record);
-      if (status !== "accepted" && status !== "overdue") continue;
-      return formatRecordRef(record["author"], id);
-    }
-    return undefined;
+      if (!parties.some((p) => p.mind === this.#mind.address && p.role === "debtor")) return [];
+      const creditors = parties.flatMap((p) =>
+        p.role === "creditor" && typeof p.mind === "string" ? [p.mind] : [],
+      );
+      return [{ id, author, record, creditors }];
+    });
   }
 
   /** Writes down what a request is answered with, and answers it. */

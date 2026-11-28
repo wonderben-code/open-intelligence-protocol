@@ -8,7 +8,7 @@
  * says.
  */
 
-import { existsSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { MAX_REVOCATIONS_READ, type Message, systemClock } from "@oip/client";
@@ -36,6 +36,7 @@ import {
   digestOf,
   Gateway,
   jsonText,
+  MAX_PASSED_OVER,
   MAX_REFS,
   MAX_RESULT_BYTES,
   MAX_WAITING_SECONDS,
@@ -784,6 +785,30 @@ describe("the operator's checks", () => {
     }
   });
 
+  it("keep no more notes of what readings passed over than a bound: the oldest go, and nothing rests on one", async () => {
+    const noted = new Store<string>(join(directory, "revocations"));
+    const before = noted.count();
+    const id = (at: number): string =>
+      `bciqe${"abcdefghijklmnop"[at % 16] ?? "a"}${"abcdefghijklmnop"[Math.floor(at / 16) % 16] ?? "a"}${"abcdefghijklmnop"[Math.floor(at / 256) % 16] ?? "a"}${"abcdefghijklmnop"[Math.floor(at / 4096) % 16] ?? "a"}${"a".repeat(46)}a`;
+    const many = MAX_PASSED_OVER + 3 - before;
+    // Written as the store writes them, and without waiting for the disk each time.
+    mkdirSync(join(directory, "revocations"), { recursive: true });
+    const fileOf = (at: number): string => join(directory, "revocations", noted.nameOf(id(at)));
+    for (let at = 0; at < many; at += 1) {
+      writeFileSync(fileOf(at), JSON.stringify({ key: id(at), value: id(0) }));
+    }
+    // The first three were noted long ago.
+    const long = new Date(Date.now() - 86_400_000);
+    for (let at = 0; at < 3; at += 1) utimesSync(fileOf(at), long, long);
+    expect(noted.count()).toBe(MAX_PASSED_OVER + 3);
+    await relay();
+    expect(noted.count()).toBe(MAX_PASSED_OVER);
+    for (let at = 0; at < 3; at += 1) expect(noted.has(id(at)), String(at)).toBe(false);
+    expect(noted.has(id(3))).toBe(true);
+    expect(MAX_PASSED_OVER).toBe(4096);
+    for (let at = 3; at < many; at += 1) noted.delete(id(at));
+  }, 60_000);
+
   it(`${clause("L0 2.1")} are asked before anything is read for a requester: a mind they do not name, sending for another they do not name, has no feed fetched for it`, async () => {
     // What the gateway's own mind asks of the network, by the path of each request.
     const asked: string[] = [];
@@ -822,6 +847,21 @@ describe("the operator's checks", () => {
       named = await forTheFirm("For a firm the operator named.");
       expect(await watched().relay(ENDPOINT)).toMatchObject({ called: [named], declined: [] });
       expect(feeds().length).toBeGreaterThan(0);
+      expect((await answers("boris")).map(({ verb }) => verb)).toStrictEqual(["deliver"]);
+      // A tool that is open to anyone is open to the sender. The mind it sends for cannot
+      // change the answer then, and no feed is read for it: a stranger with two minds of its
+      // own does not have the feed of one read at every pass, whatever the policy.
+      allow({ echo: "anyone" });
+      asked.length = 0;
+      const open = await forTheFirm("For a firm, to a tool that is anyone's.");
+      expect(await watched().relay(ENDPOINT)).toMatchObject({ called: [open], declined: [] });
+      expect(feeds()).toStrictEqual([]);
+      expect((await answers("boris")).map(({ verb }) => verb)).toStrictEqual(["deliver"]);
+      // And where the sender is named itself, the same.
+      allow({ echo: [boris] });
+      const own = await forTheFirm("For a firm, by a sender the operator named.");
+      expect(await watched().relay(ENDPOINT)).toMatchObject({ called: [own], declined: [] });
+      expect(feeds()).toStrictEqual([]);
       expect((await answers("boris")).map(({ verb }) => verb)).toStrictEqual(["deliver"]);
     } finally {
       keepRecords(opened);
@@ -1594,6 +1634,49 @@ describe("a Commitment the bridged mind entered into", () => {
     try {
       await call("boris", "echo", { text: "Hers, not mine." }, { context: { refs: [ref] } });
       expect(await relay()).toMatchObject({ receipts: [] });
+      // Sent for her by a mind she let send for her, it is hers: the one case in which the
+      // mind a packet was sent for changes the answer of a tool that is open to its sender.
+      // Her feed is read then, and for no request that names no promise she is owed under.
+      const hers = await place.mind("amina");
+      let delegation;
+      try {
+        delegation = await hers.mind.delegate({
+          delegate: boris,
+          command: "/oip/send",
+          expires: "2099-01-01T00:00:00Z",
+        });
+      } finally {
+        keepRecords(hers);
+        hers.mind.close();
+      }
+      const asked: string[] = [];
+      const watched = (): Gateway =>
+        new Gateway(
+          place.where("gateway", {
+            fetch: (request) => {
+              asked.push(new URL(request.url).pathname);
+              return fetch(request);
+            },
+          }),
+          { connect: tools.connect },
+        );
+      const feeds = (): number => asked.filter((path) => path.endsWith("/feed")).length;
+      const forHer = { onBehalfOf: { mind: amina, chain: [delegation] } };
+      await call("boris", "echo", { text: "For her, under no promise." }, forHer);
+      expect(await watched().relay(ENDPOINT)).toMatchObject({ receipts: [] });
+      expect(feeds()).toBe(0);
+      await call(
+        "boris",
+        "echo",
+        { text: "For her, under hers." },
+        {
+          ...forHer,
+          context: { refs: [ref] },
+        },
+      );
+      expect(await watched().relay(ENDPOINT)).toMatchObject({ receipts: [{ about: ref }] });
+      expect(feeds()).toBeGreaterThan(0);
+      await answers("boris");
     } finally {
       allow({ "*": [amina] });
     }

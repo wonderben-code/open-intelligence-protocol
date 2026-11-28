@@ -106,6 +106,23 @@ export const DEFAULT_MAX_LOGS = 64;
 export const DEFAULT_MAX_FEED_ENTRIES = 10_000;
 /** The entries asked for in one page of a feed. A host may give fewer (Layer 1, 13.1). */
 const FEED_PAGE = 100;
+/**
+ * The most pages of a feed that are asked of one home. A home may serve
+ * fewer entries to a page than it was asked for (Layer 1, 13.1), so the
+ * entries alone bound nothing: a home that served one to a page was asked
+ * ten thousand times. A hundred pages of a hundred are the ten thousand
+ * entries a client reads.
+ */
+export const MAX_FEED_PAGES = 100;
+
+/** How far a reading of a feed goes. */
+export interface FeedReading {
+  /**
+   * Asked before each page: `true` gives the reading up. A program with
+   * other work to do gives the time it has.
+   */
+  readonly spent?: () => boolean;
+}
 
 /** A mind as a client has resolved it. Everything here was verified. */
 export interface Resolved {
@@ -307,17 +324,23 @@ export class Lookup {
    * came from. An entry counts from when this client first saw it, unless it
    * holds earlier evidence.
    *
+   * @param reading - How far the reading goes: the time it has.
    * @throws OipError `not-found` if the mind names no home; the failure of
-   *   the first home, if none served the feed. What `resolve` throws.
+   *   the first home, if none served the feed: among them OipError
+   *   `too-large` for a feed of more entries or more pages than a client
+   *   reads, and TransportError `timeout` where the reading's time was
+   *   spent. What `resolve` throws.
    */
-  async feed(mind: string): Promise<ReadFeed> {
+  async feed(mind: string, reading: FeedReading = {}): Promise<ReadFeed> {
     const { state } = await this.resolve(mind);
     if (state.homes.length === 0) {
       throw new OipError("not-found", `${mind} names no home that serves a feed`, {
         clause: "L1 13.1",
       });
     }
-    const answers = await Promise.all(state.homes.map((home) => this.#feedAt(home, mind)));
+    const answers = await Promise.all(
+      state.homes.map((home) => this.#feedAt(home, mind, undefined, reading.spent)),
+    );
     const [failed] = answers.flatMap((answer) => ("failure" in answer ? [answer.failure] : []));
     if (failed !== undefined && answers.every((answer) => "failure" in answer)) throw failed;
     const now = this.#clock.now();
@@ -547,6 +570,7 @@ export class Lookup {
     home: string,
     mind: string,
     wanted?: string,
+    spent?: () => boolean,
   ): Promise<{ home: string; entries: Entry[] } | { home: string; failure: Failure }> {
     const most = this.#options.maxFeedEntries ?? DEFAULT_MAX_FEED_ENTRIES;
     const entries: Entry[] = [];
@@ -555,7 +579,23 @@ export class Lookup {
         throw new TransportError("url", home, "a home is an HTTPS origin");
       }
       let after: number | undefined;
-      for (;;) {
+      for (let pages = 0; ; pages += 1) {
+        // Asked before each page, and not after the last: a home chooses how many pages its
+        // feed is, and how long each takes.
+        if (pages >= MAX_FEED_PAGES) {
+          throw new OipError(
+            "too-large",
+            `${home} serves a feed in more pages than this client reads`,
+            { clause: "implementation limit" },
+          );
+        }
+        if (spent?.() === true) {
+          throw new TransportError(
+            "timeout",
+            home,
+            "the reading of a feed was given up: its time was spent",
+          );
+        }
         const query = `limit=${String(FEED_PAGE)}${after === undefined ? "" : `&after=${String(after)}`}`;
         const record = await askRecord(
           { method: "GET", url: `${home}/.well-known/oip/mind/${idOf(mind)}/feed?${query}` },

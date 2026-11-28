@@ -96,6 +96,10 @@ describe("the README", () => {
       "A request of an A2A client": `${String(bridge.MAX_REQUEST_BYTES / 1_048_576)} MiB`,
       "How long a client waits for a mind": "1 minute",
       "How long a task that has ended is kept": days(bridge.MAX_KEPT_SECONDS),
+      "Messages one task of a served mind holds": String(bridge.MAX_TASK_MESSAGES),
+      "What was said and delivered in one such task": `${String(bridge.MAX_TASK_SIZE / 1_048_576)} MiB`,
+      "Endpoints of a requester that an answer is brought to": String(bridge.DELIVERY.endpoints),
+      "After how long no further endpoint of a requester is tried": `${String(bridge.DELIVERY.ms / 1000)} seconds`,
     });
   });
 

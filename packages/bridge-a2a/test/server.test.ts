@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { clause } from "@oip/testkit";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { Book, MAX_TASKS } from "../src/book.ts";
+import { Book, MAX_TASK_MESSAGES, MAX_TASKS } from "../src/book.ts";
 import { A2aServer, Front, MAX_REQUEST_BYTES, OIP_EXTENSION } from "../src/index.ts";
 import { wrongAs } from "./conformance.ts";
 import { Place } from "./harness.ts";
@@ -1686,12 +1686,129 @@ describe("what a gateway that serves keeps to, whoever asks", () => {
       { messageId: "m-raced", role: "ROLE_USER", parts: [{ text: "Quickly." }] },
       { returnImmediately: true },
     );
-    await reading;
+    // The reading that ran while the message was on its way found no task for the answer, and
+    // kept the answer: it waited for nothing. The next reading has it.
+    expect(await reading).toBe(0);
     if (!("task" in result)) throw new Error("a client that does not wait is given a task");
+    expect(racing.get(served, result.task.id).state).toBe("TASK_STATE_SUBMITTED");
+    expect(await racing.pump()).toBe(1);
     expect(racing.get(served, result.task.id)).toMatchObject({
       state: "TASK_STATE_COMPLETED",
       artifacts: [{ parts: [{ text: "Done before you knew it." }] }],
     });
+  });
+
+  it("waits for no message that is on its way when it reads the answers: a mind whose endpoints say nothing keeps no other mind's task from its answer", async () => {
+    // A front whose message to one mind never leaves, as with endpoints that take a connection
+    // and say nothing, until the test lets it go.
+    let release: (() => void) | undefined;
+    const hung = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const stuck: Front = frontWith({
+      send: async (given: Message) => {
+        if ((given.content as { body?: unknown }).body === "To the silent one.") await hung;
+        return gateway.mind.send(given);
+      },
+    });
+    const served = await stuck.served(id);
+    if (served === undefined) throw new Error("the mind is served");
+    const said = (words: string) => ({
+      messageId: `m-stuck-${words}`,
+      role: "ROLE_USER" as const,
+      parts: [{ text: words }],
+    });
+    // An honest task: the mind has the message, and delivers.
+    const honest = await stuck.send(served, said("Translate."), { returnImmediately: true });
+    if (!("task" in honest)) throw new Error("a client that does not wait is given a task");
+    const opened = await place.mind("mina");
+    try {
+      const got = await firstTo(opened);
+      await opened.mind.send({
+        to: [own],
+        verb: "deliver",
+        ...text("Translated."),
+        replyTo: got.id,
+        ...(got.packet.session === undefined ? {} : { session: got.packet.session }),
+      });
+    } finally {
+      opened.mind.close();
+    }
+    // Then a message that does not leave.
+    const leaving = stuck.send(served, said("To the silent one."), { returnImmediately: true });
+    await sleep(50);
+    try {
+      // The reading does not wait for it, and the honest task has its answer.
+      const read = await Promise.race([stuck.pump(), sleep(3000).then(() => "waited" as const)]);
+      expect(read).toBe(1);
+      expect(stuck.get(served, honest.task.id)).toMatchObject({
+        state: "TASK_STATE_COMPLETED",
+        artifacts: [{ parts: [{ text: "Translated." }] }],
+      });
+    } finally {
+      release?.();
+      await leaving;
+      await minaAnswers(() => undefined);
+    }
+  });
+
+  it("holds so much of one task and no more: a message a task has no room for is refused, and a mind that sends more ends its task", async () => {
+    const book = new Book(join(gateway.home.dir, "front"));
+    const filled = (name: string): void => {
+      book.put({
+        id: name,
+        mind: mina,
+        contextId: "ctx-full",
+        state: "TASK_STATE_INPUT_REQUIRED",
+        at: new Date().toISOString(),
+        artifacts: [],
+        history: Array.from({ length: MAX_TASK_MESSAGES }, (_, n) => ({
+          messageId: `m-${String(n)}`,
+          role: "ROLE_USER" as const,
+          parts: [{ text: "More." }],
+        })),
+        session: "bciqsession",
+        request: "bciqrequest",
+        announced: true,
+      });
+    };
+    filled("full-for-the-client");
+    filled("full-for-the-mind");
+    try {
+      // The client goes on with it once more.
+      const refused = await ask("SendMessage", {
+        message: message("And more.", { taskId: "full-for-the-client" }),
+      });
+      expect(refused.error).toMatchObject({
+        code: -32004,
+        message:
+          "The task holds as much as this agent keeps of one task: a message begins a new one.",
+      });
+      expect(book.get(mina, "full-for-the-client")?.history).toHaveLength(MAX_TASK_MESSAGES);
+      // The mind says more in the other.
+      const opened = await place.mind("mina");
+      try {
+        await opened.mind.receive();
+        await opened.mind.send({
+          to: [own],
+          verb: "request",
+          ...text("And what of the annex?"),
+          thread: "full-for-the-mind",
+        });
+      } finally {
+        opened.mind.close();
+      }
+      expect(await front.pump()).toBe(1);
+      const ended = book.get(mina, "full-for-the-mind");
+      expect(ended?.state).toBe("TASK_STATE_FAILED");
+      expect(ended?.history).toHaveLength(MAX_TASK_MESSAGES);
+      expect(ended?.said?.parts).toStrictEqual([
+        { text: "The mind sent more than this agent keeps of one task. The task ends here." },
+      ]);
+    } finally {
+      book.drop(mina, "full-for-the-client");
+      book.drop(mina, "full-for-the-mind");
+    }
   });
 
   it("signs one Receipt for a cancelling, though the mind could not be told at first", async () => {

@@ -136,16 +136,20 @@ It works the other way too. A client that has a mind of its own may put a whole 
 
 ## Limits
 
-| Limit                                         |          |
-| --------------------------------------------- | -------- |
-| An Agent Card                                 | 256 KiB  |
-| An agent's content carried in one packet      | 256 KiB  |
-| Files of one task fetched for their digest    | 8        |
-| Tasks of one agent followed at a time         | 256      |
-| How long a task that does not end is followed | 30 days  |
-| A request of an A2A client                    | 1 MiB    |
-| How long a client waits for a mind            | 1 minute |
-| How long a task that has ended is kept        | 30 days  |
+| Limit                                                      |            |
+| ---------------------------------------------------------- | ---------- |
+| An Agent Card                                              | 256 KiB    |
+| An agent's content carried in one packet                   | 256 KiB    |
+| Files of one task fetched for their digest                 | 8          |
+| Tasks of one agent followed at a time                      | 256        |
+| How long a task that does not end is followed              | 30 days    |
+| A request of an A2A client                                 | 1 MiB      |
+| How long a client waits for a mind                         | 1 minute   |
+| How long a task that has ended is kept                     | 30 days    |
+| Messages one task of a served mind holds                   | 128        |
+| What was said and delivered in one such task               | 2 MiB      |
+| Endpoints of a requester that an answer is brought to      | 3          |
+| After how long no further endpoint of a requester is tried | 12 seconds |
 
 ## Conformance
 
@@ -161,17 +165,17 @@ The program is made of these, and each can be used alone. A `Gateway` bridges ag
 
 ## What it exports
 
-| Export                                                                                                                                                           |                                                                                    |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `main`, `Host`, `Reach`, `Serving`, `VERSION`                                                                                                                    | The program `oip-bridge-a2a`                                                       |
-| `Gateway`, `GatewayEdges`, `Bridged`, `BridgeError`, `PROTOCOL`                                                                                                  | Bridges A2A agents, and relays between each bridged mind and its agent             |
-| `Relayed`, `MAX_OPEN_TASKS`, `MAX_FOLLOWED_SECONDS`, `MAX_CARRIED_BYTES`, `MAX_FETCHED`                                                                          | What one pass of the relay did, and the relay's limits                             |
-| `readCard`, `ReadCard`, `AgentCard`, `AgentInterface`, `AgentSkill`, `AgentExtension`, `CardSignature`, `interfaceOf`, `supports`                                | Reads an Agent Card as a stranger's data                                           |
-| `CARD_PATH`, `A2A_VERSION`, `MAX_CARD_BYTES`, `MAX_CARD_ITEMS`, `MAX_CARD_TEXT`                                                                                  | Where a card is, the version of A2A that is spoken, and how much of a card is read |
-| `verifySignatures`, `CardSignatures`, `KeySource`, `PublicJwk`                                                                                                   | Verifies the signatures on a card (A2A, 8.4)                                       |
-| `capabilitiesOf`, `cardFor`, `Served`, `saidOf`, `Said`, `isTerminal`, `TASK_STATES`, `TaskState`, `OIP_EXTENSION`, `OIP_MEDIA_TYPE`, `TAG_NAMESPACE`            | The mapping of Layer 0, 3.1 and 3.2, as functions                                  |
-| `sendMessage`, `getTask`, `cancelTask`, `readMessage`, `A2aError`, `Malformed`, `Agent`, `Ask`, `Get`, `Answered`                                                | Speaks A2A to an agent, and reads what a stranger answers                          |
-| `A2aMessage`, `Part`, `Task`, `Artifact`, `MAX_PARTS`, `MAX_ARTIFACTS`, `MAX_ID`                                                                                 | The things of A2A as far as the gateway reads them, and how much of them it reads  |
-| `Front`, `FrontOptions`, `ServedMind`, `Taking`, `Held`, `Asked`, `Page`, `MAX_KEPT_SECONDS`, `MAX_UNANNOUNCED_SECONDS`, `MAX_IDLE_CONTEXT_SECONDS`, `MAX_TASKS` | Minds as A2A agents: the tasks the gateway keeps for them                          |
-| `A2aServer`, `Asking`, `Answer`, `Fault`, `MAX_REQUEST_BYTES`                                                                                                    | The JSON-RPC binding of A2A 1.0, as a function from a request to an answer         |
-| `listen`, `Listening`, `ServedInterface`                                                                                                                         | The interface on a port, and the reading of the gateway's mailbox                  |
+| Export                                                                                                                                                                                                 |                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| `main`, `Host`, `Reach`, `Serving`, `VERSION`                                                                                                                                                          | The program `oip-bridge-a2a`                                                       |
+| `Gateway`, `GatewayEdges`, `Bridged`, `BridgeError`, `PROTOCOL`, `RELAY_HOLD_FILE`, `DELIVERY`                                                                                                         | Bridges A2A agents, and relays between each bridged mind and its agent             |
+| `Relayed`, `MAX_OPEN_TASKS`, `MAX_FOLLOWED_SECONDS`, `MAX_CARRIED_BYTES`, `MAX_FETCHED`                                                                                                                | What one pass of the relay did, and the relay's limits                             |
+| `readCard`, `ReadCard`, `AgentCard`, `AgentInterface`, `AgentSkill`, `AgentExtension`, `CardSignature`, `interfaceOf`, `supports`                                                                      | Reads an Agent Card as a stranger's data                                           |
+| `CARD_PATH`, `A2A_VERSION`, `MAX_CARD_BYTES`, `MAX_CARD_ITEMS`, `MAX_CARD_TEXT`                                                                                                                        | Where a card is, the version of A2A that is spoken, and how much of a card is read |
+| `verifySignatures`, `CardSignatures`, `KeySource`, `PublicJwk`                                                                                                                                         | Verifies the signatures on a card (A2A, 8.4)                                       |
+| `capabilitiesOf`, `cardFor`, `Served`, `saidOf`, `Said`, `isTerminal`, `TASK_STATES`, `TaskState`, `OIP_EXTENSION`, `OIP_MEDIA_TYPE`, `TAG_NAMESPACE`                                                  | The mapping of Layer 0, 3.1 and 3.2, as functions                                  |
+| `sendMessage`, `getTask`, `cancelTask`, `readMessage`, `A2aError`, `Malformed`, `Agent`, `Ask`, `Get`, `Answered`                                                                                      | Speaks A2A to an agent, and reads what a stranger answers                          |
+| `A2aMessage`, `Part`, `Task`, `Artifact`, `MAX_PARTS`, `MAX_ARTIFACTS`, `MAX_ID`                                                                                                                       | The things of A2A as far as the gateway reads them, and how much of them it reads  |
+| `Front`, `FrontOptions`, `ServedMind`, `Taking`, `Held`, `Asked`, `Page`, `MAX_KEPT_SECONDS`, `MAX_UNANNOUNCED_SECONDS`, `MAX_IDLE_CONTEXT_SECONDS`, `MAX_TASKS`, `MAX_TASK_MESSAGES`, `MAX_TASK_SIZE` | Minds as A2A agents: the tasks the gateway keeps for them                          |
+| `A2aServer`, `Asking`, `Answer`, `Fault`, `MAX_REQUEST_BYTES`                                                                                                                                          | The JSON-RPC binding of A2A 1.0, as a function from a request to an answer         |
+| `listen`, `Listening`, `ServedInterface`                                                                                                                                                               | The interface on a port, and the reading of the gateway's mailbox                  |

@@ -259,6 +259,13 @@ export class Relay {
       if (this.#told.has(key)) continue;
       await this.#attempt({ task: key }, () => this.#follow(key, value));
     }
+    // Last, and with what time is left: what no endpoint of a requester took before is tried
+    // again. It is the requester's own endpoints that are waited for, and no agent's work.
+    if (!spent()) {
+      await this.#attempt({}, async () => {
+        await this.#arrivals.retry(spent);
+      });
+    }
     return { ...this.#did, open: this.#tasks.all().length };
   }
 

@@ -10,10 +10,14 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   Book,
+  hasRoom,
   type Held,
   MAX_IDLE_CONTEXT_SECONDS,
   MAX_KEPT_SECONDS,
+  MAX_TASK_MESSAGES,
+  MAX_TASK_SIZE,
   MAX_UNANNOUNCED_SECONDS,
+  sizeOf,
 } from "../src/book.ts";
 
 const MINA = "did:oip:bciqmina";
@@ -179,6 +183,62 @@ describe("a listing of a mind's tasks", () => {
     ["base64url with padding", `${Buffer.from("2026 t-1").toString("base64url")}=`],
   ])("is none for a page token that is %s", (_, pageToken) => {
     expect(book.list({ mind: MINA, pageSize: 2, pageToken })).toBeUndefined();
+  });
+});
+
+describe("what one task holds", () => {
+  const said = (text: string) => ({
+    messageId: "m",
+    role: "ROLE_USER" as const,
+    parts: [{ text }],
+  });
+
+  it("is so many messages, and so much of what was said and delivered: a task is kept whole, and given whole", () => {
+    const empty = task("t-empty");
+    expect(sizeOf(empty)).toBe(4);
+    expect(hasRoom(empty, said("Translate the lease."))).toBe(true);
+    // As many messages as a task holds, and one more.
+    const talkative = task("t-talk", {
+      history: Array.from({ length: MAX_TASK_MESSAGES - 1 }, () => said("More.")),
+    });
+    expect(hasRoom(talkative, said("And more."))).toBe(true);
+    expect(hasRoom({ ...talkative, history: [...talkative.history, said("x")] }, said("y"))).toBe(
+      false,
+    );
+    // As much as a task holds, in a few long messages or in what was delivered.
+    const long = "x".repeat(MAX_TASK_SIZE / 2);
+    const heavy = task("t-heavy", { history: [said(long)] });
+    expect(hasRoom(heavy, said("short"))).toBe(true);
+    expect(hasRoom(heavy, said(long))).toBe(false);
+    const delivered = task("t-delivered", {
+      artifacts: [{ artifactId: "a", parts: [{ text: long }] }],
+    });
+    expect(hasRoom(delivered, [{ text: long }])).toBe(false);
+    expect(sizeOf(delivered)).toBeGreaterThan(MAX_TASK_SIZE / 2);
+  });
+
+  it("is counted, and listed, without every task of the mind being read each time", () => {
+    for (let n = 0; n < 6; n++) book.put(task(`t-${String(n)}`, { at: at(n) }));
+    expect(book.count(MINA)).toBe(6);
+    expect(book.count(OTHER)).toBe(0);
+    expect(ids(book.list({ mind: MINA, pageSize: 2 }))).toStrictEqual(["t-5", "t-4"]);
+    // What changes is listed as it is now: by this book, or by another over the same directory.
+    book.put(task("t-0", { at: at(100) }));
+    expect(ids(book.list({ mind: MINA, pageSize: 2 }))).toStrictEqual(["t-0", "t-5"]);
+    const other = new Book(root);
+    other.put(task("t-1", { at: at(200), state: "TASK_STATE_WORKING" }));
+    other.put(task("t-new", { at: at(150) }));
+    other.drop(MINA, "t-5");
+    expect(book.count(MINA)).toBe(6);
+    expect(ids(book.list({ mind: MINA, pageSize: 3 }))).toStrictEqual(["t-1", "t-new", "t-0"]);
+    expect(book.list({ mind: MINA, pageSize: 3 })?.total).toBe(6);
+    expect(ids(book.list({ mind: MINA, state: "TASK_STATE_WORKING", pageSize: 3 }))).toStrictEqual([
+      "t-1",
+    ]);
+    // And what a sweep forgets is listed no more.
+    expect(book.sweep(() => at(1000)).forgotten).toBe(6);
+    expect(book.count(MINA)).toBe(0);
+    expect(ids(book.list({ mind: MINA, pageSize: 3 }))).toStrictEqual([]);
   });
 });
 

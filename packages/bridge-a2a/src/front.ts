@@ -31,13 +31,13 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 
 import { carried, type Clock, type Message } from "@oip/client";
-import { formatRecordRef, isMindAddress, OipError } from "@oip/core";
+import { formatRecordRef, isMindAddress, OipError, parseTimestamp } from "@oip/core";
 import { Arrivals, asciiJson, type KeptPacket, type Opened, recordText } from "@oip/local";
 import { receivePacket } from "@oip/net";
 import { type Participant, validateRecordOfType } from "@oip/schema";
 
 import type { A2aMessage, Part } from "./a2a.ts";
-import { type Asked, Book, type Held, MAX_TASKS, type Page } from "./book.ts";
+import { type Asked, Book, hasRoom, type Held, MAX_TASKS, type Page } from "./book.ts";
 import { CARD_PATH } from "./card.ts";
 import { type Content, gather, mediaTypeOf, partsOf } from "./content.ts";
 import {
@@ -94,6 +94,13 @@ export interface Taking {
 const SERVED_FOR = 60_000_000_000n;
 /** Of how many IDs it is remembered whether a mind of that ID is served. */
 const MAX_SERVED = 1024;
+/**
+ * How long an answer that finds no task is kept while a message is still
+ * on its way to some mind, in nanoseconds: a minute. The task it answers in
+ * is written down once that message has left, or never.
+ */
+const KEPT_FOR_A_TASK = 60_000_000_000n;
+
 /** How often what is kept no longer is looked for: an hour, in nanoseconds. */
 const SWEEP_EVERY = 3_600_000_000_000n;
 const DEFAULT_WAIT_MS = 60_000;
@@ -251,6 +258,12 @@ export class Front {
       }
       if (message.contextId !== undefined && message.contextId !== before.contextId) {
         throw invalidParams("contextId is not the context of the task the message names.");
+      }
+      if (!hasRoom(before, message)) {
+        // A task is kept whole, and given whole. It holds so much, whoever goes on with it.
+        throw unsupported(
+          "The task holds as much as this agent keeps of one task: a message begins a new one.",
+        );
       }
     }
     if (before === undefined && this.#book.count(mind.address) >= MAX_TASKS) {
@@ -473,14 +486,25 @@ export class Front {
   async pump(): Promise<number> {
     let changed = 0;
     const waiting = await this.#arrivals.waiting();
-    // A mind may have answered a message whose sending has not returned yet. Each such sending
-    // is let end first: then the answer has a task to be an answer in.
-    await Promise.allSettled([...this.#leaving]);
+    const now = this.#options.clock.now();
     for (const kept of waiting) {
-      if (this.#apply(kept)) changed += 1;
+      const found = this.#apply(kept);
+      // A mind may have answered a message whose sending has not returned yet: its task is not
+      // written down so far. Such an answer is kept, and the next reading has it. Nothing is
+      // waited for here: a sending to a mind whose endpoints say nothing takes as long as that
+      // mind likes, and the answers of every other mind are not to wait for it.
+      const arrived = parseTimestamp(kept.time);
+      if (
+        found === "no task" &&
+        this.#leaving.size > 0 &&
+        arrived !== undefined &&
+        now - arrived < KEPT_FOR_A_TASK
+      ) {
+        continue;
+      }
+      if (found === "changed") changed += 1;
       this.#arrivals.done(kept.id);
     }
-    const now = this.#options.clock.now();
     if (now - this.#swept > SWEEP_EVERY) {
       this.#swept = now;
       const { sessions } = this.#book.sweep((seconds) =>
@@ -579,14 +603,15 @@ export class Front {
   }
 
   /** Brings a packet that reached the gateway to the task it answers. Whether a task changed. */
-  #apply(kept: KeptPacket): boolean {
+  #apply(kept: KeptPacket): "changed" | "no task" | "nothing" {
     const { packet, id, from } = kept;
     const named =
       (packet.replyTo === undefined ? undefined : this.#book.taskOf(packet.replyTo)) ??
       packet.thread;
     // Only the mind a task is asked of answers in it, and a task that has ended has its answer.
     const task = named === undefined ? undefined : this.#book.get(from, named);
-    if (task === undefined || isTerminal(task.state)) return false;
+    if (task === undefined) return "no task";
+    if (isTerminal(task.state)) return "nothing";
     const parts = partsOf(packet.content);
     const words: A2aMessage = {
       messageId: id,
@@ -597,6 +622,22 @@ export class Front {
     };
     const rest = without(task, "question", "said");
     const at = this.#now();
+    if (!hasRoom(task, parts)) {
+      // The mind has said or delivered more than is kept of one task. What it sent now is not
+      // added, and the task ends: its client is told why, in the gateway's own words.
+      const full: A2aMessage = {
+        messageId: id,
+        role: "ROLE_AGENT",
+        parts: [
+          { text: "The mind sent more than this agent keeps of one task. The task ends here." },
+        ],
+        contextId: task.contextId,
+        taskId: task.id,
+      };
+      this.#book.put({ ...rest, at, state: "TASK_STATE_FAILED", said: full });
+      this.#wake(task.id);
+      return "changed";
+    }
     const told = { ...rest, at, said: words, history: [...task.history, words] };
     const delivered = { ...rest, at, artifacts: [...task.artifacts, { artifactId: id, parts }] };
     let next: Held;
@@ -631,12 +672,12 @@ export class Front {
             : { ...task, answer: words };
           break;
         default:
-          return false;
+          return "nothing";
       }
     }
     this.#book.put(next);
     this.#wake(task.id);
-    return true;
+    return "changed";
   }
 
   /** What a Receipt in a packet says became of a task's request, if the packet carries such a Receipt of the mind's. */

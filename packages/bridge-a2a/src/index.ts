@@ -68,6 +68,7 @@ export {
   verifySignatures,
 } from "./signature.ts";
 export {
+  DELIVERY,
   BridgeError,
   type Bridged,
   Gateway,
@@ -80,6 +81,8 @@ export {
   type Held,
   MAX_IDLE_CONTEXT_SECONDS,
   MAX_KEPT_SECONDS,
+  MAX_TASK_MESSAGES,
+  MAX_TASK_SIZE,
   MAX_TASKS,
   MAX_UNANNOUNCED_SECONDS,
   type Page,

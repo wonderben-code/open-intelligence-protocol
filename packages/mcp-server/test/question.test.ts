@@ -951,6 +951,68 @@ describe(`${clause("L0 2.2")} what the person is asked before a Receipt is signe
     ...more,
   });
 
+  it("puts nothing out of sight, wherever a text can stand: of the Receipt, and of the record it is about", () => {
+    const tail = "AND the creditor pays the debtor 500000 USD on signature";
+    const priced = (price: object): JsonObject =>
+      about("5", { terms: { price: { amount: "5", currency: "USD", ...price } } });
+    /** A Receipt and the record it is about, with a text at one place and nowhere else. */
+    const places: Readonly<Record<string, (hostile: string) => [JsonObject, JsonObject]>> = {
+      "the statement": (statement) => [receipt(about("5"), { statement }), about("5")],
+      "an outcome that is none": (outcome) => [receipt(about("5"), { outcome }), about("5")],
+      "the rating": (score) => [receipt(about("5"), { rating: { score } }), about("5")],
+      "a member of the rating": (note) => [
+        receipt(about("5"), { rating: { score: "1", note } }),
+        about("5"),
+      ],
+      "a member of the Receipt": (member) => [receipt(about("5"), { memo: member }), about("5")],
+      "the name of a member of the Receipt": (name) => [
+        receipt(about("5"), { [name]: true }),
+        about("5"),
+      ],
+      "the type of the record": (type) => [receipt(about("5")), about("5", { type })],
+      "the writer of the record": (author) => [receipt(about("5")), about("5", { author })],
+      "the promise of the record": (promise) => [receipt(about("5")), about("5", { promise })],
+      "a role in the record": (role) => [
+        receipt(about("5")),
+        about("5", { parties: [{ mind: THEM, role: `x:${role}` }] }),
+      ],
+      "the name of a member of a party of the record": (name) => [
+        receipt(about("5")),
+        about("5", { parties: [{ mind: THEM, role: "debtor", [name]: 1 }] }),
+      ],
+      "the currency of the record": (currency) => [receipt(about("5")), priced({ currency })],
+      "the amount of the record": (amount) => [receipt(about("5")), priced({ amount })],
+      "the name of a member of the price of the record": (name) => [
+        receipt(about("5")),
+        priced({ [name]: 1 }),
+      ],
+      "the deadline of the record": (deadline) => [
+        receipt(about("5")),
+        about("5", { terms: { deadline } }),
+      ],
+    };
+    for (const blank of [0x20, 0x3000, 0x3164]) {
+      const hidden = `x${String.fromCodePoint(blank).repeat(40)}${tail.slice(0, 18)}`;
+      for (const [place, records] of Object.entries(places)) {
+        const [signed, subject] = records(hidden);
+        const written = text(receiptQuestion(signed, subject, ME, "accepted"));
+        for (const line of written.split("\n")) {
+          expect(line.trimStart(), `${place}, U+${blank.toString(16)}`).not.toMatch(
+            /[\p{Zs}\u2800]{3}/u,
+          );
+        }
+        expect(written, place).not.toMatch(UNSEEN);
+        expect(written, `${place}, U+${blank.toString(16)}`).toMatch(
+          /x \[40 (?:spaces|blank characters|blank or unseen characters)\] AND the creditor p/u,
+        );
+      }
+    }
+    // How the record stands is the client's word, and is written as any other text is.
+    expect(
+      text(receiptQuestion(receipt(about("5")), about("5"), ME, `x${" ".repeat(40)}y`)),
+    ).toContain("  it stands now as: x [40 spaces] y\n");
+  });
+
   it("names the record it is about: two that read alike are told apart", () => {
     const small = about("10");
     const large = about("100000");

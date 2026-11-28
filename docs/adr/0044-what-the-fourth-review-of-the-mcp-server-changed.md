@@ -14,7 +14,7 @@ Two sentences of ADR-0042 were not so, and are corrected here: that no sender ha
 
 ## Decision
 
-1. **Every text of another's is written by one of three functions, and each counts runs.** This replaces part of decision 2 of ADR-0042. The question writes a text of the record's in three ways: as it reads (the promise, an Offer's summary), as the record has it (any value), and as a name (the name of a member, a role, a currency). Each way is one function, and nothing else in the module writes such a text. Each counts a run of three or more that show nothing and does not show it. A test goes over the places a text can stand, twenty-one of them, and holds for each that no line has such a run.
+1. **Every text of another's is written by one of three functions, and each counts runs.** This replaces part of decision 2 of ADR-0042. The question writes a text of the record's in three ways: as it reads (the promise, an Offer's summary), as the record has it (any value), and as a name (the name of a member, a role, a currency). Each way is one function, and nothing else in the module writes such a text. Each counts a run of three or more that show nothing and does not show it. A test goes over the places a text can stand, twenty-one of a Commitment's question and fifteen of a Receipt's, and holds for each that no line has such a run.
 
 2. **A name has a length of its own.** The name of a member is 128 characters at most, as a role and a currency are 64. A Commitment with a longer one is not asked about, and not signed. A line of the question is so no longer than its name and its value together allow.
 

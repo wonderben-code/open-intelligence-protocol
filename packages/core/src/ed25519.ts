@@ -210,6 +210,36 @@ const ENGINE_TRIALS: readonly {
   })),
 ];
 
+/** How many keys the honest trials are made with. */
+const HONEST_KEYS = 4;
+/**
+ * The lengths of the messages of the honest trials, in bytes. The hash that
+ * gives `k` is of `R`, `A` and the message, 64 bytes and the message: a
+ * message of 47 bytes is the longest that leaves room for the padding of
+ * SHA-512 in one block, 64 bytes fill the block, and 192 fill two.
+ */
+const HONEST_LENGTHS = [0, 1, 47, 48, 63, 64, 65, 191, 192, 1000] as const;
+
+/**
+ * Honest signatures an engine is tried on besides: forty, by four keys, over
+ * messages of ten lengths. The fixed trials catch an engine that accepts
+ * what core 4.4 refuses. These catch one that refuses what it allows, for
+ * some key or some length, which would have a service disagree with every
+ * client and say nothing. They are made by the library when an engine is
+ * given, from seeds that are public: nothing here is a secret.
+ */
+function* honestTrials(): Generator<readonly [Uint8Array, Uint8Array, Uint8Array]> {
+  for (let key = 0; key < HONEST_KEYS; key++) {
+    // "oip" and a counter, hashed: a seed anyone can make again.
+    const seed = sha256(Uint8Array.of(0x6f, 0x69, 0x70, key));
+    const publicKey = ed25519.getPublicKey(seed);
+    for (const length of HONEST_LENGTHS) {
+      const message = Uint8Array.from({ length }, (_, at) => (at * 31 + key) & 0xff);
+      yield [ed25519.sign(message, seed), message, publicKey];
+    }
+  }
+}
+
 /**
  * Has `verifyEd25519` use an engine for the arithmetic of a signature, in
  * place of the library's. A process that has OpenSSL gives it here, and
@@ -222,9 +252,11 @@ const ENGINE_TRIALS: readonly {
  * or is the identity. What an engine answers `true` for is then exactly
  * what the four items of core 4.4 allow, and nothing else.
  *
- * The engine is tried first on signatures whose answers are known. One
- * that gives another answer is not used. A process has one engine: the
- * same one given again changes nothing, and another is refused.
+ * The engine is tried first on signatures whose answers are known: seven
+ * that are fixed, among them what an engine must refuse, and forty honest
+ * ones by several keys over messages of several lengths. One that gives
+ * another answer is not used. A process has one engine: the same one given
+ * again changes nothing, and another is refused.
  *
  * @throws TypeError if the engine fails a trial, or another engine is in use.
  */
@@ -245,6 +277,17 @@ export function useEd25519Engine(candidate: Ed25519Engine): void {
     }
     if (answer !== trial.valid) {
       throw new TypeError(`the Ed25519 engine ${trial.what}: it is not used`);
+    }
+  }
+  for (const [signature, message, publicKey] of honestTrials()) {
+    let answer: unknown;
+    try {
+      answer = candidate(signature, message, publicKey);
+    } catch {
+      answer = undefined;
+    }
+    if (answer !== true) {
+      throw new TypeError("the Ed25519 engine refuses an honest signature: it is not used");
     }
   }
   engine = candidate;

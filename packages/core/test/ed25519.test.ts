@@ -627,6 +627,62 @@ describe("an engine for the arithmetic of a signature", () => {
     }
   });
 
+  it("is not used if it refuses an honest signature by some key, or over a message of some length", () => {
+    // Each of these answers every fixed trial as it should: the longest of their messages is
+    // three bytes, and they are by two keys.
+    const seen = new Set<string>();
+    const lengths = new Set<number>();
+    const watching: Ed25519Engine = (signature, text, key) => {
+      seen.add(bytesToHex(key));
+      lengths.add(text.length);
+      return cofactorless(signature, text, key);
+    };
+    useEd25519Engine(watching);
+    usePortableEd25519();
+    // Two keys of the fixed trials and four more, and the lengths on both sides of a block.
+    expect(seen.size).toBe(6);
+    expect([...lengths].sort((a, b) => a - b)).toStrictEqual([
+      0, 1, 3, 47, 48, 63, 64, 65, 191, 192, 1000,
+    ]);
+    const picky: [string, Ed25519Engine][] = [
+      [
+        "no message of more than one block",
+        (signature, text, key) => text.length <= 64 && cofactorless(signature, text, key),
+      ],
+      [
+        "no message that fills a block exactly",
+        (signature, text, key) => text.length !== 64 && cofactorless(signature, text, key),
+      ],
+      [
+        "no empty message",
+        (signature, text, key) =>
+          (text.length > 0 || seen.size === 0) && cofactorless(signature, text, key),
+      ],
+      [
+        "not the last of the keys",
+        (signature, text, key) =>
+          bytesToHex(key) !== [...seen].at(-1) && cofactorless(signature, text, key),
+      ],
+      [
+        "throws for a long message",
+        (signature, text, key) => {
+          if (text.length === 1000) throw new Error("too long for this engine");
+          return cofactorless(signature, text, key);
+        },
+      ],
+    ];
+    for (const [what, engine] of picky) {
+      expect(() => {
+        useEd25519Engine(engine);
+      }, what).toThrow(
+        new TypeError("the Ed25519 engine refuses an honest signature: it is not used"),
+      );
+      // Nothing was changed: the library does the arithmetic.
+      forgetVerifiedSignatures();
+      expect(verifyEd25519(honest, message, publicKey), what).toBe(true);
+    }
+  });
+
   it("is the one engine of its process", () => {
     const first = counting(cofactorless);
     useEd25519Engine(first);
@@ -670,12 +726,13 @@ describe("an engine for the arithmetic of a signature", () => {
     let trials = 0;
     // An engine that passes its trials, and then answers what the test tells it to.
     const engine: Ed25519Engine = (signature, text, key) => {
-      if (trials++ < 7) return cofactorless(signature, text, key);
+      // Seven fixed trials, and forty honest signatures: four keys, ten lengths.
+      if (trials++ < 47) return cofactorless(signature, text, key);
       if (answer instanceof Error) throw answer;
       return answer as boolean;
     };
     useEd25519Engine(engine);
-    expect(trials).toBe(7);
+    expect(trials).toBe(47);
     for (const other of [1, "true", {}, [], undefined, null, false, 0, new Error("spent")]) {
       answer = other;
       expect(verifyEd25519(honest, message, publicKey)).toBe(false);

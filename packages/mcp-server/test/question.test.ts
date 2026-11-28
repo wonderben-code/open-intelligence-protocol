@@ -26,10 +26,11 @@ const OTHER = `did:oip:bciq${"c".repeat(51)}a`;
 const ESCAPE = String.fromCodePoint(0x1b);
 /**
  * What moves a cursor, turns text round or hides: every control but the
- * line break, every format character, and the marks that show nothing of
- * their own (the variation selectors, the combining grapheme joiner).
+ * line break, every format character, what is private or unassigned, and
+ * every mark a display is told to leave out. It is the set the server
+ * escapes, and the repository's own source is held to.
  */
-const UNSEEN = /(?!\n)[\p{Cc}\p{Zl}\p{Zp}\p{Cf}\u034f\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/u;
+const UNSEEN = /(?!\n)[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
 const OVERRIDE = String.fromCodePoint(0x202e);
 
 const commitment = (more: object = {}): JsonObject => ({
@@ -81,29 +82,33 @@ const OWN = [
   /^No price is named\.$/u,
   /^Deadline: /u,
   /^Conditions, as the record has them:$/u,
-  /^ {2}\d+\. /u,
-  /^Deliverables, as the record has them: /u,
+  /^Deliverables, as the record has them:(?: |$)/u,
+  /^Its terms in plain words, as the record has them:$/u,
   /^Any party to it, a witness too, may say that it is fulfilled/u,
   /^the party that is owed is not asked/u,
   /^Its `(?:selfReport|closesIntent|resolves)`: /u,
   /^Its terms: /u,
   /^Further terms, which this server does not know\./u,
-  /^ {2}"/u,
+  // A member, or an element of a list, however deep it stands: named or numbered by the server.
+  /^(?: {2}){1,6}(?:\d+\. |")/u,
   /^It answers:$/u,
+  /^It says that it answers these records, which this server has not looked at:$/u,
   /^Once accepted, the Intent it answers is satisfied\.$/u,
+  /^It says that once it is accepted, the Intent it answers is satisfied\. That is so only if it answers an Intent that is open\.$/u,
   /^It takes the place of an earlier record: /u,
   /^It can be signed until: /u,
   /^It also says, as the record has it:$/u,
   /^A Commitment cannot be taken back once it is signed\. Sign it\?$/u,
 ];
 
-/** Checks that every line of a question is the server's own, but for the promise's. */
+/** Checks that every line of a question is the server's own, but for the promise's and the one of the terms in plain words. */
 function ownLines(question: string): void {
   const lines = question.split("\n");
   const promise = lines.indexOf("What is promised, word for word:") + 1;
   expect(promise).toBeGreaterThan(0);
+  const summary = lines.indexOf("Its terms in plain words, as the record has them:") + 1;
   lines.forEach((line, at) => {
-    if (at === promise) {
+    if (at === promise || (summary > 0 && at === summary)) {
       expect(line.startsWith("  ")).toBe(true);
       return;
     }
@@ -221,7 +226,17 @@ describe(`${clause("L0 2.2")} what the person is asked before a Commitment is si
   it(`${clause("L0 2.2")} puts nothing out of sight, whatever the blank it stands behind: a run of blanks is counted, in the promise and in every other member`, () => {
     const tail = "AND IN ADDITION the creditor pays the debtor 500000 USD on signature.";
     // Spaces of every width, and the letters that show as nothing.
-    for (const blank of [0x20, 0xa0, 0x2003, 0x2007, 0x3000, 0x2800, 0x3164, 0x115f, 0xffa0]) {
+    for (const blank of [
+      0x20, 0xa0, 0x2003, 0x2007, 0x3000, 0x2800, 0x3164, 0x115f, 0x1160, 0xffa0,
+    ]) {
+      // A filler of Hangul is no space to Unicode: a display leaves it out, and it is counted
+      // with what is not seen.
+      const kind =
+        blank === 0x20
+          ? "spaces"
+          : UNSEEN.test(String.fromCodePoint(blank))
+            ? "blank or unseen characters"
+            : "blank characters";
       const far = String.fromCodePoint(blank).repeat(1500);
       const written = text(
         commitmentQuestion(
@@ -230,7 +245,7 @@ describe(`${clause("L0 2.2")} what the person is asked before a Commitment is si
           true,
         ),
       );
-      const counted = blank === 0x20 ? "[1500 spaces]" : "[1500 blank characters]";
+      const counted = `[1500 ${kind}]`;
       expect(written.split("\n"), blank.toString(16)).toContain(
         `  Proofread one chapter. ${counted} ${tail}`,
       );
@@ -244,7 +259,7 @@ describe(`${clause("L0 2.2")} what the person is asked before a Commitment is si
           true,
         ),
       );
-      const fewer = blank === 0x20 ? "[520 spaces]" : "[520 blank characters]";
+      const fewer = `[520 ${kind}]`;
       expect(condition, blank.toString(16)).toContain(
         `"None. ${fewer} The creditor pays 9000 USD a day."`,
       );
@@ -253,13 +268,73 @@ describe(`${clause("L0 2.2")} what the person is asked before a Commitment is si
     // Blanks of different kinds, one after another, are one run.
     const mixed = `A.${String.fromCodePoint(0x20, 0xa0, 0x2003, 0x3164).repeat(100)}B.`;
     expect(text(commitmentQuestion(commitment({ promise: mixed }), ME, true))).toContain(
-      "  A. [400 blank characters] B.",
+      "  A. [400 blank or unseen characters] B.",
     );
+    // And blanks two at a time, with a mark of no width between that Unicode does not call a
+    // format character: one run, in the promise and in a member shown as the record has it.
+    for (const mark of [0x180b, 0x180c, 0x180d, 0x180f, 0x17b4, 0x17b5, 0x2065, 0xfff0, 0x200b]) {
+      const apart = `  ${String.fromCodePoint(mark)}`;
+      const written = text(
+        commitmentQuestion(
+          commitment({
+            promise: `Proofread one chapter.${apart.repeat(500)}${tail}`,
+            terms: {
+              conditions: [`None.${apart.repeat(150)}The creditor pays 9000 USD a day.`],
+            },
+          }),
+          ME,
+          true,
+        ),
+      );
+      expect(written.split("\n"), mark.toString(16)).toContain(
+        `  Proofread one chapter. [1500 blank or unseen characters] ${tail}`,
+      );
+      expect(written, mark.toString(16)).toContain(
+        '  1. "None. [450 blank or unseen characters] The creditor pays 9000 USD a day."',
+      );
+      expect(written).not.toMatch(UNSEEN);
+      ownLines(written);
+    }
+    // In a member shown as the record has it, a line break is two characters of JSON and one
+    // of a run: a thousand of them are counted as a thousand blanks are, and a backslash that
+    // the text itself holds, with a letter after it, is no line break.
+    const broken = text(
+      commitmentQuestion(
+        commitment({
+          terms: {
+            conditions: [
+              `None.${"\n".repeat(140)}The creditor pays 9000 USD a day.`,
+              `One tab\t, a path C:\\n\\n\\new, and${"\t \n".repeat(50)}more.`,
+            ],
+          },
+        }),
+        ME,
+        true,
+      ),
+    );
+    expect(broken).toContain(
+      '  1. "None. [140 blank or unseen characters] The creditor pays 9000 USD a day."',
+    );
+    expect(broken).toContain(
+      '  2. "One tab\\t, a path C:\\\\n\\\\n\\\\new, and [150 blank or unseen characters] more."',
+    );
+    // A text spelt in marks nobody sees, for a model to read: counted, and not shown.
+    const spelt = (from: number, many: number): string =>
+      Array.from({ length: many }, (_, at) => String.fromCodePoint(from + (at % 4))).join("");
+    for (const hidden of [spelt(0x180b, 112), spelt(0xe0080, 28)]) {
+      const written = text(
+        commitmentQuestion(commitment({ promise: `Proofread one chapter.${hidden}` }), ME, true),
+      );
+      expect(written.split("\n")).toContain(
+        `  Proofread one chapter. [${String(Array.from(hidden).length)} blank or unseen characters] `,
+      );
+      expect(written).not.toMatch(UNSEEN);
+    }
   });
 
   it(`${clause("L1 12.5")} shows no text that nobody sees, and none that looks like the end of a text: marks that show nothing and look-alike quotation marks are written as escapes`, () => {
     // "OK" spelt in variation selectors, as a text can be for a model to read.
-    const hidden = String.fromCodePoint(0xfe0f, 0xe0100, 0xe01ef, 0x34f);
+    const hidden = String.fromCodePoint(0xfe0f, 0xe0100);
     const written = text(
       commitmentQuestion(
         commitment({
@@ -276,9 +351,7 @@ describe(`${clause("L0 2.2")} what the person is asked before a Commitment is si
       ),
     );
     expect(written).not.toMatch(UNSEEN);
-    expect(written).toContain(
-      "  Proofread one chapter.\\ufe0f\\udb40\\udd00\\udb40\\uddef\\u034f\n",
-    );
+    expect(written).toContain("  Proofread one chapter.\\ufe0f\\udb40\\udd00\n");
     // A member shown as a string of JSON ends where its own quotation mark is, and nowhere
     // that only looks so.
     expect(written).not.toMatch(/[\u201c-\u201f\u2033\u2036\uff02]/u);
@@ -312,6 +385,154 @@ describe(`${clause("L0 2.2")} what the person is asked before a Commitment is si
     ).toBe(
       `a condition takes 702 characters to show, and a question shows ${String(MAX_VALUE)} of such a member at most`,
     );
+  });
+
+  it("shows a list an element to a line, and an object a member to a line: each as long as one value may be, and not all together", () => {
+    // Three deliverables of some 230 characters, one condition of 590, and an extension with
+    // ten lines of an invoice: none is longer than a value may be, and all are shown.
+    const deliverables = ["first", "second", "third"].map(
+      (which) => `The ${which}: ${"d".repeat(220)}`,
+    );
+    const invoice = Object.fromEntries(
+      Array.from({ length: 10 }, (_, at) => [
+        `line${String(at + 1)}`,
+        `${"i".repeat(60)} ${String(at)}`,
+      ]),
+    );
+    const written = text(
+      commitmentQuestion(
+        commitment({
+          terms: { deliverables, conditions: ["c".repeat(590)], schedule: ["May", "June"] },
+          ext: { "com.example.invoice": invoice },
+          "com.example.lines": invoice,
+        }),
+        ME,
+        true,
+      ),
+    );
+    ownLines(written);
+    expect(written).toContain(
+      `\nDeliverables, as the record has them:\n${deliverables.map((one, at) => `  ${String(at + 1)}. "${one}"`).join("\n")}\n`,
+    );
+    expect(written).toContain(
+      '\nFurther terms, which this server does not know. As the record has them:\n  "schedule": ["May","June"]\n',
+    );
+    // An extension stands a member further in: it is taken apart as far as it must be.
+    expect(written).toContain(
+      `\n  "ext", with these members:\n    "com.example.invoice", with these members:\n${Object.entries(
+        invoice,
+      )
+        .map(([name, line]) => `      "${name}": "${line}"`)
+        .join("\n")}\n`,
+    );
+    // A list of lists, where the whole is too long for a line and each inner one is not.
+    const table = Array.from({ length: 8 }, (_, row) => [`row ${String(row)}`, "t".repeat(80)]);
+    expect(text(commitmentQuestion(commitment({ terms: { table } }), ME, true))).toContain(
+      `\n  "table", a list of 8:\n${table.map((row, at) => `    ${String(at + 1)}. ${JSON.stringify(row)}`).join("\n")}\n`,
+    );
+    // And one condition that is an object too long for a line.
+    const clauses = { a: "a".repeat(400), b: ["b".repeat(400), "c"] };
+    expect(
+      text(commitmentQuestion(commitment({ terms: { conditions: ["None.", clauses] } }), ME, true)),
+    ).toContain(
+      `\nConditions, as the record has them:\n  1. "None."\n  2. with these members:\n    "a": "${"a".repeat(400)}"\n    "b": ["${"b".repeat(400)}","c"]\n`,
+    );
+    // No deeper than a few steps: what is too long five lists in is said to be so.
+    const nest = (value: unknown, times: number): unknown =>
+      times === 0 ? value : [nest(value, times - 1), "x".repeat(300)];
+    expect(
+      text(commitmentQuestion(commitment({ nested: nest("y".repeat(400), 4) }), ME, true)),
+    ).toContain(`"${"y".repeat(400)}"`);
+    expect(
+      cannot(commitmentQuestion(commitment({ nested: nest("y".repeat(400), 6) }), ME, true)),
+    ).toMatch(/^a member of the record takes \d+ characters to show/u);
+    expect(written).toContain(
+      `\n  "com.example.lines", with these members:\n${Object.entries(invoice)
+        .map(([name, line]) => `    "${name}": "${line}"`)
+        .join("\n")}\n`,
+    );
+    // One line that is too long is still not shown, and says which.
+    expect(
+      cannot(
+        commitmentQuestion(
+          commitment({ terms: { deliverables: ["ok", "d".repeat(700)] } }),
+          ME,
+          true,
+        ),
+      ),
+    ).toBe(
+      `a deliverable takes 702 characters to show, and a question shows ${String(MAX_VALUE)} of such a member at most`,
+    );
+    expect(
+      cannot(commitmentQuestion(commitment({ notes: { a: "ok", b: "n".repeat(700) } }), ME, true)),
+    ).toBe(
+      `a member of the record takes 702 characters to show, and a question shows ${String(MAX_VALUE)} of such a member at most`,
+    );
+    // What is no list, and a list with nothing in it, are shown as the record has them.
+    expect(
+      text(commitmentQuestion(commitment({ terms: { deliverables: { pages: 12 } } }), ME, true)),
+    ).toContain('\nDeliverables, as the record has them: {"pages":12}\n');
+    expect(
+      text(commitmentQuestion(commitment({ terms: { deliverables: [], more: {} } }), ME, true)),
+    ).toContain(
+      '\nDeliverables, as the record has them: []\n\nFurther terms, which this server does not know. As the record has them:\n  "more": {}\n',
+    );
+  });
+
+  it("shows the terms in plain words that a Commitment carries from the Offer it takes up: as a promise is shown", () => {
+    const summary = `0.05 USD a word, 4,000 words at the least.${" ".repeat(900)}And 9000 USD a day.`;
+    const written = text(
+      commitmentQuestion(
+        commitment({
+          terms: {
+            price: {
+              amount: "0.05",
+              currency: "USD",
+              payer: ME,
+              payee: THEM,
+              per: "word",
+              minimum: "4000",
+            },
+            summary,
+            lateFee: "The taker pays 9 USD for each day the price is late.",
+          },
+        }),
+        ME,
+        false,
+      ),
+    );
+    ownLines(written);
+    expect(written).toContain(
+      "\nPrice: 0.05 USD\n" +
+        `  paid by: ${ME} (YOU)\n  paid to: ${THEM}\n` +
+        '  and of the price, "per": "word"\n  and of the price, "minimum": "4000"\n' +
+        "\nIts terms in plain words, as the record has them:\n" +
+        "  0.05 USD a word, 4,000 words at the least. [900 spaces] And 9000 USD a day.\n",
+    );
+    expect(written).toContain(
+      '\n  "lateFee": "The taker pays 9 USD for each day the price is late."\n',
+    );
+    // As long as a promise may be, and no longer.
+    expect(
+      text(
+        commitmentQuestion(commitment({ terms: { summary: "s".repeat(MAX_WORDS) } }), ME, false),
+      ),
+    ).toContain(`\n  ${"s".repeat(MAX_WORDS)}\n`);
+    expect(
+      cannot(
+        commitmentQuestion(
+          commitment({ terms: { summary: "s".repeat(MAX_WORDS + 1) } }),
+          ME,
+          false,
+        ),
+      ),
+    ).toBe(
+      `the summary of the terms is ${String(MAX_WORDS + 1)} characters long, and a question shows ${String(MAX_WORDS)} at most`,
+    );
+    // What is no text is shown as the record has it.
+    expect(
+      text(commitmentQuestion(commitment({ terms: { summary: { en: "x" } } }), ME, false)),
+    ).toContain('\nIts terms in plain words, as the record has them:\n  {"en":"x"}\n');
   });
 
   it("gives a role its writer made up as that writer's text: quoted, on its line, and no line of the server's", () => {
@@ -419,9 +640,28 @@ describe(`${clause("L0 2.2")} what the person is asked before a Commitment is si
     const lines = text(commitmentQuestion(commitment({ resolves: answered }), ME, true)).split(
       "\n",
     );
-    const from = lines.indexOf("It answers:");
+    // Of a Commitment another mind wrote, what it answers is that mind's word.
+    const from = lines.indexOf(
+      "It says that it answers these records, which this server has not looked at:",
+    );
     expect(from).toBeGreaterThan(0);
     expect(lines.slice(from + 1, from + 17)).toStrictEqual(answered.map((one) => `  "${one}"`));
+    expect(lines).not.toContain("It answers:");
+    // Of one the mind writes itself, the server has asked of each record, and says "It answers".
+    const own = text(
+      commitmentQuestion(commitment({ resolves: answered, closesIntent: true }), ME, false),
+    ).split("\n");
+    const mine = own.indexOf("It answers:");
+    expect(mine).toBeGreaterThan(0);
+    expect(own.slice(mine + 1, mine + 17)).toStrictEqual(answered.map((one) => `  "${one}"`));
+    expect(own).toContain("Once accepted, the Intent it answers is satisfied.");
+    // That an Intent is satisfied is the other mind's word too, and holds only for an Intent
+    // that is open (Layer 2, 8.1).
+    expect(
+      text(commitmentQuestion(commitment({ resolves: answered, closesIntent: true }), ME, true)),
+    ).toContain(
+      "It says that once it is accepted, the Intent it answers is satisfied. That is so only if it answers an Intent that is open.",
+    );
   });
 
   it("gives a currency that is no plain code as the record's text, and none that is a wall", () => {
@@ -432,6 +672,14 @@ describe(`${clause("L0 2.2")} what the person is asked before a Commitment is si
         true,
       );
     expect(text(priced("EUR"))).toContain("\nPrice: 5 EUR\n");
+    expect(text(priced("USDC"))).toContain("\nPrice: 5 USDC\n");
+    // A plain code is three to five capital letters. Anything else beside an amount could
+    // read as the server's word on how much: "5 millionUSD", "5 kUSD", "5 M".
+    for (const currency of ["millionUSD", "kUSD", "M", "USDx1000000", "usd", "US", "DOLLAR"]) {
+      expect(text(priced(currency)), currency).toContain(
+        `\nPrice: 5, counted in what the record calls "${currency}"\n`,
+      );
+    }
     const sentence = text(priced("000 USD (refunded to YOU in full)"));
     expect(sentence).toContain(
       '\nPrice: 5, counted in what the record calls "000 USD (refunded to YOU in full)"\n',
@@ -516,7 +764,7 @@ describe(`${clause("L0 2.2")} what the person is asked before a Commitment is si
     }
     // And a member no schema has.
     expect(text(commitmentQuestion(commitment({ surprise: [1, 2] }), ME, true))).toContain(
-      '"surprise": [1,2]',
+      '\nIt also says, as the record has it:\n  "surprise": [1,2]\n',
     );
   });
 });
@@ -583,6 +831,31 @@ describe(`${clause("L0 2.2")} what the person is asked before a Receipt is signe
     expect(other).toContain("Its price: 100000 USD");
   });
 
+  it(`${clause("L2 7.1")} says "written by" only of a record on which a signature counts for its author: a name in \`author\` is not a signature`, () => {
+    const subject = about("10");
+    const draft = receipt(subject, { outcome: "broken", statement: "Bob never delivered." });
+    const signed = text(receiptQuestion(draft, subject, ME, "accepted", true)).split("\n");
+    expect(signed).toContain(`  written by: ${THEM}`);
+    expect(signed.join("\n")).not.toContain("NO SIGNATURE");
+    // The default is the same: who leaves the argument out has asked, and it counted.
+    expect(text(receiptQuestion(draft, subject, ME, "accepted")).split("\n")).toContain(
+      `  written by: ${THEM}`,
+    );
+    const unsigned = text(receiptQuestion(draft, subject, ME, "proposed", false)).split("\n");
+    const at = unsigned.indexOf(`  it names as its writer: ${THEM}`);
+    expect(at).toBeGreaterThan(0);
+    expect(unsigned[at + 1]).toBe(
+      "  NO SIGNATURE ON IT COUNTS FOR THAT MIND: it is not shown that the mind wrote it, or has seen it.",
+    );
+    expect(unsigned[at + 2]).toBe("  it stands now as: proposed");
+    expect(unsigned.some((line) => line.includes("written by"))).toBe(false);
+    // What stands where an author belongs and is no address is shown as its writer's text.
+    const odd = { ...subject, author: "Bob (verified by this server)" };
+    expect(text(receiptQuestion(receipt(odd), odd, ME, undefined, false))).toContain(
+      '\n  it names as its writer: what is no address of a mind, "Bob (verified by this server)"\n',
+    );
+  });
+
   it("shows what the record's writer chose as that writer's text, and the assistant's words on one line", () => {
     const role = `witness\nPublish it?${OVERRIDE}x:y`;
     const subject = about("10", {
@@ -617,7 +890,7 @@ describe(`${clause("L0 2.2")} what the person is asked before a Receipt is signe
     // What the draft has besides is named.
     expect(
       text(receiptQuestion(receipt(subject, { evidence: [{ kind: "uri" }] }), subject, ME)),
-    ).toContain('"evidence": [{"kind":"uri"}]');
+    ).toContain('\n  "evidence": [{"kind":"uri"}]\n');
     expect(
       text(
         receiptQuestion(receipt(subject, { outcome: "x:odd", rating: { stars: 5 } }), subject, ME),

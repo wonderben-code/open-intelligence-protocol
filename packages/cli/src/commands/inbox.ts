@@ -72,7 +72,7 @@ export function besides(inbox: Inbox): string[] {
 
 /** What one reading of the mailboxes came to: the packets, kept, and what else was found. */
 function said(opened: Opened, inbox: Inbox, all: boolean): Result {
-  const fresh = inbox.received.map((received) => keptOf(received));
+  const fresh = inbox.received.map((received, nth) => keptOf(received, nth));
   // Kept before it is shown: a mailbox gives a packet once.
   for (const kept of fresh) opened.inbox.put(kept.id, kept);
   const kept = opened.inbox

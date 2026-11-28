@@ -46,13 +46,6 @@ export interface Reading {
 export class Work {
   /** The machine, and the directory of the mind. */
   readonly where: Where;
-  /**
-   * The packets the last reading of the mailbox showed, by ID: shown, and
-   * not yet known to have arrived. The next reading notes them as shown. A
-   * server that starts anew has none, and shows them again: a packet shown
-   * twice costs less than one that was never seen.
-   */
-  readonly lastShown: string[] = [];
   /** What may be signed without asking. */
   readonly policy: Policy;
   /** The pieces of work, one after another. */

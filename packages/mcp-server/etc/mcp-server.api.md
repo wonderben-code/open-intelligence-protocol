@@ -127,7 +127,7 @@ export interface Reading {
 export function readPolicy(dir: string): Policy;
 
 // @public
-export function receiptQuestion(receipt: JsonObject, about: JsonObject, self: string, stands?: string): Asking;
+export function receiptQuestion(receipt: JsonObject, about: JsonObject, self: string, stands?: string, authored?: boolean): Asking;
 
 // @public
 export interface Room {
@@ -197,7 +197,6 @@ export const WHOLE: Limits;
 // @public
 export class Work {
     constructor(where: Where, policy: Policy);
-    readonly lastShown: string[];
     readonly policy: Policy;
     reading<T>(piece: (reading: Reading) => Promise<T>): Promise<T>;
     signing<T>(piece: (opened: Opened) => Promise<T>): Promise<T>;

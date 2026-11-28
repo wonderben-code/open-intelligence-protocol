@@ -146,6 +146,19 @@ const joined = (statements: JsonValue | undefined): readonly JsonValue[] =>
   Array.isArray(statements) ? (statements as readonly JsonValue[]) : [];
 
 /**
+ * Whether a statement holds for a value that is a part of a record, as the
+ * evaluation of the whole policy finds it to.
+ *
+ * `evaluatePolicy` takes what it is given for a record, and judges it
+ * without its `proof`. An element of a list is no record: a member of that
+ * name in it is a member like any other, and the whole policy is judged
+ * with it there. So the value is asked about as an element of a list, by
+ * the same code that asks about the whole.
+ */
+const holdsFor = (statement: JsonValue, value: JsonValue): boolean =>
+  evaluatePolicy([["all", ".it", statement]], { it: [value] }).ok;
+
+/**
  * What a quantifier's own statement says of each element of its list, as
  * paths from the value the quantifier stands in. Of a list with nothing in
  * it, the quantifier speaks of the list.
@@ -205,13 +218,13 @@ function speaksOf(statement: JsonValue, value: JsonValue): Path[] {
   if (op === "and") return joined(first).flatMap((one) => speaksOf(one, value));
   if (op === "or") {
     return joined(first)
-      .filter((one) => evaluatePolicy([one], value).ok)
+      .filter((one) => holdsFor(one, value))
       .flatMap((one) => speaksOf(one, value));
   }
   if (op === "all" || op === "any") {
     return inEach(first, value, (element) => {
       if (second === undefined) return [];
-      if (op === "any" && !evaluatePolicy([second], element).ok) return undefined;
+      if (op === "any" && !holdsFor(second, element)) return undefined;
       return speaksOf(second, element);
     });
   }
@@ -220,10 +233,6 @@ function speaksOf(statement: JsonValue, value: JsonValue): Path[] {
 
 /** The members of a record that are its form and its signatures, and who wrote it down. */
 const NOT_SAID = new Set(["oip", "type", "proof", "created", "author"]);
-
-/** Whether a path leads to another, or is that path. */
-const leadsTo = (path: Path, other: Path): boolean =>
-  path.length <= other.length && path.every((step, index) => step === other[index]);
 
 /** A path as a selector is written: `.terms.price`, `.parties[1].role`, `.ext["com.example"]`. */
 function written(path: Path): string {
@@ -239,23 +248,60 @@ function written(path: Path): string {
 }
 
 /**
- * What a value at a path says that nothing of `spoken` reaches: each as a
+ * What a policy speaks of, as a tree of the steps of its paths: one walk
+ * of a record then answers what of it is spoken of. Asked path by path, a
+ * list of thirty thousand conditions that a quantifier goes over takes the
+ * square of its length.
+ */
+interface Spoken {
+  /** Whether a path ends here: this, and all that is in it, is spoken of. */
+  ends: boolean;
+  /** What paths that go further select in it, by their next step. */
+  readonly below: Map<string | number, Spoken>;
+}
+
+/** The tree of some paths. */
+function treeOf(paths: readonly Path[]): Spoken {
+  const root: Spoken = { ends: false, below: new Map() };
+  for (const path of paths) {
+    let at = root;
+    for (const step of path) {
+      // Something it is in is spoken of already.
+      if (at.ends) break;
+      let next = at.below.get(step);
+      if (next === undefined) {
+        next = { ends: false, below: new Map() };
+        at.below.set(step, next);
+      }
+      at = next;
+    }
+    at.ends = true;
+  }
+  return root;
+}
+
+/**
+ * What a value at a path says that nothing spoken of reaches: each as a
  * path, the highest that holds nothing spoken of. `"whole"` where that is
  * the value itself.
+ *
+ * @param spoken - What is spoken of at this path and below it, if anything is.
  */
-function unreached(value: JsonValue, at: Path, spoken: readonly Path[]): Path[] | "whole" {
+function unreached(value: JsonValue, at: Path, spoken: Spoken | undefined): Path[] | "whole" {
+  // Nothing in it is selected: it is unspoken of whole.
+  if (spoken === undefined) return "whole";
   // A statement selects it, or something it is in.
-  if (spoken.some((path) => leadsTo(path, at))) return [];
+  if (spoken.ends) return [];
   const within: (readonly [string | number, JsonValue])[] = Array.isArray(value)
     ? (value as readonly JsonValue[]).map((element, index) => [index, element] as const)
     : isObject(value)
       ? Object.entries(value)
       : [];
-  // Nothing in it is selected, or there is nothing in it: it is unspoken of whole.
-  if (within.length === 0 || !spoken.some((path) => leadsTo(at, path))) return "whole";
+  // Statements select what would be in it, and there is nothing in it.
+  if (within.length === 0) return "whole";
   // Something in it is selected. That speaks of that thing, and of nothing beside it.
   return within.flatMap(([step, inner]) => {
-    const below = unreached(inner, [...at, step], spoken);
+    const below = unreached(inner, [...at, step], spoken.below.get(step));
     return below === "whole" ? [[...at, step]] : below;
   });
 }
@@ -271,11 +317,13 @@ function unreached(value: JsonValue, at: Path, spoken: readonly Path[]): Path[] 
  */
 export function unspoken(statements: readonly JsonValue[], record: JsonValue): string[] {
   if (!isObject(record)) return [];
-  const spoken = statements.flatMap((statement) => speaksOf(statement, record));
+  const spoken = treeOf(statements.flatMap((statement) => speaksOf(statement, record)));
+  // A statement of the whole record speaks of all of it.
+  if (spoken.ends) return [];
   return Object.entries(record)
     .filter(([name]) => !NOT_SAID.has(name))
     .flatMap(([name, member]) => {
-      const below = unreached(member, [name], spoken);
+      const below = unreached(member, [name], spoken.below.get(name));
       return below === "whole" ? [[name]] : below;
     })
     .map(written);

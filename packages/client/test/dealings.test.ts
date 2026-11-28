@@ -162,7 +162,19 @@ describe("the scenario of the papers, through the client", () => {
       expect(await amina.countsFor(proposed, mind)).toBe(mind !== amina.address);
     }
     expect(await amina.countsForEach(proposed, [])).toStrictEqual([]);
+    // Whose proof makes it count (Layer 2, 5.2): the agent's acts for the firm, by the
+    // delegation it carries. It acts for nobody who gave it none, and the firm, which has
+    // not signed, acts for nobody.
+    expect(await amina.actsFor(proposed, agent.address, lexis.address)).toBe(true);
+    expect(await amina.actsFor(proposed, agent.address, amina.address)).toBe(false);
+    expect(await amina.actsFor(proposed, lexis.address, lexis.address)).toBe(false);
     const accepted = await amina.cosign(proposed);
+    // A party's own signature counts for that party, and is no acting for anyone: it does
+    // not make the record its writer's party's.
+    expect(await amina.countsFor(accepted, amina.address)).toBe(true);
+    expect(await amina.actsFor(accepted, amina.address, amina.address)).toBe(false);
+    expect(await amina.actsFor(accepted, amina.address, lexis.address)).toBe(false);
+    expect(await amina.actsFor(accepted, agent.address, lexis.address)).toBe(true);
     expect(contentId(accepted)).toBe(contentId(proposed));
     expect(accepted.proof).toHaveLength(2);
     expect(await amina.statusOf(accepted)).toBe("accepted");

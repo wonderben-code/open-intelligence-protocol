@@ -127,7 +127,7 @@ describe("a Commitment that a stranger wrote", () => {
     const refused = toolOf("oip_commit").run(adas, { commitment: page }, ASKING);
     await expect(refused).rejects.toThrow(UsageError);
     await expect(toolOf("oip_commit").run(adas, { commitment: page }, ASKING)).rejects.toThrow(
-      /^NOT SIGNED\. The user must confirm this, and it cannot be shown to them whole in a question: a party's role is longer than 64 characters/u,
+      /^NOT SIGNED\. The user must confirm this, and it cannot be shown to them whole in a question: a party's role is \d+ characters long, and a question shows 64 of one at most/u,
     );
     expect(await call(adas, "oip_status", { record: page })).toMatchObject({ status: "proposed" });
   });

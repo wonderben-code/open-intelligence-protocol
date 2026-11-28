@@ -74,7 +74,7 @@ This page is a summary. The rules are in the [specification](../../spec/README.m
 
 ## How it was checked
 
-- **The specification was reviewed** before any code was written, twice, by reviewers independent of each other, and the fixes were checked again. The reviews are in [reviews/](../../reviews/README.md).
+- **The specification was reviewed** before the implementation was built, twice, by reviewers independent of each other, and the fixes were checked again. The reviews are in [reviews/](../../reviews/).
 - **Two implementations agree.** The reference implementation is tested against golden [test vectors](../../spec/test-vectors/README.md), attack cases among them, and against an independent implementation in Python on thousands of generated cases on every push.
 - **Every requirement has a test that names its clause.** The [coverage page](../conformance/coverage.md) lists them.
 - **Each milestone was reviewed** by a reviewer with no part in writing it, who planted faults to see whether the tests would notice. Every finding is recorded in [reviews/build](../../reviews/build/), with what was done about it.

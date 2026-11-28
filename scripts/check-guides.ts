@@ -25,16 +25,21 @@
  *                                  apart, so it sets no variable for the next.
  *   <!-- guide: expect "text" -->  the block that was run last printed this.
  *
+ * Every guide is also asked where its links lead: a link to a file of the
+ * repository that is not there fails the check.
+ *
  * A block with no mark is not run: how to build the command, a sample of
  * what is printed, what a reader does once and not a machine.
  *
  * It needs the repository built (`pnpm build`): `oip` is the built command.
+ *
+ *   --links   ask only where the links lead, and run nothing
  */
 
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 
 import { repoRoot } from "./lib/spec.ts";
 
@@ -81,6 +86,22 @@ export function marksOf(guide: string, name: string): Marked[] {
     at = to;
   }
   return marked;
+}
+
+/**
+ * The links of a guide that lead to no file of the repository. A link to
+ * another site, and one to a place in the guide itself, are not followed.
+ */
+export function deadLinks(guide: string, path: string): string[] {
+  const dead: string[] = [];
+  // Outside fenced blocks: what a block shows is a sample, and no link.
+  const prose = guide.replace(/^```[\s\S]*?^```$/gmu, "");
+  for (const [, target] of prose.matchAll(/\]\(([^)\s]+)\)/gu)) {
+    if (target === undefined || /^(?:[a-z][a-z0-9+.-]*:|#)/iu.test(target)) continue;
+    const file = target.replace(/#.*$/u, "");
+    if (!existsSync(resolve(dirname(path), file))) dead.push(target);
+  }
+  return dead;
 }
 
 /** Every guide, by its path. */
@@ -240,6 +261,15 @@ async function itself(): Promise<void> {
       `<!-- guide: run -->\n\n${fence}text\nx\n${fence}`,
     ],
   ];
+  const here = join(GUIDES, "README.md");
+  const links =
+    "[a](quickstart.md) [b](https://example.org/x) [c](#here) [d](no-such-guide.md) [e](../../README.md#build) [f](../nowhere/)";
+  const dead = deadLinks(`${links}\n\n${fence}sh\necho "](not-a-link.md)"\n${fence}\n`, here);
+  if (dead.join() !== "no-such-guide.md,../nowhere/") {
+    throw new Error(
+      `check-guides does not know a link that leads nowhere: it found ${dead.join()}`,
+    );
+  }
   for (const [what, text] of noMarks) {
     let refused = false;
     try {
@@ -261,7 +291,13 @@ if (process.argv[1] === import.meta.filename) {
   let failed = 0;
   for (const path of guides(GUIDES)) {
     const name = relative(repoRoot, path);
-    const marked = marksOf(readFileSync(path, "utf8"), name);
+    const text = readFileSync(path, "utf8");
+    const dead = deadLinks(text, path);
+    if (dead.length > 0) {
+      failed += 1;
+      console.error(`  FAIL  ${name}: it links to what is not there: ${dead.join(", ")}`);
+    }
+    const marked = process.argv.includes("--links") ? [] : marksOf(text, name);
     if (!marked.some((mark) => mark.kind === "run" || mark.kind === "fails")) continue;
     const from = Date.now();
     const problem = await check(marked);
@@ -278,15 +314,18 @@ if (process.argv[1] === import.meta.filename) {
       console.error(`  FAIL  ${name}: ${problem}`);
     }
   }
-  if (ran === 0) {
+  if (ran === 0 && !process.argv.includes("--links")) {
     console.error("check-guides: no guide marks a block to run");
     process.exit(1);
   }
   if (failed > 0) {
-    console.error(
-      `\ncheck-guides: ${String(failed)} of ${String(ran)} guides do not hold as they stand`,
-    );
+    console.error(`\ncheck-guides: ${String(failed)} things do not hold as the guides stand`);
     process.exit(1);
   }
-  console.log(`\nGuides: the commands of ${String(ran)} run as they stand.`);
+  const every = `every link of ${String(guides(GUIDES).length)} leads somewhere`;
+  console.log(
+    process.argv.includes("--links")
+      ? `\nGuides: ${every}.`
+      : `\nGuides: the commands of ${String(ran)} run as they stand, and ${every}.`,
+  );
 }

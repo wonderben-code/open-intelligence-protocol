@@ -68,11 +68,15 @@ import { deliverLearning } from "./lookup.ts";
 
 /** What the HTTP interface is made with. */
 export interface HostAppOptions {
+  /** The host the interface serves: what it keeps for its minds. */
   readonly host: Host;
   /** The identity logs the host holds: the same archive the host was made with. */
   readonly archive: LogArchive;
+  /** The clock a request's duration is measured with, and a signed request is judged at. */
   readonly clock: Clock;
+  /** Where a failure nobody expected is logged. */
   readonly log: Log;
+  /** The service's metrics. The interface counts in them, and serves them at `/metrics`. */
   readonly metrics: Metrics;
   /** The origin clients reach the host at, as it is configured. */
   readonly origin: string;

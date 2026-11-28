@@ -33,7 +33,9 @@ export const HOST_MIGRATIONS: readonly Migration[] = [
 
 /** An item of a mailbox: a record, and its place in the order it came. */
 export interface MailboxItem {
+  /** The item's place in the order: a whole number, greater for each record that comes later. */
   readonly cursor: number;
+  /** The record that was kept for the mind. */
   readonly record: JsonObject;
 }
 

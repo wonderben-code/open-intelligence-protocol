@@ -56,11 +56,9 @@ export function deliverLearning(host: Host, lookup: Lookup | undefined, mind: st
 
 // @public
 export interface Edges {
-    // (undocumented)
     readonly clock?: Clock;
     readonly every?: (work: () => void, ms: number) => () => void;
     readonly get?: LookupOptions["get"];
-    // (undocumented)
     readonly randomness?: Randomness;
     readonly sink?: (line: string) => void;
 }
@@ -105,21 +103,17 @@ export function hostApp(options: HostAppOptions): Hono<{
 export interface HostAppOptions {
     readonly admits?: (mind: string) => boolean;
     readonly archive: LogArchive;
-    // (undocumented)
     readonly clock: Clock;
-    // (undocumented)
     readonly host: Host;
     readonly limits: {
         readonly read: RateLimiter;
         readonly deliver: RateLimiter;
         readonly owner: RateLimiter;
     };
-    // (undocumented)
     readonly log: Log;
     readonly lookup?: Lookup;
     readonly maxPage?: number;
     readonly maxRecordBytes?: number;
-    // (undocumented)
     readonly metrics: Metrics;
     readonly nonces: StoredNonces;
     readonly origin: string;
@@ -142,7 +136,6 @@ export interface HostLimits {
 export interface HostOptions {
     readonly archive: LogArchive;
     readonly db: Database;
-    // (undocumented)
     readonly limits?: Partial<HostLimits>;
     readonly signer?: (mind: string) => SyncSigner | undefined;
 }
@@ -184,9 +177,7 @@ export class HostStore {
 
 // @public
 export interface MailboxItem {
-    // (undocumented)
     readonly cursor: number;
-    // (undocumented)
     readonly record: JsonObject;
 }
 
@@ -246,23 +237,18 @@ export class Sockets {
 // @public
 export interface SocketsOptions {
     readonly archive: LogArchive;
-    // (undocumented)
     readonly clock: Clock;
     readonly deliver: RateLimiter;
     readonly helloMs?: number;
-    // (undocumented)
     readonly host: Host;
-    // (undocumented)
     readonly log: Log;
     readonly lookup?: Lookup;
     readonly maxBuffered?: number;
     readonly maxRecordBytes?: number;
     readonly maxSockets?: number;
     readonly maxWaiting?: number;
-    // (undocumented)
     readonly metrics: Metrics;
     readonly origin: string;
-    // (undocumented)
     readonly randomness: Randomness;
 }
 
@@ -275,15 +261,12 @@ export const SUBPROTOCOL = "oip.v1";
 // @public
 export interface UpgradeOptions {
     readonly address: (request: IncomingMessage) => string | undefined;
-    // (undocumented)
     readonly host: Host;
     readonly limiter: RateLimiter;
-    // (undocumented)
     readonly log: Log;
     readonly maxBuffered?: number;
     readonly maxRecordBytes: number;
     readonly pingMs?: number;
-    // (undocumented)
     readonly sockets: Sockets;
     readonly stopping: () => boolean;
 }

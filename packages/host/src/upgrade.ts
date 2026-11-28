@@ -24,8 +24,11 @@ import { type Connection, type Sockets, SUBPROTOCOL, type Wire } from "./sockets
 
 /** What the upgrade is made with. */
 export interface UpgradeOptions {
+  /** The host: a connection is opened only at the URL of a mind it serves. */
   readonly host: Host;
+  /** The binding a connection is handed to. */
   readonly sockets: Sockets;
+  /** Where a failure nobody expected is logged. */
   readonly log: Log;
   /** The limit on how many connections one address may open. */
   readonly limiter: RateLimiter;

@@ -106,6 +106,10 @@ export interface HostOptions {
   readonly db: Database;
   /** The identity logs it holds, and its record of first sight. */
   readonly archive: LogArchive;
+  /**
+   * How much the host keeps for one mind, and for how long. What is left out
+   * is as `DEFAULT_HOST_LIMITS` has it.
+   */
   readonly limits?: Partial<HostLimits>;
   /**
    * The key the host signs with for a mind it serves, if it holds one: an

@@ -84,12 +84,20 @@ export interface Connection {
 
 /** What the binding is made with. */
 export interface SocketsOptions {
+  /**
+   * The host the connections are to: packets are delivered to it, and a
+   * mind's mailbox is sent from it.
+   */
   readonly host: Host;
   /** The identity logs the host holds: the same archive the host was made with. */
   readonly archive: LogArchive;
+  /** The clock a challenge is dated by, and a `Hello` is judged at. */
   readonly clock: Clock;
+  /** The source of a challenge's random bytes. */
   readonly randomness: Randomness;
+  /** Where a failure nobody expected is logged. */
   readonly log: Log;
+  /** Where the connections open, and the messages received, are counted. */
   readonly metrics: Metrics;
   /** The origin clients reach the host at, as it is configured. A `Hello` names it (13.3). */
   readonly origin: string;

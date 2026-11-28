@@ -187,7 +187,9 @@ export interface Running {
 
 /** The edges of a host: the machine's by default, a test's own otherwise. */
 export interface Edges {
+  /** The clock the host reads the time from. The machine's by default. */
   readonly clock?: Clock;
+  /** The source of the random bytes of a socket's challenge. The machine's by default. */
   readonly randomness?: Randomness;
   /** Where the log goes. */
   readonly sink?: (line: string) => void;

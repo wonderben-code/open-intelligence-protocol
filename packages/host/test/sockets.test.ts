@@ -245,12 +245,18 @@ describe(`${clause("L1 13.4", "L1 13.3")} a connection to a mind's socket`, () =
       expect(opened.sent, name).toHaveLength(1);
     }
     expect(sockets.open).toBe(1);
-    // A challenge is one connection's: answered on another, it is still good once only.
+    // A challenge is one connection's. Answered on another it authenticates nobody there,
+    // and is as good as it was on its own.
     const [one, two] = [connect(sockets), connect(sockets)];
     two.connection.message(hello(ada, one.nonce));
-    expect(two.sent[1]).toStrictEqual({ type: "Welcome", mind: ada.address });
+    expect(two.state.closed?.[0]).toBe(4401);
+    expect(two.sent).toHaveLength(1);
     one.connection.message(hello(ada, one.nonce));
-    expect(one.state.closed?.[0]).toBe(4401);
+    expect(one.sent[1]).toStrictEqual({ type: "Welcome", mind: ada.address });
+    // And good once: the same answer again, on a third connection or on its own, is none.
+    const three = connect(sockets);
+    three.connection.message(hello(ada, one.nonce));
+    expect(three.state.closed?.[0]).toBe(4401);
   });
 
   it("is closed with 4401 if no Hello comes in time, and not once one has", () => {
@@ -622,8 +628,9 @@ describe("a socket on which something fails", () => {
 
   it("is told to ask again where a Hello or a record could not be judged (ADR-0010)", () => {
     const sockets = binding();
-    // A check cut short while the Hello is judged: the challenge is left as it was.
+    // A check cut short while the Hello is judged: the challenge is not used up by it.
     const opened = connect(sockets);
+    const used = vi.spyOn(Challenges.prototype, "use");
     const judged = vi.spyOn(Challenges.prototype, "issuedAt").mockImplementationOnce(function (
       this: Challenges,
       challenge: string,
@@ -634,9 +641,13 @@ describe("a socket on which something fails", () => {
     });
     opened.connection.message(hello(ada, opened.nonce));
     expect(opened.state.closed).toStrictEqual([1013, "ask again"]);
+    expect(used).not.toHaveBeenCalled();
+    // The mind asks again, as it was told, and answers the challenge of the new connection.
     const again = connect(sockets);
-    again.connection.message(hello(ada, opened.nonce));
+    again.connection.message(hello(ada, again.nonce));
     expect(again.sent[1]).toStrictEqual({ type: "Welcome", mind: ada.address });
+    expect(used).toHaveBeenCalledExactlyOnceWith(again.nonce);
+    used.mockRestore();
   });
 });
 

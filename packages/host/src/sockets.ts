@@ -25,7 +25,7 @@
 
 import { bytesToBase64url, MAX_TEXT_LENGTH, OipError, utf8 } from "@oip/core";
 import { FirstSeen } from "@oip/identity";
-import { Challenges, verifyHello } from "@oip/net";
+import { Challenges, type IssuedChallenges, verifyHello } from "@oip/net";
 import {
   addressKey,
   type Clock,
@@ -227,6 +227,16 @@ export class Sockets {
       }
     };
 
+    // The challenge of this connection, and of no other. A Hello that answers what the host
+    // asked on another connection is no answer here, and leaves that challenge as it was.
+    const asked: IssuedChallenges = {
+      issuedAt: (challenge) =>
+        challenge === nonce ? this.#challenges.issuedAt(challenge) : undefined,
+      use: (challenge) => {
+        this.#challenges.use(challenge);
+      },
+    };
+
     /** The mind a Hello authenticates now, judged as first seen now. */
     const judge = (value: unknown): ReturnType<typeof verifyHello> => {
       const at = clock.now();
@@ -237,7 +247,7 @@ export class Sockets {
         verifyHello(value, {
           origin,
           now: at,
-          challenges: this.#challenges,
+          challenges: asked,
           seen,
           view: overlaid(archive.view(at), (digest) => seen.proofSeen(digest)),
         }),

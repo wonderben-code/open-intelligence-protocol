@@ -10,11 +10,8 @@ import { LookupOptions } from '@oip/client';
 
 // @public
 export interface Answer {
-    // (undocumented)
     readonly body: string;
-    // (undocumented)
     readonly headers: Readonly<Record<string, string>>;
-    // (undocumented)
     readonly status: number;
 }
 
@@ -42,7 +39,6 @@ export interface DidResolutionMetadata {
 export interface DidResolutionResult {
     readonly didDocument: Writable<DidDocument> | null;
     readonly didDocumentMetadata: Writable<DidDocumentMetadata> | Record<string, never>;
-    // (undocumented)
     readonly didResolutionMetadata: DidResolutionMetadata;
 }
 
@@ -63,11 +59,9 @@ export function handle(asked: Asking, options: LookupOptions): Promise<Answer>;
 export interface Host {
     readonly env: Readonly<Record<string, string | undefined>>;
     once(signal: "SIGINT" | "SIGTERM", heard: () => void): unknown;
-    // (undocumented)
     readonly stderr: {
         write(text: string): unknown;
     };
-    // (undocumented)
     readonly stdout: {
         write(text: string): unknown;
     };
@@ -78,19 +72,12 @@ export function main(argv: readonly string[], host: Host, more?: Omit<LookupOpti
 
 // @public
 export interface ParsedDid {
-    // (undocumented)
     readonly did: string;
-    // (undocumented)
     readonly didUrl: string;
-    // (undocumented)
     readonly fragment?: string;
-    // (undocumented)
     readonly id: string;
-    // (undocumented)
     readonly method: string;
-    // (undocumented)
     readonly path?: string;
-    // (undocumented)
     readonly query?: string;
 }
 

@@ -20,7 +20,9 @@ import { handle } from "./http.ts";
 export interface Host {
   /** The environment's variables. */
   readonly env: Readonly<Record<string, string | undefined>>;
+  /** Standard output: where the help is written. */
   readonly stdout: { write(text: string): unknown };
+  /** Standard error: where the program says where it listens, and what went wrong. */
   readonly stderr: { write(text: string): unknown };
   /** Calls `heard` once, when the process is asked to stop. */
   once(signal: "SIGINT" | "SIGTERM", heard: () => void): unknown;

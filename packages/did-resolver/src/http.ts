@@ -28,8 +28,11 @@ export interface Asking {
 
 /** What is answered. */
 export interface Answer {
+  /** The HTTP status. */
   readonly status: number;
+  /** The headers of the response. */
   readonly headers: Readonly<Record<string, string>>;
+  /** The body of the response, as text. */
   readonly body: string;
 }
 

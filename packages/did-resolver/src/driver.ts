@@ -53,6 +53,7 @@ export interface DidResolutionMetadata {
  * `DIDResolutionResult` of the DIF `did-resolver` library.
  */
 export interface DidResolutionResult {
+  /** What the resolution says of itself: the media type of the document, or why there is none. */
   readonly didResolutionMetadata: DidResolutionMetadata;
   /** The document (Layer 1, 5.2), or `null` where there is none. */
   readonly didDocument: Writable<DidDocument> | null;
@@ -62,12 +63,19 @@ export interface DidResolutionResult {
 
 /** A DID URL as the DIF `did-resolver` library has parsed it: what a driver is given. */
 export interface ParsedDid {
+  /** The DID alone: `did:`, the method, a colon and the identifier. */
   readonly did: string;
+  /** The whole DID URL, as it was given. */
   readonly didUrl: string;
+  /** The name of the method: `oip` for this driver. */
   readonly method: string;
+  /** The identifier the method gives: what follows the method's colon in the DID. */
   readonly id: string;
+  /** The path, with the slash it begins with, if the DID URL has one. */
   readonly path?: string;
+  /** The fragment, without its `#`, if the DID URL has one. */
   readonly fragment?: string;
+  /** The query, without its `?`, if the DID URL has one. */
   readonly query?: string;
 }
 

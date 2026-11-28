@@ -114,9 +114,9 @@ const names = (text: string | undefined): text is string =>
 
 /**
  * How far a bridged mind goes to bring an answer to a requester: the first
- * three endpoints the requester names, and no further one once twelve
- * seconds have passed. A requester that names many endpoints at which
- * nobody is costs a pass this, and no more.
+ * three endpoints the requester names, for twelve seconds in all. No try
+ * goes on past that. A requester that names endpoints at which nobody is
+ * costs a pass this, and no more.
  */
 export const DELIVERY = { endpoints: 3, ms: 12_000 } as const;
 

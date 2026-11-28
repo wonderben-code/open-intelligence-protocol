@@ -333,7 +333,7 @@ describe("what a service answers", () => {
   });
 
   it("keeps a stranger's words short and plain", async () => {
-    const detail = `Line one\nline two\u0007 ‮${"x".repeat(1000)}`;
+    const detail = `Line one\nline two\u0007 \u202E${"x".repeat(1000)}`;
     const error = (await askRecord(
       { method: "GET", url: URL_ },
       { fetch: problem("urn:oip:error:invalid-proof", { detail }) },

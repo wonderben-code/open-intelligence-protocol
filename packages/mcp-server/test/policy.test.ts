@@ -319,6 +319,78 @@ describe("what a policy speaks of", () => {
     ).toStrictEqual([]);
   });
 
+  it("speaks, by a negation, of all that the negated statement selects, whatever that statement is made of", () => {
+    const alone = (statement: unknown, of: object = record): string[] =>
+      unspoken([statement as never], of as never);
+    expect(alone(["not", ["==", ".promise", "x"]])).toStrictEqual([".parties", ".terms"]);
+    // A negation of statements joined speaks of what each of them selects, whether or not it holds.
+    expect(
+      alone([
+        "not",
+        [
+          "or",
+          [
+            ["==", ".promise", "x"],
+            ["==", ".terms", {}],
+          ],
+        ],
+      ]),
+    ).toStrictEqual([".parties"]);
+    expect(
+      alone([
+        "not",
+        [
+          "and",
+          [
+            ["==", ".promise", "x"],
+            ["==", ".parties", []],
+          ],
+        ],
+      ]),
+    ).toStrictEqual([".terms"]);
+    // Of a statement about each of a list, it speaks of what that statement selects in each: for
+    // `any` in every element, since a negation holds only if the statement holds for none.
+    expect(alone(["not", ["any", ".parties", ["==", ".role", "witness"]]])).toStrictEqual([
+      ".parties[0].mind",
+      ".parties[0].required",
+      ".parties[1].mind",
+      ".parties[1].required",
+      ".promise",
+      ".terms",
+    ]);
+    expect(alone(["not", ["all", ".parties", ["not", ["==", ".mind", ME]]]])).toStrictEqual([
+      ".parties[0].role",
+      ".parties[0].required",
+      ".parties[1].role",
+      ".parties[1].required",
+      ".promise",
+      ".terms",
+    ]);
+    // Of a list with nothing in it, it speaks of the list.
+    expect(
+      alone(["not", ["any", ".parties", ["==", ".mind", ME]]], { ...record, parties: [] }),
+    ).toStrictEqual([".promise", ".terms"]);
+    // A statement that selects nothing speaks of nothing, and a negation of it of no more: a
+    // list that is none, a quantifier with no statement of its own, what is no statement, an
+    // operator there is none of, a selector that is none.
+    for (const nothing of [
+      ["not", ["all", ".terms", ["==", ".price", 1]]],
+      ["not", ["all", ".parties"]],
+      ["not", "words"],
+      ["not"],
+      ["not", ["frob", ".promise"]],
+      ["not", ["==", 5, 1]],
+      ["all", ".parties"],
+      "words",
+    ]) {
+      expect(alone(nothing), JSON.stringify(nothing)).toStrictEqual([
+        ".parties",
+        ".promise",
+        ".terms",
+      ]);
+    }
+  });
+
   it("reads a member named `__proto__` as the member it is: what a policy is asked of is all the record says", () => {
     // As a stranger writes it, and as JSON reads it: a member of that name, and no prototype.
     const sent = JSON.parse(

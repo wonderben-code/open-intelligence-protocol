@@ -124,6 +124,7 @@ A decision that is hard to reverse also gets an ADR in `docs/adr/`, whether or n
 - A negative test says why the input is rejected. Where you can, pair it with a control: the same input, changed only in the respect the reason names, which is accepted. The test vectors follow this convention.
 - Parsers and verifiers get property-based tests.
 - Do not weaken or delete a test to make a change pass. If a test is wrong, say why in the pull request.
+- A character that is not seen, or that turns a line round, is written as its escape (`"\u202E"`) in a string, a pattern and a comment alike. `pnpm lint` refuses a file that holds one as it is (`scripts/check-source-text.ts`): source with such a character in it is not the source its reviewer read.
 - The full quality bar is in [BUILD.md](BUILD.md), Section 2.
 
 ## 8. Branches and pull requests

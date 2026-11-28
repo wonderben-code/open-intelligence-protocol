@@ -369,6 +369,12 @@ export const MAX_ID = 256;
 export const MAX_IDLE_CONTEXT_SECONDS = 86400;
 
 // @public
+export const MAX_KEPT = 64;
+
+// @public
+export const MAX_KEPT_FOR_ONE = 8;
+
+// @public
 export const MAX_KEPT_SECONDS = 2592000;
 
 // @public
@@ -379,6 +385,9 @@ export const MAX_PARTS = 32;
 
 // @public
 export const MAX_REQUEST_BYTES = 1048576;
+
+// @public
+export const MAX_RESEND_SECONDS = 86400;
 
 // @public
 export const MAX_TASK_MESSAGES = 128;
@@ -475,6 +484,11 @@ export interface Relayed {
         readonly message: string;
     }[];
     readonly ignored: readonly string[];
+    readonly kept: number;
+    readonly lost: readonly {
+        readonly request: string;
+        readonly to: string;
+    }[];
     readonly open: number;
     readonly passed: readonly string[];
     readonly receipts: readonly {

@@ -99,13 +99,15 @@ describe("the README", () => {
       "Tools of a list that are looked at": MAX_LISTED,
       "Bytes of a result a packet carries": bridge.MAX_RESULT_BYTES,
       "Depth of JSON text in a request": 64,
+      "Characters of one number in JSON text of a request": bridge.MAX_NUMBER_TEXT,
       "References of a request that are looked at": bridge.MAX_REFS,
       "Seconds a request with no `expires` waits": bridge.MAX_WAITING_SECONDS,
       "Seconds after which a pass for one server begins nothing more, under `serve`. A call or a request that is under way ends as it ends":
         PASS_MS / 1000,
       "Revocations of one feed that one reading fetches": MAX_REVOCATIONS_READ,
       "Endpoints of a requester that an answer is brought to": bridge.DELIVERY.endpoints,
-      "Seconds after which no further endpoint of a requester is tried": bridge.DELIVERY.ms / 1000,
+      "Seconds the delivery of one answer to one requester takes at most":
+        bridge.DELIVERY.ms / 1000,
       "Servers relayed for side by side, under `serve`": SIDE_BY_SIDE,
     });
     expect(readme).toContain(

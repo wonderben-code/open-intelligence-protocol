@@ -34,3 +34,10 @@ What the independent review of the gateway changed ([ADR-0034](../docs/adr/0034-
 - What a tool returned is written down before a Receipt is signed of it. A pass that stopped between the Receipt and the answer told the requester that nobody knew whether the tool ran, while the mind held its own Receipt of the result. The next pass now makes the answer of what was written down, and brings the Receipt that was signed: one for a call.
 - A pass asks its hold again when a call returns (`RelayEdges.lost`). A process that stood still in a call for half a minute, and woke after another had taken its hold over and answered, sent a second answer that contradicted the first. It now writes and sends nothing more.
 - A feed of more entries than a client reads no longer holds a request for good. After a stop, a bridged mind with such a feed publishes its Receipt again and answers (the Receipt may have a second entry in the feed). A request that rests on a delegation of a mind with such a feed is declined at once, and told why.
+
+After the third review ([ADR-0041](../docs/adr/0041-what-the-third-gateway-review-changed.md)):
+
+- A number in a request's JSON text is at most 1,024 characters (`MAX_NUMBER_TEXT`), and is read in time that grows with its length. A requester is told all four kinds of text that are no call.
+- Where the gateway cannot tell whether a delegation stands, because its author signed a Revocation with a key it has since given up, it declines at once and says so.
+- A feed that lists more Revocations than one reading fetches is read in the passes it takes.
+- `Relayed.lost` names an answer the outbox gave up, and `Relayed.failed` may name the outbox in place of a packet.

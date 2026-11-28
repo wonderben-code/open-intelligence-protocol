@@ -115,6 +115,15 @@ describe(`${clause("L1 10.1")} a mind's public feed`, () => {
     expect(ids(feedOf([first, third]))).toStrictEqual([contentId(first)]);
     // The first is missing: nothing stands at seq 0.
     expect(ids(feedOf([second, third]))).toStrictEqual([]);
+    // What has no place is named, in the order of its places: it is no part of the feed.
+    const unplaced = (values: readonly unknown[]) =>
+      feedOf(values).unplaced.map(({ id, entry }) => [id, entry.seq]);
+    expect(unplaced([first, third])).toStrictEqual([[contentId(third), 2]]);
+    expect(unplaced([third, second])).toStrictEqual([
+      [contentId(second), 1],
+      [contentId(third), 2],
+    ]);
+    expect(unplaced([third, first, second])).toStrictEqual([]);
     // An entry at the right seq that names another entry than the one before it.
     const astray = ada.sign(draft(ada, 2, first, published[2]!, 30));
     expect(ids(feedOf([first, second, astray]))).toStrictEqual([first, second].map(idOf));
@@ -152,10 +161,12 @@ describe(`${clause("L1 10.1")} a mind's public feed`, () => {
     expect(ids(feed)).toStrictEqual([contentId(first)]);
     // It is an entry in Ada's name, so it is not refused as a value: it is not valid.
     expect(feed.refused).toStrictEqual([]);
+    expect(feed.unplaced.map(({ id }) => id)).toStrictEqual([contentId(forged)]);
     // Beside the true entry, it changes nothing: the same entry, with one more proof.
     const both = feedOf([first, forged, second]);
     expect(ids(both)).toStrictEqual([first, second].map(idOf));
     expect(both.equivocation).toStrictEqual([]);
+    expect(both.unplaced).toStrictEqual([]);
     // A mind whose log the verifier does not hold has no feed it can verify.
     expect(ids(feedOf([first, second], viewOf([bob], [first, second])))).toStrictEqual([]);
   });
@@ -223,6 +234,8 @@ describe(`${clause("L1 10.3")} feed equivocation`, () => {
       [contentId(second), contentId(rival)].sort(),
     );
     expect(feed.equivocation.map((entry) => entry.entry.seq)).toStrictEqual([1, 1]);
+    // What follows one of the two has no place, and is not counted with them.
+    expect(feed.unplaced.map(({ id }) => id)).toStrictEqual([contentId(third)]);
     // In the same order whatever order they were held in.
     expect(
       feedOf([rival, third, second, first]).equivocation.map((entry) => entry.id),
@@ -280,6 +293,8 @@ describe(`${clause("L1 10.4")} a feed after a key is declared compromised`, () =
     const known = feed([own, thiefs, resumed], eve);
     expect(ids(known)).toStrictEqual([own, resumed].map(idOf));
     expect(known.equivocation).toStrictEqual([]);
+    // The thief's entry is held, and has no place: a feed that is whole may have such beside it.
+    expect(known.unplaced.map(({ id }) => id)).toStrictEqual([contentId(thiefs)]);
     expect(ids(feed([own, thiefs], eve))).toStrictEqual([contentId(own)]);
     // What the key signed before that time stands.
     expect(known.entries[0]?.time).toBe(at(10));

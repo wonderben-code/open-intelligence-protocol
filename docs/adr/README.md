@@ -41,6 +41,7 @@ An ADR records a decision that is hard to reverse: what was decided, why, and wh
 | [0037](0037-a-reader-of-records.md)                              | A reader of records, and what it knows of time                                |
 | [0039](0039-what-the-second-review-of-the-mcp-server-changed.md) | What the second review of the MCP server changed                              |
 | [0040](0040-nodes-own-scrypt-on-node.md)                         | On Node, a passphrase is stretched with Node's own scrypt                     |
+| [0041](0041-what-the-third-gateway-review-changed.md)            | What the third review of the gateways changed                                 |
 
 ## Writing one
 

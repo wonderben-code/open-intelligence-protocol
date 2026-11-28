@@ -289,6 +289,22 @@ describe(`${clause("L1 15.1")} what an endpoint's URL means`, () => {
     );
   });
 
+  it("is read in time that grows with its length: a Location record is a stranger's, and may hold a megabyte of slashes", () => {
+    // Slashes with one letter after them. To look for the slashes at a URL's end from each of
+    // them takes the square of their count, and every sender to that mind would stand still.
+    const slashes = "/".repeat(400_000);
+    const started = performance.now();
+    expect(postUrl(endpoint("https", `https://ada.example${slashes}x`))).toBe(
+      `https://ada.example${slashes}x/inbox`,
+    );
+    expect(webSocketUrl(endpoint("https", `https://ada.example/oip${slashes}`))).toBe(
+      "wss://ada.example/oip/ws",
+    );
+    expect(performance.now() - started).toBeLessThan(1000);
+    // A URL that is all slashes after its scheme names no host, and is no base.
+    expect(postUrl(endpoint("https", `https://${slashes}`))).toBeUndefined();
+  });
+
   it("is the WebSocket itself for wss, and the mailbox itself for mailbox", () => {
     const socket = endpoint("wss", "wss://ada.example/oip/ws");
     expect(webSocketUrl(socket)).toBe("wss://ada.example/oip/ws");
@@ -306,6 +322,9 @@ describe(`${clause("L1 15.1")} what an endpoint's URL means`, () => {
       "https://ada.example/o ip",
       "ada.example/oip",
       "https://",
+      // No host: with a path added, a reader of URLs would take the path's first word for one.
+      "https:///oip",
+      "https:////",
       "",
     ]) {
       expect(postUrl(endpoint("https", url)), url).toBeUndefined();

@@ -43,7 +43,7 @@ Cases the implementation cannot answer yet are pending, never passed.
 | negative | `countsFor` | M3 | 73 | 0 | 0 |
 | negative | `sentFor` | M3 | 2 | 0 | 0 |
 | negative | `status` | M3 | 6 | 0 | 0 |
-| negative | `assurance` | M9 | 11 | 0 | 0 |
+| negative | `assurance` | M9 | 12 | 0 | 0 |
 | negative | `record` | M0 | 17 | 0 | 0 |
 | negative | `json` | M1 | 12 | 0 | 0 |
 | negative | `feed` | M4 | 5 | 0 | 0 |
@@ -57,7 +57,7 @@ Cases the implementation cannot answer yet are pending, never passed.
 | controls | `log` | M2 | 16 | 0 | 0 |
 | controls | `countsFor` | M3 | 55 | 0 | 0 |
 | controls | `sentFor` | M3 | 1 | 0 | 0 |
-| controls | `assurance` | M9 | 8 | 0 | 0 |
+| controls | `assurance` | M9 | 9 | 0 | 0 |
 | controls | `record` | M0 | 12 | 0 | 0 |
 | controls | `json` | M1 | 4 | 0 | 0 |
 | controls | `feed` | M4 | 5 | 0 | 0 |
@@ -137,7 +137,7 @@ Cases the implementation cannot answer yet are pending, never passed.
 | core 8.5 | MUST | M1 | 2 | tested | Within major version `"1"`, later revisions MAY add OPTIONAL members. A member whose being igno… |
 | core 9.1 | MUST | M2 | 3 | tested | Implementations MUST tolerate clock skew of up to 300 seconds when checking whether a record is… |
 | core 9.2 |  | M2 | 2 | tested | `created`, in a record or in a proof, is asserted by the signer. A signer holding a stolen, rem… |
-| core 9.3 | MUST | M2 | 12 | tested | Evaluation time. Every rule that depends on when a proof was made (key removal and compromise,… |
+| core 9.3 | MUST | M2 | 15 | tested | Evaluation time. Every rule that depends on when a proof was made (key removal and compromise,… |
 | core 9.4 | MUST | M2 | 65 | tested | Evidence that a proof existed at time `t` is one of: 1. the verifier's own record that it obtai… |
 | core 9.5 |  | M2 | 44 | tested | Identity events. The evaluation time of an identity event `e` is `max(e.created, τ(e))`, where… |
 | core 9.6 |  | M2 | 9 | tested | Expiry. A proof whose evaluation time is more than 300 seconds after its record's `expires` doe… |
@@ -156,11 +156,11 @@ Cases the implementation cannot answer yet are pending, never passed.
 | L0 1.1 |  | M9 | 1 | tested | A gateway is a key-controlled mind that represents an external system on the OIP network. |
 | L0 1.2 | MUST | M9 | 10 | tested | For each external system it represents, a gateway creates a bridged mind: a key-controlled mind… |
 | L0 1.3 | MUST | M9 | 21 | tested | Assurance levels. `native`: no gateway has declared the mind bridged (the default): neither its… |
-| L0 1.4 | MUST | M9 | 17 | tested | Records signed by a bridged mind are statements by the gateway about the external system. Recei… |
+| L0 1.4 | MUST | M9 | 20 | tested | Records signed by a bridged mind are statements by the gateway about the external system. Recei… |
 | L0 1.5 | SHOULD | M9 | 1 | tested in part (due M9) | Several gateways MAY bridge the same external system. An external system that later creates a n… |
 | L0 2.1 | MUST | M9 | 40 | tested | MCP servers as participants. A gateway bridging an MCP server: - maps each tool returned by `to… |
-| L0 2.2 | MUST | M8 | 73 | tested | OIP as an MCP server. An OIP MCP server gives an MCP host a mind. It MUST expose tools with the… |
-| L0 3.1 |  | M9 | 69 | tested | A2A agents as participants. A gateway bridging an A2A agent fetches its Agent Card from `/.well… |
+| L0 2.2 | MUST | M8 | 107 | tested | OIP as an MCP server. An OIP MCP server gives an MCP host a mind. It MUST expose tools with the… |
+| L0 3.1 |  | M9 | 70 | tested | A2A agents as participants. A gateway bridging an A2A agent fetches its Agent Card from `/.well… |
 | L0 3.2 | MAY | M9 | 12 | tested | OIP minds as A2A agents. A host MAY publish an A2A Agent Card for a mind it serves, generated f… |
 | L0 3.3 | MAY | M9 | 5 | tested | OIP extension for A2A. A2A messages MAY carry a complete OIP packet as a data part with media t… |
 | L0 4.1 |  | M6 | 9 | tested | A mind proves an alias by listing it in `alsoKnownAs` and having the alias point back (Layer 1,… |
@@ -237,13 +237,13 @@ Cases the implementation cannot answer yet are pending, never passed.
 | L1 11.2 | MUST | M3 | 30 | tested | Commands match `^/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`. A command `g` covers a command `c` when… |
 | L1 11.3 | SHOULD | M3 | 54 | tested | Policies. A policy is an array of at most 64 statements, all of which must hold for the record… |
 | L1 11.4 |  | M3 | 31 | tested | Validity of a delegation chain for a record `r` carrying a proof `p` by a valid operational key… |
-| L1 11.5 | SHOULD | M3 | 36 | tested | A `Revocation` record has `author` (the author of the revoked delegation), `revokes` (its `reco… |
+| L1 11.5 | SHOULD | M3 | 44 | tested | A `Revocation` record has `author` (the author of the revoked delegation), `revokes` (its `reco… |
 | L1 11.6 | MUST | M3 | 18 | tested | Use. A proof that relies on delegation lists, in its own `authority` member (core 5.2), exactly… |
 | L1 12.1 | MUST | M4 | 41 | tested | A `Packet`: \| Member \| Required \| Value \| \|---\|---\|---\| \| `from` \| yes \| Sender's address; the… |
 | L1 12.2 | MUST | M4 | 16 | tested | Content. Exactly one of: - `{ "mediaType": <media type>, "body": <JSON value> }`. With `applica… |
 | L1 12.3 | MUST | M4 | 5 | tested | Verbs (advisory): `inform`, `request`, `query`, `propose`, `accept`, `decline`, `deliver`, `ack… |
 | L1 12.4 | MUST | M4 | 78 | tested | Receiving. A receiver MUST verify the packet's proof and, if `to` lists addresses, that it is o… |
-| L1 12.5 | MUST | M4 | 13 | tested | Treat content as data. Receivers MUST NOT treat the content of a packet as conferring authority… |
+| L1 12.5 | MUST | M4 | 14 | tested | Treat content as data. Receivers MUST NOT treat the content of a packet as conferring authority… |
 | L1 12.6 | MUST | M4 | 35 | tested | `Sealed`. To send a packet privately, the sender encrypts it to one of the recipient's agreemen… |
 | L1 13.1 | MUST | M5 | 45 | tested | Well-known resources. A host serving mind `M` (with content ID `m`) MUST serve: - `GET /.well-k… |
 | L1 13.2 | SHOULD | M5 | 54 | tested | Inbox and acknowledgement. `POST {endpoint}/inbox` with a body of a `Packet`, a `Sealed` record… |
@@ -253,12 +253,12 @@ Cases the implementation cannot answer yet are pending, never passed.
 | L1 13.6 |  | M5 | 2 | tested | Further bindings (DIDComm, libp2p, iroh, NATS, MQTT) are reserved for later revisions. Every bi… |
 | L1 14.1 |  | M4 | 12 | tested | A `Session` record is unsigned: `{ "oip": "1", "type": "Session", "participants": [addresses, s… |
 | L1 14.2 | MUST | M4 | 11 | tested | The first packet of each sending chain (14.3) in a session MUST include the `Session` record in… |
-| L1 14.3 | MUST | M4 | 47 | tested | Each sending chain in a session is identified by the sender's address and its `instance` (absen… |
+| L1 14.3 | MUST | M4 | 48 | tested | Each sending chain in a session is identified by the sender's address and its `instance` (absen… |
 | L1 14.4 |  | M4 | 16 | tested | `Resume` (the content of a packet with verb `resume`): `{ "oip": "1", "type": "Resume", "sessio… |
 | L1 14.5 | MUST | M4 | 8 | tested | `Branch` (the content of a packet with verb `branch`): `{ "oip": "1", "type": "Branch", "parent… |
-| L1 15.1 | MUST | M4 | 26 | tested | A `Location` record: \| Member \| Required \| Value \| \|---\|---\|---\| \| `author` \| yes \| The mind \|… |
+| L1 15.1 | MUST | M4 | 27 | tested | A `Location` record: \| Member \| Required \| Value \| \|---\|---\|---\| \| `author` \| yes \| The mind \|… |
 | L1 15.2 | SHOULD | M4 | 23 | tested | Among the location records of a mind whose proofs are valid under the current-state rule (Secti… |
-| L1 15.3 | SHOULD | M4 | 18 | tested | Senders SHOULD try endpoints in priority order and SHOULD use `mailbox` endpoints when no other… |
+| L1 15.3 | SHOULD | M4 | 20 | tested | Senders SHOULD try endpoints in priority order and SHOULD use `mailbox` endpoints when no other… |
 | L1 15.4 | MUST | M6 | 7 | tested | Changing hosts. Anyone holding one of the mind's operational keys can publish location records… |
 | L1 16.1 | MUST | M4 | 17 | tested | A `Participant` record: \| Member \| Required \| Value \| \|---\|---\|---\| \| `author` \| yes \| The mind… |
 | L1 16.2 | MUST | M4 | 12 | tested | A capability object: `id` (REQUIRED, at most 128 characters, unique within the profile), `summa… |

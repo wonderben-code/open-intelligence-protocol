@@ -1796,6 +1796,7 @@ describe("what a gateway that serves keeps to, whoever asks", () => {
     };
     filled("full-for-the-client");
     filled("full-for-the-mind");
+    filled("full-and-delivered-to");
     try {
       // The client goes on with it once more.
       const refused = await ask("SendMessage", {
@@ -1827,9 +1828,30 @@ describe("what a gateway that serves keeps to, whoever asks", () => {
       expect(ended?.said?.parts).toStrictEqual([
         { text: "The mind sent more than this agent keeps of one task. The task ends here." },
       ]);
+      // What a mind delivers is none of the task's messages: a task that has had its last
+      // message is delivered to all the same, and ends as the mind says.
+      const again = await place.mind("mina");
+      try {
+        await again.mind.send({
+          to: [own],
+          verb: "deliver",
+          ...text("The annex, translated."),
+          thread: "full-and-delivered-to",
+        });
+      } finally {
+        again.mind.close();
+      }
+      expect(await front.pump()).toBe(1);
+      const delivered = book.get(mina, "full-and-delivered-to");
+      expect(delivered?.state).toBe("TASK_STATE_COMPLETED");
+      expect(delivered?.history).toHaveLength(MAX_TASK_MESSAGES);
+      expect(delivered?.artifacts.map(({ parts }) => parts)).toStrictEqual([
+        [{ text: "The annex, translated.", mediaType: "text/plain" }],
+      ]);
     } finally {
       book.drop(mina, "full-for-the-client");
       book.drop(mina, "full-for-the-mind");
+      book.drop(mina, "full-and-delivered-to");
     }
   });
 

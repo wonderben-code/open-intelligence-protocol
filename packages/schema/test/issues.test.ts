@@ -196,8 +196,8 @@ describe(`${clause("core 1.1")} text that is not valid`, () => {
     for (const [text, issue] of [
       ["\ud800", SURROGATE],
       ["a\udc00b", SURROGATE],
-      ["﷐", NONCHARACTER],
-      ["￿", NONCHARACTER],
+      ["\uFDD0", NONCHARACTER],
+      ["\uFFFF", NONCHARACTER],
       ["\u{1fffe}", NONCHARACTER],
     ] as const) {
       expect(issues(validateJson(text))).toEqual([issue]);
@@ -595,9 +595,9 @@ describe("the clause a refusal cites", () => {
 describe("the parts a message and a path are made of", () => {
   it("escapes a character that is not safe to show, in the short form up to U+FFFF", () => {
     expect(shown("a")).toBe("a");
-    expect(shown("‮")).toBe("\\u202e");
+    expect(shown("\u202E")).toBe("\\u202e");
     // The last code point of the short form, and the first of the long one.
-    expect(shown("￿")).toBe("\\uffff");
+    expect(shown("\uFFFF")).toBe("\\uffff");
     expect(shown("\u{e0001}")).toBe("\\u{e0001}");
   });
 

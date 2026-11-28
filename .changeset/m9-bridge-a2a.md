@@ -24,3 +24,11 @@ What the independent review of the gateway changed ([ADR-0034](../docs/adr/0034-
 - A task whose end is written down is not followed anew where its requester answers an earlier question of it: one Receipt is signed for a task. What an agent says of its refusal is quoted wherever the gateway repeats it. A `serve` that cannot begin leaves no hold behind.
 - The served side reads a task again after every wait. A task that the mind ended while a client's cancelling or message was on its way keeps its end and what was delivered: the cancelling is refused, and the message is refused with word that the mind has it. A question the mind asked meanwhile stays the task's question.
 - `LISTENING` gives what a client of the served interface is held to (ten seconds for the head of a request, thirty for the whole of it, 256 connections), and what `listen` returns says what the server that listens has.
+
+After the third review ([ADR-0041](../docs/adr/0041-what-the-third-gateway-review-changed.md)):
+
+- A pass reads the mailbox and follows its tasks first, and brings again what no endpoint took last. The wait between two sendings doubles, from an hour to a day (`MAX_RESEND_SECONDS`). Eight things are kept for one requester and 64 for one agent (`MAX_KEPT_FOR_ONE`, `MAX_KEPT`).
+- `Relayed.lost` names what was not taken and is not kept, and `Relayed.kept` counts what waits to be brought. `Relayed.open` counts the tasks an agent has not ended.
+- What the outbox gave up is not counted as brought. A question, a refusal and the gateway's own words that no endpoint took are kept as an answer is.
+- `RelayEdges.lost`: a pass that lost its hold while it waited writes, signs and sends nothing more.
+- A task that has had its last message is delivered to all the same, and the gateway's own mind has the bound on a delivery that the bridged minds have.

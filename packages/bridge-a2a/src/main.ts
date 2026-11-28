@@ -36,7 +36,7 @@ import { GuardedFetcher } from "@oip/server";
 
 import type { Ask, Get } from "./a2a.ts";
 import { Front } from "./front.ts";
-import { BridgeError, Gateway, type GatewayEdges } from "./gateway.ts";
+import { BridgeError, DELIVERY, Gateway, type GatewayEdges } from "./gateway.ts";
 import { listen, type Served } from "./listen.ts";
 import { A2aServer } from "./server.ts";
 import type { PublicJwk } from "./signature.ts";
@@ -354,7 +354,9 @@ export async function main(
       }
       let opened: Awaited<ReturnType<typeof openMind>>;
       try {
-        opened = await openMind(where);
+        // The gateway's own mind sends what a client says to the mind the client names, whose
+        // endpoints that mind wrote: a few of them are tried, and not for long.
+        opened = await openMind({ ...where, edges: { delivery: DELIVERY, ...where.edges } });
       } catch (error) {
         // A start that cannot begin holds nothing. Left behind, the hold would tell the next
         // start, with the keys mended, of another process that is not there.

@@ -129,18 +129,30 @@ export function hold(dir: string, name: string, what: string): Hold {
   }
 
   let held = true;
+  /** When the hold was last touched, by this machine's clock. */
+  let touched = Date.now();
   const beat = (): void => {
     if (!held) return;
     try {
-      // Another process took the hold over, or somebody removed it: it is not this one's any more.
+      // Another process took the hold over: it is not this one's any more.
       if (readFileSync(file, "utf8") !== mark) {
         held = false;
         return;
       }
       const now = new Date();
       utimesSync(file, now, now);
-    } catch {
-      held = false;
+      touched = now.getTime();
+    } catch (error) {
+      // Somebody removed it: it is not this one's any more.
+      if ((error as { code?: unknown }).code === "ENOENT") {
+        held = false;
+        return;
+      }
+      // It could not be read or touched this once. That is not the loss of the hold: what a
+      // process did meanwhile would be thrown away for a failure that the next touch mends.
+      // But a hold that was not touched for as long as makes it another's to take is not
+      // known to be this one's any more.
+      if (Date.now() - touched >= HOLD_STALE_MS) held = false;
     }
   };
   const beating = setInterval(beat, HOLD_BEAT_MS);
@@ -153,10 +165,12 @@ export function hold(dir: string, name: string, what: string): Hold {
     beat,
     release: () => {
       clearInterval(beating);
-      if (!held) return;
       held = false;
       try {
-        // Only what is this process's is removed.
+        // Only what is this process's is removed. A hold that was lost to another process says
+        // the other's mark. One that was given up because it could not be touched may be this
+        // process's still: left behind, it would tell the next start of a process that is not
+        // there.
         if (readFileSync(file, "utf8") === mark) remove(file);
       } catch {
         // It is gone already.

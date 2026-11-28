@@ -68,6 +68,7 @@ complete -c oip -n '__fish_seen_subcommand_from find' -l limit -r -d 'The most r
 complete -c oip -n '__fish_seen_subcommand_from find' -l local -d 'Ask the network \`oip demo\` runs on this machine, with no mind of your own'
 complete -c oip -n '__fish_seen_subcommand_from find' -l network -r -d 'The directory of that network. Default: ~/.oip-demo'
 complete -c oip -n '__fish_seen_subcommand_from send' -l text -r -d 'What to say, as plain text'
+complete -c oip -n '__fish_seen_subcommand_from send' -l data -r -d 'Data to carry, as JSON a record holds: sent as application/json'
 complete -c oip -n '__fish_seen_subcommand_from send' -l record -r -d 'A record to carry: the ID of one the mind holds, or a file. It may be given several times'
 complete -c oip -n '__fish_seen_subcommand_from send' -l verb -r -d 'What kind of message it is: inform, request, propose, accept… Default: inform'
 complete -c oip -n '__fish_seen_subcommand_from send' -l goal -r -d 'What it is for, in a line'
@@ -188,7 +189,7 @@ _oip() {
         fork) flags="--kind --host --terms --acknowledge --dir --json --get --help --version" ;;
         resolve) flags="--aliases --local --network --out --dir --json --get --help --version" ;;
         find) flags="--want --tag --kind --limit --local --network --dir --json --get --help --version" ;;
-        send) flags="--text --record --verb --goal --reply-to --thread --expires-in --unsealed --dir --json --get --help --version" ;;
+        send) flags="--text --data --record --verb --goal --reply-to --thread --expires-in --unsealed --dir --json --get --help --version" ;;
         inbox) flags="--all --listen --dir --json --get --help --version" ;;
         intent) flags="--want --deadline --budget --currency --require --audience --expires --for --authority --charter --publish --send-to --dir --json --get --help --version" ;;
         offer) flags="--provides --summary --price --currency --delivery-by --quantity --condition --answers --capability --audience --expires --for --authority --charter --publish --send-to --dir --json --get --help --version" ;;

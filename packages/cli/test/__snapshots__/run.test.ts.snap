@@ -441,6 +441,8 @@ Resolves any mind by its address: fetches its log from the resolvers, and verifi
 
 The resolvers asked are those of this directory's mind. What they serve is verified here,
 every event of it: a resolver is trusted for when it first saw an event, and for nothing else.
+A mind that a gateway holds the keys of is said to be bridged, where the gateway's own feed
+shows it. Where no gateway is named, nothing is said: none has said that it acts for the mind.
 
 Options:
   --aliases         Check each other name the mind lists: it is the mind's only if it points back
@@ -513,6 +515,7 @@ for as long as the packet may be delivered.
 
 Options:
   --text <text>           What to say, as plain text
+  --data <json>           Data to carry, as JSON a record holds: sent as application/json
   --record <record>       A record to carry: the ID of one the mind holds, or a file. It may be given several times
   --verb <verb>           What kind of message it is: inform, request, propose, accept… Default: inform
   --goal <text>           What it is for, in a line

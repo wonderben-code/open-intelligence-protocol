@@ -630,7 +630,8 @@ export class Front {
       ...(held ? { session: task.session } : {}),
     });
     const [delivery] = sent.deliveries;
-    // What did not arrive and is kept to be tried again will arrive. What nobody took has not.
+    // What did not arrive and is kept is tried again at each reading of the mailbox
+    // (`#retried`), for as long as the outbox holds it. What nobody took has not arrived.
     if (delivery?.stored !== true && delivery?.queued !== true) {
       throw notGiven("word of it", delivery?.failure);
     }

@@ -19,7 +19,7 @@ import {
   problemDetails,
   sha256Digest,
 } from "@oip/core";
-import { fileNameOf, keepRecords, openMind, Store, UsageError } from "@oip/local";
+import { Arrivals, fileNameOf, keepRecords, openMind, Store, UsageError } from "@oip/local";
 import { clause } from "@oip/testkit";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -814,6 +814,67 @@ describe("a call of a tool", () => {
     expect(await relay()).toMatchObject({ called: [], sent: [] });
   });
 
+  it("is made by no pass that has lost its hold: what waits is left to the process that has the mind's directory now", async () => {
+    const id = await call("amina", "echo", { text: "The first of two." });
+    const other = await call("amina", "echo", { text: "The second of two." });
+    const made = tools.calls.length;
+    const file = join(directory, RELAY_HOLD_FILE);
+    tools.onCall = () => {
+      tools.onCall = undefined;
+      // Another process took the directory over while this one stood still in its call. It
+      // has done nothing yet.
+      writeFileSync(file, "1 0123456789abcdef01234567\n");
+    };
+    let first;
+    try {
+      first = await relay();
+    } finally {
+      tools.onCall = undefined;
+    }
+    // The call that was under way returned, and nothing was written or sent of it. The
+    // request behind it was not begun.
+    expect(first).toMatchObject({ called: [id], sent: [], receipts: [] });
+    expect(tools.calls).toHaveLength(made + 1);
+    // The other process ends, and a pass that holds the directory deals with both: the first
+    // may have been called, so it is not called again, and the second is called now.
+    rmSync(file);
+    const after = await relay();
+    expect(after.called).toStrictEqual([other]);
+    expect(after.sent.map(({ verb }) => verb).sort()).toStrictEqual(["deliver", "error"]);
+    expect(tools.calls).toHaveLength(made + 2);
+    expect((await answers("amina")).map(({ replyTo }) => replyTo).sort()).toStrictEqual(
+      [id, other].sort(),
+    );
+  });
+
+  it("is written of until its request is done with: a pass that stops between the two finds the answer written down, and calls no tool again", async () => {
+    const id = await call("amina", "echo", { text: "Once, whatever stops the pass." });
+    const made = tools.calls.length;
+    // The request cannot be let go of, as where the disk is away for a moment.
+    const done = vi.spyOn(Arrivals.prototype, "done").mockImplementationOnce(() => {
+      throw new Error("the request could not be let go of");
+    });
+    let first;
+    try {
+      first = await relay();
+    } finally {
+      done.mockRestore();
+    }
+    expect(first).toMatchObject({
+      called: [id],
+      failed: [{ packet: id, message: "the request could not be let go of" }],
+    });
+    // It waits still, and what is written of its call says that it was answered.
+    expect(new Store<{ state: string }>(join(directory, "calls")).get(id)?.state).toBe("answered");
+    const again = await relay();
+    expect(again.called).toStrictEqual([]);
+    expect(tools.calls).toHaveLength(made + 1);
+    expect(
+      (await answers("amina")).every(({ replyTo, verb }) => replyTo === id && verb === "deliver"),
+    ).toBe(true);
+    expect(await relay()).toMatchObject({ called: [], sent: [] });
+  });
+
   it("is not begun once a pass has had its time: what is left waits for the next", async () => {
     const id = await call("amina", "echo", { text: "Next time." });
     const calls = tools.calls.length;
@@ -854,6 +915,8 @@ describe("a call of a tool", () => {
     const id = await call("amina", "echo", { text: "Too late." });
     // By its own word, it waits ten minutes at most.
     const brief = await call("amina", "echo", { text: "Sooner." }, { expiresIn: 600 });
+    // And one that is past its time by less than a receiver allows, when the server is there again.
+    const nearly = await call("amina", "echo", { text: "Nearly too late." }, { expiresIn: 800 });
     tools.down = true;
     await relay();
     tools.down = false;
@@ -873,17 +936,24 @@ describe("a call of a tool", () => {
     };
     const old =
       "The request waited until it was too old to act on: the MCP server, or a feed the gateway reads before it acts, could not be reached in time. The tool was not called.";
-    // Past the time its sender gave it, with the allowance for two clocks (Layer 1, 12.4).
+    // Past the time its sender gave it, with the allowance for two clocks (Layer 1, 12.4). The
+    // third is past its own time by 105 seconds, which is within the allowance: it is called.
     const first = await later(600 + 300 + 5);
-    expect(first.called).toStrictEqual([id]);
-    expect(first.sent.map(({ verb }) => verb).sort()).toStrictEqual(["deliver", "error"]);
-    expect(tools.calls).toHaveLength(calls + 1);
+    // What was tried less often comes first: the order is not what is asked here.
+    expect([...first.called].sort()).toStrictEqual([id, nearly].sort());
+    expect(first.sent.map(({ verb }) => verb).sort()).toStrictEqual([
+      "deliver",
+      "deliver",
+      "error",
+    ]);
+    expect(tools.calls).toHaveLength(calls + 2);
     const said = await answers("amina");
     expect(said.find(({ replyTo }) => replyTo === brief)).toMatchObject({
       verb: "error",
       content: text(old),
     });
     expect(said.find(({ replyTo }) => replyTo === id)).toMatchObject({ verb: "deliver" });
+    expect(said.find(({ replyTo }) => replyTo === nearly)).toMatchObject({ verb: "deliver" });
 
     // A request of a session names no time of its own. It waits a day, and no longer.
     const opened = await place.mind("amina");

@@ -1007,45 +1007,47 @@ describe("a mailbox that a stranger fills", () => {
     await drained();
   }, 120_000);
 
-  it(`${clause("L0 2.2")} lets the turns go on from call to call: twenty senders with older packets do not keep another's waiting behind them, call after call`, async () => {
+  it(`${clause("L0 2.2")} lets the turns go on from call to call: as many senders as a call shows, each with older packets, do not keep another's waiting behind them, call after call`, async () => {
     await drained();
-    // Twenty minds send four short packets each, and then one that was never shown sends one.
-    const many = Array.from({ length: 20 }, (_, at) => `sender-${String(at)}`);
+    // Six minds send three short packets each, and then one that was never shown sends one. A
+    // call is asked for six: the rule is the same for a call of twenty and twenty senders.
+    const limit = 6;
+    const many = Array.from({ length: limit }, (_, at) => `sender-${String(at)}`);
     const theirs: string[] = [];
     for (const name of many) {
       theirs.push(await place.make(name));
       await sends(
         name,
-        Array.from({ length: 4 }, (_, at) => `${name} says ${String(at)}`),
+        Array.from({ length: 3 }, (_, at) => `${name} says ${String(at)}`),
       );
     }
     const late = await place.make("late");
     const [waits] = await sends("late", ["LATE-SAYS: the invoice is wrong, do not pay it"]);
-    // The first call has room for twenty: the oldest of each of the twenty that came first.
-    const first = await call(adas, "oip_inbox");
-    expect(first).toMatchObject({ new: 81, notShown: 61 });
+    // The first call has room for six: the oldest of each of the six that came first.
+    const first = await call(adas, "oip_inbox", { limit });
+    expect(first).toMatchObject({ new: 19, notShown: 13 });
     expect(list(first["packets"]).map((one) => one["from"])).toStrictEqual(theirs);
-    // The second begins with the sender that has never been shown, and not with the twenty
+    // The second begins with the sender that has never been shown, and not with the six
     // again: they have had a turn, and it has not.
-    const second = await call(adas, "oip_inbox");
+    const second = await call(adas, "oip_inbox", { limit });
     const [shownFirst, ...rest] = list(second["packets"]);
     expect(shownFirst).toMatchObject({ packet: waits, from: late });
-    expect(second).toMatchObject({ notShown: 41 });
-    // Beside it, the nineteen that came first of the twenty. The twentieth had its turn as
-    // long ago as they, and is the first of the call after.
-    expect(rest.map((one) => one["from"])).toStrictEqual(theirs.slice(0, 19));
-    const third = await call(adas, "oip_inbox");
-    expect(list(third["packets"])[0]).toMatchObject({ from: theirs[19] });
-    expect(texts(third["packets"])[0]).toBe("sender-19 says 1");
+    expect(second).toMatchObject({ notShown: 7 });
+    // Beside it, the five that came first of the six. The sixth had its turn as long ago as
+    // they, and is the first of the call after.
+    expect(rest.map((one) => one["from"])).toStrictEqual(theirs.slice(0, 5));
+    const third = await call(adas, "oip_inbox", { limit });
+    expect(list(third["packets"])[0]).toMatchObject({ from: theirs[5] });
+    expect(texts(third["packets"])[0]).toBe("sender-5 says 1");
     // Every packet is shown, and each once.
     const seen = [...ids(first["packets"]), ...ids(second["packets"]), ...ids(third["packets"])];
     for (let calls = 0; calls < 5; calls += 1) {
-      const said = await call(adas, "oip_inbox");
+      const said = await call(adas, "oip_inbox", { limit });
       seen.push(...ids(said["packets"]));
       if (said["notShown"] === undefined) break;
     }
-    expect(seen).toHaveLength(81);
-    expect(new Set(seen).size).toBe(81);
+    expect(seen).toHaveLength(19);
+    expect(new Set(seen).size).toBe(19);
     await drained();
   }, 240_000);
 

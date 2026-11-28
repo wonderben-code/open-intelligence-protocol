@@ -62,7 +62,7 @@ import {
 import { type Connect, Refused, type Server } from "./connect.ts";
 import { readCredentials, repeatsSecret, secretsOf, withoutSecrets } from "./credentials.ts";
 import type { Bridged } from "./gateway.ts";
-import { carriedJson, digestOf, readJsonText, sizeOf, Unsayable } from "./json.ts";
+import { carriedJson, digestOf, MAX_NUMBER_TEXT, readJsonText, sizeOf, Unsayable } from "./json.ts";
 import { allows, type Policy, readPolicy } from "./policy.ts";
 
 /** What a relay reaches outside itself with. */
@@ -101,13 +101,19 @@ export interface Relayed {
   /** Packets the bridged mind sent back, by content ID, with their verb. */
   readonly sent: readonly { readonly id: string; readonly verb: string; readonly to: string }[];
   /**
-   * Answers that no endpoint of their requester took, and that are not kept
-   * to be tried again: the requester is not reached, and will not be. Each
-   * is in `sent` too. With why, as the client says it.
+   * Answers that no endpoint of their requester took, and that are not, or
+   * are no more, kept to be tried again: the requester is not reached, and
+   * will not be. One that was sent in this pass is in `sent` too. One that
+   * the outbox kept from an earlier pass, and has now given up, is here
+   * alone. With why, as the client says it.
    */
   readonly lost: readonly { readonly id: string; readonly to: string; readonly why: string }[];
-  /** Packets that could not be dealt with in this pass, with why. Each is tried again by the next. */
-  readonly failed: readonly { readonly packet: string; readonly message: string }[];
+  /**
+   * What could not be dealt with in this pass, with why: a packet, by its
+   * content ID, which is tried again by the next pass, or the outbox, where
+   * no packet is named.
+   */
+  readonly failed: readonly { readonly packet?: string; readonly message: string }[];
 }
 
 /** One part of what the bridged mind sends. */
@@ -195,6 +201,27 @@ const beyondReading = (error: unknown): boolean =>
   error.clause === "implementation limit";
 
 /**
+ * Why the gateway cannot tell whether the delegation a request rests on
+ * stands, where it will not be able to at any later pass either. `undefined`
+ * for any other failure of a reading: the request waits for the next pass.
+ *
+ * One such reading is of what is more than a client reads. Another is of a
+ * Revocation that the delegation's author signed with a key it has since
+ * given up, which the gateway first saw after that (`Mind.holdRevocations`):
+ * it may be the author's own, made while the key was, and a reader that
+ * comes after cannot tell.
+ */
+function cannotTell(error: unknown): string | undefined {
+  if (beyondReading(error)) {
+    return "The gateway cannot tell whether the delegation you ask under stands: the feed of the mind that delegated, or a record it would have to read, is larger than this gateway reads. The tool was not called.";
+  }
+  if (error instanceof OipError && error.code === "invalid-proof" && error.clause === "L1 11.5") {
+    return "The gateway cannot tell whether the delegation you ask under stands: the mind that delegated has published a Revocation of it, signed with a key that mind has since given up, and this gateway first read it after that. A delegation that the mind signs anew is another delegation. The tool was not called.";
+  }
+  return undefined;
+}
+
+/**
  * A stranger's words, quoted so that nothing in them reads as the
  * gateway's: as a string of JSON in ASCII, which no text ends early, turns
  * round or dresses up, and which any record holds.
@@ -237,7 +264,7 @@ export function readCall(
     if (read === undefined) {
       // Text that two readers would read as two calls is no call (`readJsonText`).
       return {
-        why: `The body is text that is no JSON the gateway acts on: it does not parse, nests too deep, names a member twice in one object, or holds a number that is not finite. ${form}`,
+        why: `The body is text that is no JSON the gateway acts on: it does not parse, nests too deep, names a member twice in one object, or holds a number that is not read as it is written. Such a number is one that is not finite, one that a program holds as another number (a whole number past 2 to the 53rd, or more digits than a double keeps), or one of more than ${String(MAX_NUMBER_TEXT)} characters. ${form}`,
       };
     }
     body = read.value;
@@ -261,6 +288,12 @@ export class Relay {
   readonly #edges: RelayEdges;
   readonly #arrivals: Arrivals;
   readonly #calls: Store<Call>;
+  /**
+   * The Revocations that a pass fetched and had no use for, by content ID,
+   * each with the content ID of the delegation it takes back: what a reading
+   * of a principal's feed need not fetch again.
+   */
+  readonly #passedOver: Store<string>;
   #server: Server | undefined;
   /** Whether the server could not be connected to in this pass: it is not tried again in it. */
   #down = false;
@@ -275,7 +308,7 @@ export class Relay {
     receipts: [] as { id: string; about: string }[],
     sent: [] as { id: string; verb: string; to: string }[],
     lost: [] as { id: string; to: string; why: string }[],
-    failed: [] as { packet: string; message: string }[],
+    failed: [] as { packet?: string; message: string }[],
   };
 
   /**
@@ -290,6 +323,7 @@ export class Relay {
     this.#edges = edges;
     this.#arrivals = new Arrivals(opened, this.#dir);
     this.#calls = new Store(join(this.#dir, "calls"));
+    this.#passedOver = new Store(join(this.#dir, "revocations"));
   }
 
   /**
@@ -336,13 +370,48 @@ export class Relay {
       }
       // Last, and with what time is left: what no endpoint of a requester took before is tried
       // again. It is the requester's own endpoints that are waited for, and no server's work.
-      if (this.#edges.spent?.() !== true) {
-        await this.#arrivals.retry(this.#edges.spent).catch(() => undefined);
-      }
+      if (this.#edges.spent?.() !== true) await this.#retry();
     } finally {
       await this.#server?.close().catch(() => undefined);
     }
     return this.#did;
+  }
+
+  /**
+   * Has the outbox try again what no endpoint of a requester took, and
+   * says what it gave up. An answer the outbox holds no more for a requester
+   * that did not take it will not arrive: it expired, or the requester's
+   * endpoint now refuses it for what it is. The tool ran, and where the call
+   * was made under a Commitment its Receipt is on the bridged mind's feed.
+   * The answer is said to be lost, and is not counted as if it had arrived.
+   */
+  async #retry(): Promise<void> {
+    try {
+      const owed = (packets: Awaited<ReturnType<Mind["outbox"]>>): Map<string, string[]> =>
+        new Map(packets.map(({ id, to }) => [id, to.map(({ mind }) => mind)]));
+      const before = owed(await this.#mind.outbox());
+      const tried = await this.#arrivals.retry(this.#edges.spent);
+      const after = owed(await this.#mind.outbox());
+      for (const { id, deliveries, expired } of tried) {
+        const still = new Set(after.get(id) ?? []);
+        for (const to of before.get(id) ?? []) {
+          if (still.has(to)) continue;
+          const { stored, failure } = deliveries.find((delivery) => delivery.to === to) ?? {};
+          if (stored === true) continue;
+          this.#did.lost.push({
+            id,
+            to,
+            why: expired
+              ? "no endpoint took it before it expired"
+              : (failure ?? "no endpoint took it"),
+          });
+        }
+      }
+    } catch (error) {
+      // The outbox could not be read or tried. What it holds is there for the next pass.
+      const said = error instanceof Error ? error.message : String(error);
+      this.#did.failed.push({ message: withoutSecrets(said, this.#secrets) });
+    }
   }
 
   /** The server, connected to when the first call of the pass needs it. */
@@ -375,6 +444,15 @@ export class Relay {
     // the pass's time.
     await this.#mind.holdRevocations(packet, {
       ...(this.#edges.spent === undefined ? {} : { spent: this.#edges.spent }),
+      // The mind is opened anew for each pass. What a pass fetched and had no use for is
+      // written down, so that the next goes on where it stopped: of a feed that lists more
+      // Revocations than one reading fetches, the passes read all in turn.
+      passedOver: {
+        get: (revocation) => this.#passedOver.get(revocation),
+        set: (revocation, delegation) => {
+          this.#passedOver.put(revocation, delegation);
+        },
+      },
     });
     return (
       (await this.#mind.delegationsStand(packet)) && (await this.#mind.sentFor(packet)) === sentFor
@@ -387,8 +465,9 @@ export class Relay {
    * where the delegations that say so stand now.
    *
    * @throws What `Mind.holdRevocations` throws, where the feed of a
-   *   delegation's author cannot be read: nothing was shown either way, and
-   *   the request waits.
+   *   delegation's author cannot be read, or a Revocation on it cannot be
+   *   judged: nothing was shown either way, and the request waits or is
+   *   declined (`cannotTell`).
    */
   async #authority(kept: KeptPacket, policy: Policy, tool: string): Promise<string[]> {
     const { from, sentFor } = kept;
@@ -460,19 +539,12 @@ export class Relay {
     try {
       minds = await this.#authority(kept, policy, asked.tool);
     } catch (error) {
-      if (!beyondReading(error)) throw error;
-      // What is more than a client reads is so at the next pass too, and at every pass after
+      const why = cannotTell(error);
+      if (why === undefined) throw error;
+      // What the gateway cannot tell now it cannot tell at the next pass, or at any pass after
       // it. The request is not left to wait until it is too old: it is told now, and why.
       this.#did.declined.push(id);
-      await this.#answer(kept, {
-        state: "answered",
-        verb: "decline",
-        content: [
-          text(
-            "The gateway cannot tell whether the delegation you ask under stands: the feed of the mind that delegated, or a record it would have to read, is larger than this gateway reads. The tool was not called.",
-          ),
-        ],
-      });
+      await this.#answer(kept, { state: "answered", verb: "decline", content: [text(why)] });
       return;
     }
     if (!allows(policy, asked.tool, minds)) {

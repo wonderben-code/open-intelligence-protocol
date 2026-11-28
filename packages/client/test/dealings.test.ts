@@ -881,6 +881,98 @@ describe(`${clause("L1 11.5")} a verifier that looks before it acts`, () => {
     amina.close();
   });
 
+  it.each([
+    ["with nothing said of the key", undefined],
+    ["declared compromised from before the Revocation", T(1500)],
+  ])(
+    `${clause("L1 11.5", "core 9.3")} does not take for nothing a Revocation that a key since given up signed, %s, where it first reads the feed after: nothing is shown either way`,
+    async (_, compromisedSince) => {
+      const { amina, assistant, agent } = await cast();
+      const made = await freshKeystore(world, [A]);
+      const principal = await Mind.create(made.options, { kind: "human", homes: [HOME] });
+      world.clock.at = at(1100);
+      const grant = await principal.delegate({
+        delegate: assistant.address,
+        command: "/oip/sign/Intent",
+        expires: FAR,
+      });
+      world.clock.at = at(1200);
+      const wanted = await assistant.intent(
+        { author: principal.address, want: "A room." },
+        { chain: [grant] },
+      );
+      world.clock.at = at(2000);
+      const [first = ""] = principal.state.keys;
+      await principal.revoke(grant);
+      // She gives the key up before the agent has read her feed.
+      world.clock.at = at(2100);
+      await principal.addKey({ control: made.lock, label: "second" });
+      await principal.revokeKey(first, {
+        control: made.lock,
+        ...(compromisedSince === undefined ? {} : { compromisedSince }),
+      });
+      world.clock.at = at(2200);
+      // Her feed has no entry that a reader who comes now can verify: its one entry is there,
+      // and has no place.
+      const { feed } = await agent.lookup.feed(principal.address);
+      expect([feed.entries.length, feed.unplaced.length]).toStrictEqual([0, 1]);
+      expect(feed.unplaced[0]?.entry.objectType).toBe("Revocation");
+      // The Revocation is read all the same. It may be hers, signed while the key was: the
+      // agent is not shown that the delegation stands, and says so.
+      expect(await refusal(() => agent.holdRevocations(wanted))).toBe("oip: invalid-proof");
+      expect(await refusal(() => agent.holdRevocations(wanted))).toBe("oip: invalid-proof");
+      amina.close();
+    },
+  );
+
+  it(`${clause("L1 11.5")} finds a Revocation that its author's present key signed, though the feed before it is one a key since given up signed`, async () => {
+    const { amina, assistant, agent } = await cast();
+    const made = await freshKeystore(world, [A]);
+    const principal = await Mind.create(made.options, { kind: "human", homes: [HOME] });
+    // One entry, and then she changes her key: before the agent has heard of her.
+    world.clock.at = at(1100);
+    await principal.publishRecord(await principal.intent({ want: "A room with a view." }));
+    const [first = ""] = principal.state.keys;
+    world.clock.at = at(1200);
+    await principal.addKey({ control: made.lock, label: "second" });
+    await principal.revokeKey(first, { control: made.lock });
+    world.clock.at = at(1300);
+    const grant = await principal.delegate({
+      delegate: assistant.address,
+      command: "/oip/sign/Intent",
+      expires: FAR,
+    });
+    const other = await principal.delegate({
+      delegate: amina.address,
+      command: "/oip/sign/Intent",
+      expires: FAR,
+    });
+    world.clock.at = at(1400);
+    const wanted = await assistant.intent(
+      { author: principal.address, want: "A room." },
+      { chain: [grant] },
+    );
+    // Nothing of what her feed lists has a place for the agent, and none of it is a Revocation
+    // of the delegation: the delegation stands, and the assistant is acted for.
+    await principal.revoke(other);
+    world.clock.at = at(1500);
+    const before = await agent.lookup.feed(principal.address);
+    expect([before.feed.entries.length, before.feed.unplaced.length]).toStrictEqual([0, 2]);
+    expect(await agent.holdRevocations(wanted)).toBe(0);
+    expect(await agent.delegationsStand(wanted)).toBe(true);
+    // She takes it back, with the key that is hers now. The entry that lists the Revocation
+    // follows entries the agent cannot verify, and the Revocation is hers by its own signature.
+    world.clock.at = at(2000);
+    await principal.revoke(grant);
+    world.clock.at = at(2100);
+    const after = await agent.lookup.feed(principal.address);
+    expect([after.feed.entries.length, after.feed.unplaced.length]).toStrictEqual([0, 3]);
+    expect(await agent.holdRevocations(wanted)).toBe(1);
+    expect(await agent.delegationsStand(wanted)).toBe(false);
+    expect(await agent.holdRevocations(wanted)).toBe(0);
+    amina.close();
+  });
+
   it(`${clause("L1 11.4")} acts for no delegate of a mind that has retired: what it delegated ends with it`, async () => {
     const { assistant, agent } = await cast();
     const made = await freshKeystore(world, [A]);
@@ -1075,12 +1167,33 @@ describe(`${clause("L1 11.5")} a verifier that looks before it acts`, () => {
     const [arrived] = (await agent.receive()).received;
     expect([arrived?.id, arrived?.sentFor]).toStrictEqual([sent.id, amina.address]);
     expect(await agent.delegationsStand(arrived?.packet)).toBe(true);
-    // A verifier allows 300 seconds for two clocks (core 9.1), and no more.
-    world.clock.at = at(1501);
+    // Whether it stands is asked by the agent's own clock, with nothing allowed for a second
+    // one: at the moment it runs out it stands, and a second later it does not.
+    world.clock.at = at(1500);
     expect(await agent.delegationsStand(arrived?.packet)).toBe(true);
-    world.clock.at = at(1801);
+    world.clock.at = at(1501);
     expect(await agent.delegationsStand(arrived?.packet)).toBe(false);
+    // The packet was sent for her when it was sent, and that stands.
     expect(await agent.sentFor(arrived?.packet)).toBe(amina.address);
+    // The same of a delegation whose time has not come. A proof made within 300 seconds of
+    // it counts, by the allowance a verifier makes for the clock of whoever made the proof
+    // (Layer 1, 11.4, item 5). The agent does not act on it before its time.
+    const early = await amina.delegate({
+      delegate: assistant.address,
+      command: "/oip/sign/Intent",
+      notBefore: T(1700),
+      expires: FAR,
+    });
+    const wanted = await assistant.intent(
+      { author: amina.address, want: "A room." },
+      { chain: [early] },
+    );
+    expect(await agent.countsFor(wanted, amina.address)).toBe(true);
+    expect(await agent.delegationsStand(wanted)).toBe(false);
+    world.clock.at = at(1699);
+    expect(await agent.delegationsStand(wanted)).toBe(false);
+    world.clock.at = at(1700);
+    expect(await agent.delegationsStand(wanted)).toBe(true);
   });
 });
 

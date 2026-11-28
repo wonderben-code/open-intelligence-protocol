@@ -158,6 +158,9 @@ export const MAX_CAPABILITIES_BYTES = 229376;
 export const MAX_NAME = 128;
 
 // @public
+export const MAX_NUMBER_TEXT = 1024;
+
+// @public
 export const MAX_REFS = 8;
 
 // @public
@@ -248,7 +251,7 @@ export interface Relayed {
     readonly called: readonly string[];
     readonly declined: readonly string[];
     readonly failed: readonly {
-        readonly packet: string;
+        readonly packet?: string;
         readonly message: string;
     }[];
     readonly ignored: readonly string[];

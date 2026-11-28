@@ -171,6 +171,8 @@ describe("a did:oip DID, resolved with the DIF did-resolver library", () => {
     for (const url of [
       `${ada}?versionTime=2001-01-01T00:00:00Z`,
       `${ada}?versionId=${first}&versionTime=2001-01-01T00:00:00Z`,
+      // A `?` within a query is a character of it: what follows is asked all the same.
+      `${ada}?relativeRef=/a?b&versionTime=2001-01-01T00:00:00Z`,
     ]) {
       expect(await resolveDid(url, place.options())).toStrictEqual({
         didResolutionMetadata: {
@@ -182,6 +184,19 @@ describe("a did:oip DID, resolved with the DIF did-resolver library", () => {
         didDocumentMetadata: {},
       });
     }
+    // And a version that is named after such a `?` is the version that is given, or none.
+    const named = await resolveDid(`${old}?relativeRef=/a?b&versionId=${first}`, place.options());
+    expect(named.didDocumentMetadata).toMatchObject({ versionId: first });
+    expect(named).toStrictEqual(await resolveDid(`${old}?versionId=${first}`, place.options()));
+    expect(named).not.toStrictEqual(await resolveDid(old, place.options()));
+    expect(
+      (
+        await resolveDid(
+          `${ada}?relativeRef=/a?b&versionId=7-${contentId({ no: "event" })}`,
+          place.options(),
+        )
+      ).didResolutionMetadata.error,
+    ).toBe("notFound");
     // What says where to go in the document is the caller's to follow.
     const whole = await resolveDid(ada, place.options());
     expect((await resolveDid(`${ada}?service=home-0`, place.options())).didDocument).toStrictEqual(

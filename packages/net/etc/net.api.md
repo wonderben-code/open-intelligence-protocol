@@ -440,6 +440,10 @@ export interface VerifiedFeed {
         readonly index: number;
         readonly issues: readonly Issue[];
     }[];
+    readonly unplaced: readonly {
+        readonly id: string;
+        readonly entry: Entry;
+    }[];
 }
 
 // @public

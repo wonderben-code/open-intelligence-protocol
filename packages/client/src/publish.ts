@@ -147,9 +147,11 @@ export interface DeliveryLimits {
    */
   readonly endpoints?: number;
   /**
-   * The time, in milliseconds, after which no further endpoint is tried.
-   * The try that is under way then ends as the transport ends it. Default:
-   * no such time.
+   * The time, in milliseconds, that trying the recipient's endpoints may
+   * take. No further endpoint is tried after it, and a try that is under
+   * way is given up when it ends: the delivery of one packet to one
+   * recipient takes this long at most, once the recipient is looked up.
+   * Default: no such time.
    */
   readonly ms?: number;
 }

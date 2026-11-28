@@ -316,7 +316,7 @@ export async function main(
           );
         }
         for (const { packet, message } of did.failed) {
-          log(`oip-bridge-mcp: ${endpoint}: ${packet}: ${message}`);
+          log(`oip-bridge-mcp: ${endpoint}: ${packet ?? "the outbox"}: ${message}`);
         }
       } catch (error) {
         failed(error);

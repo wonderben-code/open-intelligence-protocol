@@ -1292,7 +1292,7 @@ describe(`${clause("L1 7.1")} a copy of an event that is not well formed`, () =>
 
     it.each<[string, string]>([
       ["a lone surrogate", "\ud800"],
-      ["a noncharacter", "￿"],
+      ["a noncharacter", "\uFFFF"],
     ])(
       `${clause("L1 4.9")} costs its copy nothing that came before it, when what makes it unreadable is no text: %s`,
       (_, name) => {

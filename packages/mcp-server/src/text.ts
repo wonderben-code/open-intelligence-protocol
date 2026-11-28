@@ -20,7 +20,7 @@ const escaped = (character: string): string =>
  * characters, so `printable` of `@oip/local` leaves them. A text can be
  * spelt in them that no person sees and a model reads.
  */
-const UNSEEN_MARKS = /[͏︀-️\u{e0100}-\u{e01ef}]/gu;
+const UNSEEN_MARKS = /[\u034F\uFE00-\uFE0F\u{e0100}-\u{e01ef}]/gu;
 
 /**
  * One line of another's text, to show: every character a terminal would

@@ -11,7 +11,7 @@
 import { existsSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { type Message, systemClock } from "@oip/client";
+import { MAX_REVOCATIONS_READ, type Message, systemClock } from "@oip/client";
 import {
   canonicalBytes,
   contentId,
@@ -308,6 +308,21 @@ describe("a request for a tool of a bridged MCP server", () => {
         { mediaType: "application/json", body: '{"tool":"scale","arguments":{"by":1e999}}' },
         "The body is text that is no JSON the gateway acts on",
       ],
+      // A number that a program holds as its neighbour, and one too long to be a number.
+      [
+        {
+          mediaType: "application/json",
+          body: '{"tool":"scale","arguments":{"by":9007199254740993}}',
+        },
+        "The body is text that is no JSON the gateway acts on: it does not parse, nests too deep, names a member twice in one object, or holds a number that is not read as it is written. Such a number is one that is not finite, one that a program holds as another number (a whole number past 2 to the 53rd, or more digits than a double keeps), or one of more than 1024 characters.",
+      ],
+      [
+        {
+          mediaType: "application/json",
+          body: `{"tool":"scale","arguments":{"by":1${"0".repeat(200 * 1024)}1}}`,
+        },
+        "The body is text that is no JSON the gateway acts on",
+      ],
       [{ mediaType: "application/json", body: { arguments: {} } }, "The call names no tool."],
       [
         { mediaType: "application/json", body: { tool: "echo", arguments: ["Habari."] } },
@@ -533,6 +548,229 @@ describe("the operator's checks", () => {
         "decline",
         "decline",
       ]);
+    } finally {
+      allow({ "*": [amina] });
+    }
+  });
+
+  it(`${clause("L1 11.5", "core 9.3")} cover no requester by a delegation its author took back, where the author has changed its key and the gateway reads its feed after`, async () => {
+    // Three minds let Boris send for them. Each then publishes something with the key it has,
+    // and changes its key. The quay takes nothing back from Boris. The port takes its
+    // delegation back with the key it has after the change. The inn took its own back before
+    // the change, with the key it then gave up.
+    const names = ["quay", "port", "inn"] as const;
+    const made = new Map<string, string>();
+    for (const name of names) made.set(name, await place.make(name, { kind: "institution" }));
+    const of = (name: string): string => made.get(name) ?? "";
+    /** A change of key takes effect at a time of its own, a second from what is around it. */
+    const pause = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 1200));
+    try {
+      allow({ "*": names.map(of) });
+      const expires = "2099-01-01T00:00:00Z";
+      const asking = new Map<string, (words: string) => Promise<string>>();
+      const taking: (() => Promise<void>)[] = [];
+      for (const name of names) {
+        const opened = await place.mind(name);
+        try {
+          const delegation = await opened.mind.delegate({
+            delegate: boris,
+            command: "/oip/send",
+            expires,
+          });
+          asking.set(name, (words) =>
+            call(
+              "boris",
+              "echo",
+              { text: words },
+              { onBehalfOf: { mind: of(name), chain: [delegation] } },
+            ),
+          );
+          taking.push(async () => {
+            const { mind, lock } = await place.mind(name);
+            try {
+              // An entry of its feed that the key it is about to give up signs.
+              await mind.revoke(
+                await mind.delegate({ delegate: amina, command: "/oip/send", expires }),
+              );
+              if (name === "inn") await mind.revoke(delegation);
+              await pause();
+              const old = mind.signingKey();
+              await mind.addKey({ control: lock });
+              await mind.revokeKey(old, { control: lock });
+              expect(mind.signingKey()).not.toBe(old);
+              await pause();
+              if (name === "port") await mind.revoke(delegation);
+            } finally {
+              mind.close();
+            }
+          });
+        } finally {
+          keepRecords(opened);
+          opened.mind.close();
+        }
+      }
+      const ask = async (words: string): Promise<Map<string, string>> => {
+        const sent = new Map<string, string>();
+        for (const name of names) sent.set(name, (await asking.get(name)?.(words)) ?? "");
+        return sent;
+      };
+      // While each delegation stands, Boris is acted for: the gateway sees each delegation now.
+      const first = await ask("While the delegation stands.");
+      expect([...(await relay()).called].sort()).toStrictEqual([...first.values()].sort());
+      await answers("boris");
+      for (const take of taking) await take();
+      await pause();
+      const calls = tools.calls.length;
+      for (const round of ["After the change of key.", "And again."]) {
+        const sent = await ask(round);
+        const did = await relay();
+        // The quay's feed has entries the gateway cannot verify, and none takes Boris's
+        // delegation back: he is acted for still.
+        expect(did.called).toStrictEqual([sent.get("quay")]);
+        expect([...did.declined].sort()).toStrictEqual([sent.get("port"), sent.get("inn")].sort());
+        const told = new Map(
+          (await answers("boris")).map(({ replyTo, verb, content }) => [
+            replyTo,
+            [verb, verb === "decline" ? (content as { body: unknown }).body : undefined],
+          ]),
+        );
+        expect(told.get(sent.get("quay"))).toStrictEqual(["deliver", undefined]);
+        // The port's Revocation is its own by the key it has now: its delegate is nobody here.
+        expect(told.get(sent.get("port"))).toStrictEqual([
+          "decline",
+          'The operator of this gateway has not opened the tool "echo" to you.',
+        ]);
+        // The inn's may be its own, made while the key was: the gateway cannot tell, and says so.
+        expect(told.get(sent.get("inn"))).toStrictEqual([
+          "decline",
+          "The gateway cannot tell whether the delegation you ask under stands: the mind that delegated has published a Revocation of it, signed with a key that mind has since given up, and this gateway first read it after that. A delegation that the mind signs anew is another delegation. The tool was not called.",
+        ]);
+      }
+      expect(tools.calls).toHaveLength(calls + 2);
+    } finally {
+      allow({ "*": [amina] });
+    }
+  }, 180_000);
+
+  it(`${clause("L1 11.5")} read a feed that lists more Revocations than one reading fetches in the passes it takes: each goes on where the last stopped`, async () => {
+    // A mind that has taken back more delegations than one reading fetches, and not Boris's.
+    const guild = await place.make("guild", { kind: "institution" });
+    const expires = "2099-01-01T00:00:00Z";
+    const opened = await place.mind("guild");
+    let ask: (words: string) => Promise<string>;
+    let take: () => Promise<void>;
+    try {
+      const delegation = await opened.mind.delegate({
+        delegate: boris,
+        command: "/oip/send",
+        expires,
+      });
+      ask = (words) =>
+        call(
+          "boris",
+          "echo",
+          { text: words },
+          { onBehalfOf: { mind: guild, chain: [delegation] } },
+        );
+      take = async () => {
+        const again = await place.mind("guild");
+        try {
+          await again.mind.revoke(delegation);
+        } finally {
+          again.mind.close();
+        }
+      };
+      for (let n = 0; n < MAX_REVOCATIONS_READ + 2; n += 1) {
+        await opened.mind.revoke(
+          await opened.mind.delegate({ delegate: amina, command: "/oip/send", expires }),
+        );
+      }
+    } finally {
+      keepRecords(opened);
+      opened.mind.close();
+    }
+    try {
+      allow({ "*": [guild] });
+      const request = await ask("For the guild.");
+      const calls = tools.calls.length;
+      // One reading fetches so many, and has not read the feed whole: nothing is shown either
+      // way, and the request waits.
+      const first = await relay();
+      expect(first).toMatchObject({ called: [], declined: [] });
+      expect(first.failed).toStrictEqual([
+        {
+          packet: request,
+          message: `the feed of ${guild} lists more Revocations than are fetched in one reading (${String(MAX_REVOCATIONS_READ)}): read it again for the rest`,
+        },
+      ]);
+      expect(tools.calls).toHaveLength(calls);
+      // The bridged mind is opened anew for each pass. The next reads the rest: none takes
+      // Boris's delegation back, and he is acted for.
+      expect(await relay()).toMatchObject({ called: [request], declined: [], failed: [] });
+      expect(tools.calls).toHaveLength(calls + 1);
+      // Once the guild takes his back, the one Revocation more is read at once.
+      await take();
+      const after = await ask("After it was taken back.");
+      expect(await relay()).toMatchObject({ called: [], declined: [after], failed: [] });
+      expect(tools.calls).toHaveLength(calls + 1);
+      await answers("boris");
+    } finally {
+      allow({ "*": [amina] });
+    }
+  }, 180_000);
+
+  it("give a reading for Revocations the pass's time, and no more: one that is given up calls no tool, and the next pass reads on", async () => {
+    try {
+      allow({ "*": [firm] });
+      const expires = "2099-01-01T00:00:00Z";
+      const opened = await place.mind("firm");
+      let request: string;
+      try {
+        const delegation = await opened.mind.delegate({
+          delegate: boris,
+          command: "/oip/send",
+          expires,
+        });
+        // Two Revocations that no pass has fetched yet, of delegations to somebody else.
+        for (const command of ["/oip/send", "/oip/sign/Intent"]) {
+          await opened.mind.revoke(
+            await opened.mind.delegate({ delegate: amina, command, expires }),
+          );
+        }
+        request = await call(
+          "boris",
+          "echo",
+          { text: "For the firm, in time." },
+          { onBehalfOf: { mind: firm, chain: [delegation] } },
+        );
+      } finally {
+        keepRecords(opened);
+        opened.mind.close();
+      }
+      const calls = tools.calls.length;
+      // The pass's time is spent once the firm's feed has been fetched: before any Revocation is.
+      let fed = false;
+      const watching = new Gateway(
+        place.where("gateway", {
+          fetch: (asked) => {
+            const { pathname } = new URL(asked.url);
+            if (pathname.endsWith(`/${firm.slice("did:oip:".length)}/feed`)) fed = true;
+            return fetch(asked);
+          },
+        }),
+        { connect: tools.connect },
+      );
+      const first = await watching.relay(ENDPOINT, () => fed);
+      expect(fed).toBe(true);
+      expect(first).toMatchObject({ called: [], declined: [] });
+      expect(first.failed).toMatchObject([{ packet: request }]);
+      expect(first.failed[0]?.message).toContain(
+        "the reading of a feed for Revocations was given up: its time was spent",
+      );
+      expect(tools.calls).toHaveLength(calls);
+      // The next pass has its time, and reads on.
+      expect(await relay()).toMatchObject({ called: [request], failed: [] });
+      await answers("boris");
     } finally {
       allow({ "*": [amina] });
     }
@@ -1663,6 +1901,96 @@ describe("an answer that nobody will take", () => {
     try {
       await call("nomad", "echo", { text: "Reach me later." });
       expect(await relay()).toMatchObject({ sent: [{ verb: "deliver", to: nomad }], lost: [] });
+    } finally {
+      allow({ "*": [amina] });
+    }
+  });
+});
+
+describe("an answer to a requester that cannot be reached", () => {
+  /** A gateway on a machine of the test's. */
+  const on = (machine: Parameters<Place["where"]>[1]): Gateway =>
+    new Gateway(place.where("gateway", machine), { connect: tools.connect });
+
+  it(`${clause("L1 15.3")} goes so far and no further: three of the endpoints the requester names, for twelve seconds in all`, async () => {
+    // A requester the operator names, with five endpoints at which nobody is. It wrote that list.
+    const carol = await place.make("carol");
+    const silent = [1, 2, 3, 4, 5].map((at) => `https://silent-${String(at)}.example`);
+    const opened = await place.mind("carol");
+    try {
+      await opened.mind.publishLocation({
+        endpoints: silent.map((url, priority) => ({ binding: "https" as const, url, priority })),
+      });
+    } finally {
+      opened.mind.close();
+    }
+    const tried: string[] = [];
+    const nobody = (each: () => void = () => undefined) => ({
+      fetch: (request: Request): Promise<Response> => {
+        if (!request.url.includes(".example/inbox")) return fetch(request);
+        tried.push(new URL(request.url).origin);
+        each();
+        return Promise.reject(new TypeError("fetch failed"));
+      },
+    });
+    allow({ "*": [carol] });
+    try {
+      const first = await call("carol", "echo", { text: "Is anybody there?" });
+      expect(await on(nobody()).relay(ENDPOINT)).toMatchObject({
+        called: [first],
+        sent: [{ verb: "deliver", to: carol }],
+        lost: [],
+      });
+      // The first three, and no more.
+      expect(tried).toStrictEqual(silent.slice(0, 3));
+      // And for twelve seconds: where each try takes ten, the second is the last.
+      tried.length = 0;
+      let now = BigInt(Date.now()) * 1_000_000n;
+      const second = await call("carol", "echo", { text: "And now?" });
+      const slow = nobody(() => {
+        now += 10_000_000_000n;
+      });
+      expect(await on({ ...slow, clock: { now: () => now } }).relay(ENDPOINT)).toMatchObject({
+        called: [second],
+        lost: [],
+      });
+      expect(tried).toStrictEqual(silent.slice(0, 2));
+    } finally {
+      allow({ "*": [amina] });
+    }
+  });
+
+  it("says that an answer is lost once the outbox has given it up: it is not counted as if it had arrived", async () => {
+    const dora = await place.make("dora");
+    const away = {
+      fetch: (request: Request): Promise<Response> =>
+        request.method === "POST" && request.url.includes(dora.slice("did:oip:".length))
+          ? Promise.reject(new TypeError("fetch failed"))
+          : fetch(request),
+    };
+    allow({ "*": [dora] });
+    try {
+      const id = await call("dora", "echo", { text: "Reach me if you can." });
+      // Her home is away. The tool ran, and the outbox keeps the answer: it may yet arrive.
+      const first = await on(away).relay(ENDPOINT);
+      expect(first).toMatchObject({ called: [id], sent: [{ verb: "deliver", to: dora }] });
+      const answer = first.sent[0]?.id;
+      expect(first.lost.filter(({ to }) => to === dora)).toStrictEqual([]);
+      // Ten minutes on it is tried again, and is kept still.
+      const later = (ms: number) => ({ now: () => BigInt(Date.now() + ms) * 1_000_000n });
+      const second = await on({ ...away, clock: later(600_000) }).relay(ENDPOINT);
+      expect(second.lost.filter(({ to }) => to === dora)).toStrictEqual([]);
+      // Seventy minutes on the packet has expired, and no mind would take it: the outbox
+      // gives it up. The answer will not arrive, and the pass says so.
+      const third = await on({ clock: later(4_200_000) }).relay(ENDPOINT);
+      expect(third.lost.filter(({ to }) => to === dora)).toStrictEqual([
+        { id: answer, to: dora, why: "no endpoint took it before it expired" },
+      ]);
+      expect(third).toMatchObject({ called: [], sent: [], failed: [] });
+      // It is said once.
+      const fourth = await on({ clock: later(4_300_000) }).relay(ENDPOINT);
+      expect(fourth.lost.filter(({ to }) => to === dora)).toStrictEqual([]);
+      expect(await answers("dora")).toStrictEqual([]);
     } finally {
       allow({ "*": [amina] });
     }

@@ -130,7 +130,11 @@ export async function resolveDid(
   accept?: string,
 ): Promise<DidResolutionResult> {
   const [beforeFragment = ""] = didUrl.split("#");
-  const [beforeQuery = "", query = ""] = beforeFragment.split("?");
+  // A query runs from the first `?` to the fragment. A `?` after that is a character of the
+  // query (RFC 3986, 3.4), and what follows it is no less a part of what was asked.
+  const mark = beforeFragment.indexOf("?");
+  const beforeQuery = mark === -1 ? beforeFragment : beforeFragment.slice(0, mark);
+  const query = mark === -1 ? "" : beforeFragment.slice(mark + 1);
   const [did = ""] = beforeQuery.split("/");
   // DID Core, 3.1: `did:`, a method in small letters and digits, a colon, and what the method names.
   if (!/^did:[a-z0-9]+:/u.test(did)) {

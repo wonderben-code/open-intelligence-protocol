@@ -622,6 +622,10 @@ export interface RetryOptions {
 // @public
 export interface RevocationReading {
     readonly most?: number;
+    readonly passedOver?: {
+        get(revocation: string): string | undefined;
+        set(revocation: string, delegation: string): void;
+    };
     readonly spent?: () => boolean;
 }
 

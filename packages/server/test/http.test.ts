@@ -240,7 +240,7 @@ describe(`${clause("core 10.1", "core 10.2")} the record a request carries`, () 
   });
 
   it("is refused as `invalid-record` where it is not well formed, with the reasons", async () => {
-    for (const body of ["{", "[]", '{"oip":"1","type":"Intent"}', '{"a":1,"a":2}', "﻿{}"]) {
+    for (const body of ["{", "[]", '{"oip":"1","type":"Intent"}', '{"a":1,"a":2}', "\uFEFF{}"]) {
       const error = (await thrownBy(() => readRecord(post(body), LIMIT))) as OipError;
       expect(error, body).toBeInstanceOf(OipError);
       expect(error.code).toBe("invalid-record");

@@ -117,10 +117,12 @@ A requester whose arguments hold a fraction writes the whole body as text:
 
 The gateway takes either form. It answers in whichever form the result needs, so a requester reads a `body` that is a string as JSON text. An input schema in a profile follows the same rule.
 
-Two kinds of JSON text are no call, and are answered with `error`:
+Four kinds of JSON text are no call, and are answered with `error`:
 
 - text in which an object names a member twice. One reader would take the first and another the last, and they would call different tools;
-- text with a number that is not finite once it is read, such as `1e999`.
+- text with a number that is not finite once it is read, such as `1e999`;
+- text with a number that a program holds as another number: a whole number past 2<sup>53</sup>, such as an identifier of 64 bits, or a fraction with more digits than a double keeps. A reader with numbers of any length would call the tool with what was written, and this one with its neighbour. Send such a value as a string, where the tool takes one;
+- text with a number of more than 1,024 characters. Every number a program holds is written in fewer than 400, and the work of reading a number is bounded before any of it is done.
 
 A result with such a number is not carried either: JSON would write it as `null`.
 
@@ -135,9 +137,10 @@ The gateway holds the server's credentials, so whoever it calls a tool for uses 
 - A tool's own entry decides for it. `*` decides for every tool that has none.
 - `"anyone"` opens a tool to every mind. A list opens it to the minds it names.
 - A request has the authority of its sender. A request sent for another mind has that mind's authority too, where the sender's proof carries a chain of delegations that lets it send for that mind (Layer 1, 11.2).
-- A delegation must stand when the gateway acts. Before it calls a tool for such a request, the gateway reads the feeds of the delegations' authors for Revocations (Layer 1, 11.5), and asks the rule of Layer 1, 11.4 of that moment. A delegation that was taken back, has run out, or is of a mind that has retired gives no authority, even to a request that arrived before. Whose feed is read, the delegation itself says: the address a reference to it begins with is whoever wrote the reference.
+- A delegation must stand when the gateway acts. Before it calls a tool for such a request, the gateway reads the feeds of the delegations' authors for Revocations (Layer 1, 11.5), and asks the rule of Layer 1, 11.4 of that moment. A delegation that was taken back, has run out, or is of a mind that has retired gives no authority, even to a request that arrived before. Whether one has run out is asked by the gateway's own clock, with nothing allowed for a second one: the 300 seconds of Layer 1, 11.4, item 5 are for the clock of whoever made a proof. Whose feed is read, the delegation itself says: the address a reference to it begins with is whoever wrote the reference.
 - The policy is asked before anything is read. Where a tool is open neither to a request's sender nor to the mind it was sent for, the request is declined at once, and no feed is read for it.
-- The reading keeps to the pass's time, and fetches 64 Revocations of one feed at most. Only a Revocation of a delegation the request rests on is kept. Where a feed cannot be read in that time, the request waits, behind those that were tried less often. A feed of more entries than a client reads (10,000) is another matter: it will be as long at the next pass. A request that rests on a delegation of such a mind is declined at once, and told why.
+- The reading keeps to the pass's time, and fetches 64 Revocations of one feed at most. Only a Revocation of a delegation the request rests on is kept. Where a feed cannot be read in that time, the request waits, behind those that were tried less often. A feed that lists more Revocations than one reading fetches is read in the passes it takes: what a pass fetched and had no use for is written down in the bridged mind's directory, and the next goes on where it stopped. A feed of more entries than a client reads (10,000) is another matter: it will be as long at the next pass. A request that rests on a delegation of such a mind is declined at once, and told why.
+- A mind that changes its key leaves a feed that a reader who comes after cannot verify: a signature of a key that was given up does not count where it is first seen later (core 9.3), and what follows such an entry has no place either. The gateway looks for Revocations in every entry the mind's homes serve in its name all the same. A Revocation that the mind's present key signed counts. One that a key since given up signed, and that the gateway first read after that, may be the mind's own, made while the key was. The gateway cannot tell: it declines the request at once, and says so. A delegation that the old key signed is in the same case, at a gateway that first sees it after the change. A mind that changes its key signs its delegations anew.
 
 `bridge` writes the file with nobody in it. Until the operator names a mind, the gateway calls no tool for anybody. A policy that cannot be read stops the relay for that server: the requests wait, and no tool is called on a guess.
 
@@ -185,6 +188,7 @@ A tool may do something in the world. The gateway writes down that it is about t
 - A process that stood still while its call was out, and finds on waking that another has taken its hold, writes and sends nothing more. The pass that took over has told the requester what it found, and a request has one answer.
 - A pass that stops once the tool has returned loses nothing. What the tool returned is written down before anything is signed of it, and the next pass makes the answer of that, with the one Receipt of the call.
 - A request has one answer. A pass that stops after the answer was written down sends that answer.
+- An answer is brought to three of the endpoints its requester names, for twelve seconds in all. Where none takes it, the outbox keeps the packet and tries it again for an hour. An answer that no endpoint took by then, or that the endpoint now refuses, will not arrive: the pass's result and the log say that it was lost, once. The tool ran. A requester whose home was away that long asks again.
 
 "At most once" is of the gateway's own calls. The MCP client library sends `tools/call` a second time by itself in one case: the server answered the first with a header-mismatch error, which a server that keeps to MCP sends before it runs a tool.
 
@@ -237,12 +241,13 @@ The Receipt is published in the bridged mind's feed, once. (After a stop, the fe
 | Tools of a list that are looked at                                                                                                  | 4096   |
 | Bytes of a result a packet carries                                                                                                  | 196608 |
 | Depth of JSON text in a request                                                                                                     | 64     |
+| Characters of one number in JSON text of a request                                                                                  | 1024   |
 | References of a request that are looked at                                                                                          | 8      |
 | Seconds a request with no `expires` waits                                                                                           | 86400  |
 | Seconds after which a pass for one server begins nothing more, under `serve`. A call or a request that is under way ends as it ends | 30     |
 | Revocations of one feed that one reading fetches                                                                                    | 64     |
 | Endpoints of a requester that an answer is brought to                                                                               | 3      |
-| Seconds after which no further endpoint of a requester is tried                                                                     | 12     |
+| Seconds the delivery of one answer to one requester takes at most                                                                   | 12     |
 | Servers relayed for side by side, under `serve`                                                                                     | 8      |
 
 ## Conformance
@@ -272,7 +277,7 @@ const did = await gateway.relay(bridged.endpoint);
 | `connector`, `Connect`, `Server`, `Target`, `endpointOf`, `Refused`                                              | The connection to an MCP server, with the MCP project's client, and how a mind names its server                                        |
 | `capabilitiesOf`, `Mapped`, `ToolCapability`, `MCP_NAMESPACE`                                                    | The tools a server lists, as capabilities                                                                                              |
 | `MAX_CAPABILITIES`, `MAX_CAPABILITIES_BYTES`, `MAX_NAME`, `MAX_SUMMARY`, `MAX_SCHEMA_BYTES`, `MAX_SCHEMAS_BYTES` | The limits of that mapping                                                                                                             |
-| `holds`, `carriedJson`, `jsonText`, `readJsonText`, `digestOf`                                                   | JSON as MCP has it, in a record: as it is or as its text, and the digest a Receipt gives of a body                                     |
+| `holds`, `carriedJson`, `jsonText`, `readJsonText`, `MAX_NUMBER_TEXT`, `digestOf`                                | JSON as MCP has it, in a record: as it is or as its text, and the digest a Receipt gives of a body                                     |
 | `readPolicy`, `allows`, `Policy`, `POLICY_FILE`, `ANYONE`, `EVERY_TOOL`, `NOBODY`                                | The operator's checks: who may call which tool                                                                                         |
 | `readCredentials`, `credentialsIn`, `Credentials`, `CREDENTIALS_FILE`, `NONE`, `NOT_SECRET`, `WITHHELD`          | What the server asks of whoever calls it, from a file that is its owner's alone, and what stands where a server said a credential back |
 

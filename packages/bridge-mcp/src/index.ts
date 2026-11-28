@@ -39,7 +39,7 @@ export {
   PROTOCOL,
   RELAY_HOLD_FILE,
 } from "./gateway.ts";
-export { carriedJson, digestOf, holds, jsonText, readJsonText } from "./json.ts";
+export { carriedJson, digestOf, holds, jsonText, MAX_NUMBER_TEXT, readJsonText } from "./json.ts";
 export {
   ALLOW_VARIABLE,
   HOLD_FILE,

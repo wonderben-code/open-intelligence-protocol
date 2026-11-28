@@ -370,6 +370,9 @@ function planOf(opened: Opened, given: Given): Plan {
               payee: paid,
             },
           }),
+      // An Offer is taken up on its terms: its conditions are the Commitment's, and the
+      // person is shown them before they say yes.
+      ...(terms?.conditions === undefined ? {} : { conditions: [...terms.conditions] }),
     },
     ...(resolves.length === 0 ? {} : { resolves }),
     ...(flag(given, "closesIntent") ? { closesIntent: true } : {}),

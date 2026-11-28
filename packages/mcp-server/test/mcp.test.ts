@@ -15,10 +15,11 @@
 
 import type { McpServerFactory } from "@modelcontextprotocol/server";
 import type { JsonObject } from "@oip/core";
+import { Home } from "@oip/local";
 import { clause } from "@oip/testkit";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { INSTRUCTIONS, NOTICE, serverFactory, TOOLS, VERSION, type Work } from "../src/index.ts";
+import { INSTRUCTIONS, NOTICE, serverFactory, TOOLS, VERSION, Work } from "../src/index.ts";
 import { PASSPHRASE, Place } from "./harness.ts";
 import { type Answer, connect, type Connected, type Era, said } from "./host.ts";
 
@@ -208,6 +209,34 @@ describe.each<Era>(["legacy", "modern"])("an MCP host of the %s era", (era) => {
       expect(await commitments("ada")).toBe(before);
     } finally {
       await host.close();
+    }
+  });
+
+  it("says no path of the machine: not the directory of a network of this machine that is not running, and it takes no word for a path", async () => {
+    // A mind that was made for a network of this machine, which is not running now.
+    const name = `carol-${era}`;
+    await place.make(name);
+    const home = new Home(place.where(name).dir);
+    home.write({ ...home.read(), network: "/srv/alice-smith-private/demo-network" });
+    const host = await connect(era, place.work(name));
+    try {
+      const result = await host.client.callTool({ name: "oip_whoami", arguments: {} });
+      expect(result.isError).toBe(true);
+      const text = JSON.stringify(result);
+      expect(text).not.toContain("alice-smith-private");
+      expect(text).toContain("no network is running from a directory of this machine");
+    } finally {
+      await host.close();
+    }
+    // A directory given by a name of its own, as a program of one's own may give it, is a
+    // word: the sentence that names the command keeps the command's name.
+    const named = await connect(era, new Work({ edges: place.machine(), dir: "oip" }, {}));
+    try {
+      const result = await named.client.callTool({ name: "oip_whoami", arguments: {} });
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result)).toContain("`oip init`");
+    } finally {
+      await named.close();
     }
   });
 

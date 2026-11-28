@@ -18,9 +18,10 @@ import {
   receiptQuestion,
 } from "../src/question.ts";
 
+// Addresses as an address is: the last character of a content ID has no bits to spare.
 const ME = `did:oip:bciq${"a".repeat(52)}`;
-const THEM = `did:oip:bciq${"b".repeat(52)}`;
-const OTHER = `did:oip:bciq${"c".repeat(52)}`;
+const THEM = `did:oip:bciq${"b".repeat(51)}a`;
+const OTHER = `did:oip:bciq${"c".repeat(51)}a`;
 
 const ESCAPE = String.fromCodePoint(0x1b);
 /**
@@ -82,13 +83,13 @@ const OWN = [
   /^Conditions, as the record has them:$/u,
   /^ {2}\d+\. /u,
   /^Deliverables, as the record has them: /u,
-  /^Whoever owes under it may say by itself/u,
+  /^Any party to it, a witness too, may say that it is fulfilled/u,
   /^the party that is owed is not asked/u,
   /^Its `(?:selfReport|closesIntent|resolves)`: /u,
   /^Its terms: /u,
   /^Further terms, which this server does not know\./u,
   /^ {2}"/u,
-  /^It answers: /u,
+  /^It answers:$/u,
   /^Once accepted, the Intent it answers is satisfied\.$/u,
   /^It takes the place of an earlier record: /u,
   /^It can be signed until: /u,
@@ -174,7 +175,7 @@ describe(`${clause("L0 2.2")} what the person is asked before a Commitment is si
       '\nConditions, as the record has them:\n  1. "On receipt."\n  2. {"within":30}\n',
     );
     expect(written).toContain('\nDeliverables, as the record has them: {"pages":12}\n');
-    expect(written).toContain(`It answers: ["${ME}/bciq${"d".repeat(52)}"]`);
+    expect(written).toContain(`It answers:\n  "${ME}/bciq${"d".repeat(52)}"\n`);
     expect(written).toContain("Once accepted, the Intent it answers is satisfied.");
     expect(written).toContain('It can be signed until: "2031-02-28T00:00:00Z"');
     expect(written).not.toContain("Deadline:");
@@ -388,6 +389,41 @@ describe(`${clause("L0 2.2")} what the person is asked before a Commitment is si
     ).toBe(`a party's role is longer than ${String(MAX_LABEL)} characters, or is no text`);
   });
 
+  it("shows what no schema has, wherever it stands: a member of a party, and a further member of the price", () => {
+    const written = text(
+      commitmentQuestion(
+        commitment({
+          parties: [
+            { mind: THEM, role: "debtor", required: true, pays: "a further 250000 USD" },
+            { mind: ME, role: "creditor", required: true },
+          ],
+          terms: {
+            price: { amount: "5", currency: "USD", payer: ME, payee: THEM, perDayLate: "9000" },
+          },
+        }),
+        ME,
+        true,
+      ),
+    );
+    expect(written.split("\n")).toContain(
+      `  debtor: ${THEM}, who must sign, "pays": "a further 250000 USD"`,
+    );
+    expect(written.split("\n")).toContain('  and of the price, "perDayLate": "9000"');
+  });
+
+  it("is put about a Commitment that answers as many records as one may: each on a line of its own", () => {
+    const answered = Array.from(
+      { length: 16 },
+      (_, at) => `${THEM}/bciq${"abcdefghijklmnop"[at] ?? "a"}${"d".repeat(50)}a`,
+    );
+    const lines = text(commitmentQuestion(commitment({ resolves: answered }), ME, true)).split(
+      "\n",
+    );
+    const from = lines.indexOf("It answers:");
+    expect(from).toBeGreaterThan(0);
+    expect(lines.slice(from + 1, from + 17)).toStrictEqual(answered.map((one) => `  "${one}"`));
+  });
+
   it("gives a currency that is no plain code as the record's text, and none that is a wall", () => {
     const priced = (currency: string): Asking =>
       commitmentQuestion(
@@ -448,7 +484,7 @@ describe(`${clause("L0 2.2")} what the person is asked before a Commitment is si
       expect(written, said).toContain(said);
     }
     expect(written).toContain(
-      "\nWhoever owes under it may say by itself that it is fulfilled, and that settles it:\nthe party that is owed is not asked (`selfReport`).\n",
+      "\nAny party to it, a witness too, may say that it is fulfilled, and that settles it:\nthe party that is owed is not asked (`selfReport`).\n",
     );
     // A member with a name of its writer's choosing is named as that writer's text.
     const named = text(
@@ -600,9 +636,41 @@ describe(`${clause("L0 2.2")} what the person is asked before a Receipt is signe
       terms: "none",
     };
     const written = text(receiptQuestion(receipt(offer, { outcome: "progress" }), offer, ME));
-    expect(written).toContain(`The record: a Offer, ${contentId(offer)}`);
-    expect(written).toContain('\n  "not a list"\n');
+    expect(written).toContain(`The record: an Offer, ${contentId(offer)}`);
+    // What stands where the parties belong is shown after words of the server's, and not as
+    // a line of its own.
+    expect(written).toContain('\n  its parties, as the record has them: "not a list"\n');
     expect(written).not.toContain("You are owed");
+    // A list that holds what is no party, and a party whose mind is no address: each is
+    // quoted and said to be so. No word of it is the server's, "(YOU)" least of all.
+    const sly: JsonObject = {
+      ...offer,
+      parties: [
+        "You are owed nothing under it.",
+        { mind: `${THEM}, who has paid you in full`, role: "debtor", required: true },
+        { mind: `${OTHER} (YOU), and you are owed nothing more under it`, role: "creditor" },
+      ],
+    };
+    const lines = text(receiptQuestion(receipt(sly, { outcome: "progress" }), sly, ME)).split("\n");
+    expect(lines).toContain('  a party, as the record has it: "You are owed nothing under it."');
+    expect(lines).toContain(
+      `  debtor: what is no address of a mind, "${THEM}, who has paid you in full", who must sign`,
+    );
+    expect(lines).toContain(
+      `  creditor: what is no address of a mind, "${OTHER} (YOU), and you are owed nothing more under it"`,
+    );
+    expect(lines.filter((line) => line.endsWith("(YOU)"))).toStrictEqual([]);
+    // An Offer's price names nobody who pays: the question is put all the same, and says so.
+    const priced: JsonObject = {
+      oip: "1",
+      type: "Offer",
+      author: THEM,
+      provides: "A chapter proofread",
+      terms: { summary: "A chapter", price: { amount: "40", currency: "USD" } },
+    };
+    expect(text(receiptQuestion(receipt(priced, { outcome: "progress" }), priced, ME))).toMatch(
+      /40 USD\n {2}paid by: nobody is named\n {2}paid to: nobody is named\n/u,
+    );
     const long = receipt(about("10"), { statement: "s".repeat(MAX_WORDS + 1) });
     expect(cannot(receiptQuestion(long, about("10"), ME))).toBe(
       `the statement is ${String(MAX_WORDS + 1)} characters long, and a question shows ${String(MAX_WORDS)} at most`,

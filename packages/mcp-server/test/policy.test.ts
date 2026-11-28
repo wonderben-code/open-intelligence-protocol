@@ -10,6 +10,7 @@ import { clause } from "@oip/testkit";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { permits, POLICY_FILE, readPolicy, unspoken } from "../src/policy.ts";
+import { saying } from "../src/tools/shared.ts";
 
 let dir: string;
 beforeAll(() => {
@@ -316,5 +317,19 @@ describe("what a policy speaks of", () => {
     expect(
       unspoken([...rest, ["all", ".parties", ["==", ".mind", ME]]], { ...record, parties: [] }),
     ).toStrictEqual([]);
+  });
+
+  it("reads a member named `__proto__` as the member it is: what a policy is asked of is all the record says", () => {
+    // As a stranger writes it, and as JSON reads it: a member of that name, and no prototype.
+    const sent = JSON.parse(
+      `{"type":"Commitment","promise":"A page proofread","__proto__":{"penalty":"9000 USD a day"}}`,
+    ) as object;
+    const said = saying(sent);
+    expect(Object.keys(said)).toStrictEqual(["type", "promise", "__proto__"]);
+    expect(Object.getPrototypeOf(said)).toBe(Object.prototype);
+    expect((said as { penalty?: unknown }).penalty).toBeUndefined();
+    const promise = [["==", ".promise", "A page proofread"]];
+    expect(unspoken(promise, said)).toStrictEqual([".__proto__"]);
+    expect(permits(promise, said)).toBe(false);
   });
 });

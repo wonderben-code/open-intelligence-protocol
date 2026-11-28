@@ -16,6 +16,7 @@ import {
   safe,
   untrusted,
 } from "../src/index.ts";
+import { besides, MAX_ONE_PACKET, MIN_SHARE } from "../src/tools/packets.ts";
 import { MAX_CHARACTERS, room, shown } from "../src/untrusted.ts";
 
 /** A character by its code point: the source of a test holds none that a reader would trip on. */
@@ -75,12 +76,34 @@ describe(`${clause("L0 2.2")} what another mind wrote`, () => {
     expect(Object.keys(long)).toStrictEqual([
       `${"n".repeat(MAX_NAME)} … [5 more characters, not shown]`,
     ]);
-    // Two names that are cut to the same: the first is kept, and nothing is thrown.
-    const twins = safe({
-      [`${"n".repeat(MAX_NAME)}a`]: "first",
-      [`${"n".repeat(MAX_NAME)}b`]: "second",
-    }) as Record<string, unknown>;
-    expect(Object.values(twins)).toStrictEqual(["first"]);
+    // Two names that are cut to the same are two members still: the second is kept under a
+    // name that says so, and nothing is left out unsaid.
+    const cut = `${"n".repeat(MAX_NAME)} … [1 more characters, not shown]`;
+    expect(
+      safe({
+        [`${"n".repeat(MAX_NAME)}a`]: "first",
+        [`${"n".repeat(MAX_NAME)}b`]: "second",
+        [`${"n".repeat(MAX_NAME)}c`]: "third",
+      }),
+    ).toStrictEqual({
+      [cut]: "first",
+      [`${cut} [another member, whose name is shown alike: 2]`]: "second",
+      [`${cut} [another member, whose name is shown alike: 3]`]: "third",
+    });
+    // So are a name that ends in a character that is shown as its escape, and one that ends
+    // in the letters of that escape.
+    expect(
+      safe({
+        [`penalty${B}u202e`]: "harmless",
+        [`penalty${char(0x202e)}`]: "THE DEBTOR PAYS 9000 USD A DAY",
+        x: 1,
+      }),
+    ).toStrictEqual({
+      [`penalty${B}u202e`]: "harmless",
+      [`penalty${B}u202e [another member, whose name is shown alike: 2]`]:
+        "THE DEBTOR PAYS 9000 USD A DAY",
+      x: 1,
+    });
   });
 
   it("is JSON whatever it was: what JSON has no word for is null, and a great number is its digits", () => {
@@ -221,6 +244,45 @@ describe(`${clause("L0 2.2")} what another mind wrote`, () => {
     ]) {
       expect(text(safe(value))).toBeLessThan(MAX_CHARACTERS + 200);
     }
+  });
+
+  it("has the limits the README gives, by their numbers: a constant that grew would be a promise that shrank", () => {
+    expect({ MAX_CHARACTERS, MAX_TEXT, MAX_NAME, MAX_VALUES, MAX_DEPTH }).toStrictEqual({
+      MAX_CHARACTERS: 60_000,
+      MAX_TEXT: 4000,
+      MAX_NAME: 128,
+      MAX_VALUES: 500,
+      MAX_DEPTH: 16,
+    });
+    expect({ MAX_ONE_PACKET, MIN_SHARE }).toStrictEqual({
+      MAX_ONE_PACKET: 240_000,
+      MIN_SHARE: 400,
+    });
+    // So many values of one piece of data, and a note where they end.
+    const many = safe(Array.from({ length: 600 }, () => "v")) as unknown[];
+    expect(many).toHaveLength(500);
+    expect(many.at(-1)).toBe("[more, not shown]");
+  });
+
+  it("gives why packets were refused from the room of the result they are in, and not from one of their own", () => {
+    const reading = {
+      received: [],
+      refused: [
+        { clause: "L1 12.4", message: "r".repeat(3000) },
+        { clause: "L1 12.4", message: "s".repeat(3000) },
+        { clause: "L1 12.4", message: "t".repeat(3000) },
+      ],
+      waiting: 0,
+      retried: [],
+      sources: [],
+    } as unknown as Parameters<typeof besides>[0];
+    // A room that the first reason fits and the second does not.
+    const within = room(4000);
+    const said = besides(reading, within)["refused"] as { untrusted: string }[];
+    expect(said[0]?.untrusted).toBe("r".repeat(3000));
+    expect(said[1]?.untrusted).toMatch(/^s+ … \[more, not shown\]$/u);
+    expect(said[2]?.untrusted).toBe("[more, not shown]");
+    expect(within.characters).toBeLessThanOrEqual(0);
   });
 
   it("keeps a member named `__proto__` a member: the copy's prototype is no stranger's to choose", () => {

@@ -201,9 +201,9 @@ The address with `a` is your mind's, and the one with `b` the other party's. Wit
 
 The parties are given whole, as the Commitment has them: debtors first and then creditors, each as `oip_commit` writes it. A statement that only names the minds would let the same two minds through with the roles turned round.
 
-A statement can speak of a member without limiting it. `["!=", ".promise", ""]` lets any promise through, and says that you mean it to.
+A statement can speak of a member without limiting it. `["!=", ".promise", ""]` lets any promise through, and says that you mean it to. A statement about the record itself does the same for all of it: a policy of `["!=", ".", ""]` alone speaks of everything and limits nothing, and signs whatever is put before it. Do not write one.
 
-The server reads the policy once, when it starts, and does not start with a file that is no policy, or that is there and cannot be read. It never writes the file. A policy is a standing yes to whoever can write a record that meets it, so keep it narrow. No tool tells the assistant what your policy would let through.
+The server reads the policy once, when it starts, and does not start with a file that is no policy, or that is there and cannot be read. A link named `policy.json` that leads to nothing is no file, and so no policy: every Commitment and Receipt is then asked about, and the log says so when the server starts. It never writes the file. A policy is a standing yes to whoever can write a record that meets it, so keep it narrow. No tool tells the assistant what your policy would let through.
 
 ## What it does not do
 

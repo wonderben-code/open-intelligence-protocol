@@ -6,7 +6,7 @@
 
 The review was read-only. It proved its findings with probes it ran through MCP, in both eras of the protocol, and says of every claim whether it ran it or read it. It planted 41 faults, one at a time. This file records every finding and what was done about it. Nothing was waived: a finding is **fixed**, or it is **queued** with where it goes, or it is **left open** and said to be in the threat model.
 
-A review of the fixes is owed before the milestone closes: see [Still owed](#still-owed).
+A second review, of the fixes, followed: see [The review of the fixes](#the-review-of-the-fixes). What is owed before the milestone closes is under [Still owed](#still-owed).
 
 ## Verdict
 
@@ -68,6 +68,36 @@ Also from the report: the changeset marked `@oip/cli` as a patch while four expo
 | F43 | A state is accepted for years | `late.test.ts`: stands for ten minutes |
 | F64 | `oip_inbox` returns 100 by default | `strangers.test.ts`: hides no other sender's packet (25 wait, 20 are shown) |
 
+## The review of the fixes
+
+**Reviewed:** 21 November 2026 · **Diff:** the fixes, `fab9c29..0064a78` · by a fresh agent given the first report, this record, ADR-0035, the threat model and the diff.
+
+The second review ran the first reviewer's nine probes again, wrote six of its own, compared `countsForEach` with `countsFor` over 165 judgements, and planted 62 faults. It says of every claim whether it ran it or read it.
+
+**Verdict:** "Not ready to merge yet, and close. The four High findings of the first review are closed, and I rate nothing new High. I could not get a Commitment, a Receipt or a Delegation signed without a question or a policy, and for every valid record the question holds every member that is signed, on lines the stranger cannot break."
+
+Of the first review's findings it found fifteen closed, noted or open as said, and six closed in part: S6, S8, S9, S11, S12 and S19, with S20. What was left of each is among its own findings below. [ADR-0039](../../docs/adr/0039-what-the-second-review-of-the-mcp-server-changed.md) has what the fixes to them decided.
+
+| Id | Severity | Finding | What was done |
+| --- | --- | --- | --- |
+| E1 | Medium | The example policies sign the same deal with the roles turned round: a statement about something in a member spoke of the whole member | **Fixed.** A policy speaks of what a statement selects, or something it is in, and of nothing beside it. The three examples give the parties whole, and a test takes each and fails if the roles turned round are let through. The README says that a policy permits any number of such records |
+| E2 | Medium | `resolves` goes round the check on an Offer | **Fixed.** Every Intent and Offer a Commitment names in `resolves` must be its author's and stand open, as the Offer it takes up must |
+| E3 | Medium | A co-signature for a Commitment that is not its writer's, or is past its expiry | **Fixed.** Refused before the question: where no signature counts for the mind named as author, where the author is no party and signs for none, and where the time it can be signed until has passed |
+| E4 | Medium | The budget of a result is not one, and does not count what is written | **Fixed.** One room for a result, shared by all of it, counting each text as JSON writes it, each number, each name and a place for every value. A made-up role is cut at 64 characters. Tests measure the text of whole results of `oip_inbox`, `oip_find` and `oip_status` |
+| E5 | Medium | A sender whose packets fill the room is shown alone | **Fixed.** Each sender that waits has a share of a result's room |
+| E6 | Medium | Packets are noted as shown before anyone has been shown them | **Fixed, as far as a server can know.** A packet is noted when the next call comes. A server that starts anew shows it again, and the call after a reading says how many packets that reading showed and how to list them again. MCP gives a server no word that a result arrived: a host that gave up on a result and calls again is told of it, and is not shown the packets unasked |
+| E7 | Medium | A text can stand out of sight in the question | **Fixed.** A run of blanks of any kind is counted, in every member. Variation selectors and the combining grapheme joiner are escapes, in the question and under `untrusted`. Look-alikes of the quotation mark are escapes in a member shown as JSON |
+| E8 | Medium | `oip_inbox { packet }` does not read a packet whole | **Fixed.** Each text is given as long as it is, in four times the room, and `at` reads a longer packet's text on, a piece at a time |
+| E9 | Medium | A record that names 64 other addresses is judged without its parties' logs | **Fixed on the branch of M10**, where the reader of `Dealings` is made anew: the parties, the author and the signers are fetched first. It reaches this package when the branches are merged |
+| E10 | Low | The question says "whoever owes" may say a Commitment with `selfReport` is fulfilled. Any party may | **Fixed.** "Any party to it, a witness too" |
+| E11 | Low | An error says the path of a local network's directory | **Fixed.** It is a path as the mind's directory is |
+| E12 | Low | Two members whose names are shown alike: the second is dropped, with no note | **Fixed.** Both are kept, the second under a name that says so |
+| E13 | Low | An Offer's conditions are neither carried into the Commitment nor shown | **Fixed.** They are the Commitment's, and the question shows them. Its `summary` and `quantity` are the Offer's own, and are not carried |
+| E14 | Low | A Receipt's question about a record that is no Commitment: a line with no words of the server's, a `mind` of free text, no question about an Offer with a price | **Fixed.** Each such line begins with the server's words, what is no address is quoted and said to be none, and a price that names nobody says so |
+| E15 | Low | Five `resolves` cannot be asked about; an address is "67 characters long"; "a Offer"; a directory named `oip` is taken out of every sentence | **Fixed**, all four. What a Commitment answers is shown a record to a line |
+| E16 | Note | A link to nothing is no policy; `[["!=", ".", ""]]` permits everything; four things read and not run | **Said, and one fixed.** The README says both. The two lines `main` writes at start are printable now. A reason a packet was refused for shares the result's room, and is not shown once the room is spent: a test holds that now, and the mailbox gives a refusal once. A Receipt's question shows how its record stands, and a yes given within ten minutes counts whatever the record became since: left as it is, and said here |
+| E17 | Medium | Nine defences that no test holds | **Fixed.** A member of a party and a further member of the price (Q07, Q08); `terms.type` and `terms.author` (P08); `saying` with `__proto__`, and a policy through it (W10); the limits by their numbers (B03, B11); the reasons' room (B08); a list that ends where the room does (B12); a packet read by its ID is noted (B10). W10, B08 and B10 were planted again and fail their tests |
+
 ## What the review did not reach
 
 - A real host. How Claude Desktop or Claude Code shows a question is not known here. The lines S1 forged were in the text the server sends, so that finding did not depend on a host.
@@ -76,5 +106,5 @@ Also from the report: the changeset marked `@oip/cli` as a patch while four expo
 
 ## Still owed
 
-- **A review of the fixes**, by a fresh agent given the report and the diff of the fixes.
+- **A third review**, of the fixes to the review of the fixes, by a fresh agent, until a review finds nothing that changes an answer.
 - **The mutation score** of `@oip/mcp-server` (85% or more).

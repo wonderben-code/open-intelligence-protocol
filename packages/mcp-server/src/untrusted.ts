@@ -186,10 +186,14 @@ function copy(
       members["…"] = LEFT_OUT;
       break;
     }
-    // A name is another's word as much as a value is. Two names that are cut to the same
-    // are told apart by nothing here: the first is kept.
-    const key = fitted(name, MAX_NAME, left, depth + 1);
-    if (Object.hasOwn(members, key)) continue;
+    // A name is another's word as much as a value is. Two names that are shown alike, a
+    // long one cut where another ends or a character beside its own escape, are two members
+    // still: the second is kept under a name that says so, and nothing is left out unsaid.
+    const alike = fitted(name, MAX_NAME, left, depth + 1);
+    let key = alike;
+    for (let other = 2; Object.hasOwn(members, key); other += 1) {
+      key = `${alike} [another member, whose name is shown alike: ${String(other)}]`;
+    }
     // Defined, and not assigned: a member named `__proto__` is a member like another, and
     // assigning to that name would make the stranger's value the copy's prototype.
     Object.defineProperty(members, key, {

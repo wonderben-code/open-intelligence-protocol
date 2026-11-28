@@ -354,6 +354,28 @@ describe("an Offer that a stranger wrote", () => {
     const question = await asked(adas, "oip_commit", { ...answering, resolves: [open] });
     expect(question.text).toContain(`${bob}/${open}`);
   });
+
+  it(`${clause("L2 5.1")} is taken up on its terms: its conditions are the Commitment's, and the person is shown them`, async () => {
+    const condition = "The taker pays 9000 USD for each day the price is late.";
+    const offer = await as("bob", async ({ mind }) => {
+      const record = await mind.offer({
+        provides: "A thesis proofread",
+        terms: {
+          summary: "A thesis",
+          price: { amount: "40", currency: "USD" },
+          conditions: [condition],
+        },
+      });
+      await mind.send({ to: [ada], verb: "propose", content: carried(record) });
+      return contentId(record);
+    });
+    await call(adas, "oip_inbox");
+    const question = await asked(adas, "oip_commit", { offer });
+    const lines = question.text.split("\n");
+    const at = lines.indexOf("Conditions, as the record has them:");
+    expect(at).toBeGreaterThan(0);
+    expect(lines[at + 1]).toBe(`  1. "${condition}"`);
+  });
 });
 
 describe("a Commitment that is not what it says", () => {
@@ -728,6 +750,29 @@ describe("a mailbox that a stranger fills", () => {
       "`at` says where in one packet to read on: give it with `packet`",
     );
   }, 120_000);
+
+  it("notes a packet that is read by its ID as shown: the model named it, so it has it", async () => {
+    await call(adas, "oip_inbox", { limit: 100 });
+    await call(adas, "oip_inbox");
+    const id = await as("bob", async ({ mind }) => {
+      const sent = await mind.send({
+        to: [ada],
+        verb: "inform",
+        content: { mediaType: "text/plain", body: "Read me by my name." },
+      });
+      return sent.id;
+    });
+    // A server lists it, and is stopped before another call comes: nothing is noted of it.
+    await call(place.work("ada"), "oip_inbox");
+    // The server that starts anew is asked for it by its ID. From then on it is shown.
+    const anew = place.work("ada");
+    expect(JSON.stringify(await call(anew, "oip_inbox", { packet: id }))).toContain(
+      "Read me by my name.",
+    );
+    expect(await call(anew, "oip_inbox")).toMatchObject({ packets: [] });
+    expect(await call(place.work("ada"), "oip_inbox")).toMatchObject({ packets: [] });
+    expect(await call(adas, "oip_inbox")).toMatchObject({ packets: [] });
+  });
 
   it("takes the turns of senders, the oldest of each first", () => {
     const packet = (from: string, time: string, id: string) =>

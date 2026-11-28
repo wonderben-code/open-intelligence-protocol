@@ -22,7 +22,7 @@
  *   breaks the line, moves a cursor, turns the text round or hides.
  */
 
-import { contentId } from "@oip/core";
+import { contentId, isMindAddress } from "@oip/core";
 import { asciiJson, jsonText } from "@oip/local";
 
 import { type JsonObject, printable, withoutQuoteLookalikes, withoutRuns } from "./text.ts";
@@ -116,8 +116,9 @@ function priceOf(price: unknown, named: (mind: unknown) => string, lead: string)
     CODE.test(currency)
       ? `${lead}: ${sum} ${currency}`
       : `${lead}: ${sum}, counted in what the record calls ${asciiJson(currency)}`,
-    `  paid by: ${named(payer)}`,
-    `  paid to: ${named(payee)}`,
+    // An Offer's price names nobody: who pays is whoever takes it up.
+    `  paid by: ${payer === undefined ? "nobody is named" : named(payer)}`,
+    `  paid to: ${payee === undefined ? "nobody is named" : named(payee)}`,
     ...Object.entries(more).map(
       ([name, member]) =>
         `  and of the price, ${asciiJson(name)}: ${shown(member, "a member of the price")}`,
@@ -125,23 +126,30 @@ function priceOf(price: unknown, named: (mind: unknown) => string, lead: string)
   ];
 }
 
-/** A mind, as a question names it. */
+/**
+ * A mind, as a question names it: by its address, and marked where it is
+ * the person's own. What stands where an address belongs and is none is
+ * its writer's text: it is quoted and said to be no address, so that no
+ * word of it reads as the server's, "(YOU)" least of all.
+ */
 const namer =
   (self: string) =>
   (mind: unknown): string =>
-    typeof mind === "string"
+    isMindAddress(mind)
       ? mind === self
-        ? `${line(mind)} (YOU)`
-        : line(mind)
-      : shown(mind, "the name of a mind");
+        ? `${mind} (YOU)`
+        : mind
+      : `what is no address of a mind, ${shown(mind, "the name of a mind")}`;
 
 /** The parties of a record, as lines: none where it names none. */
 function partiesOf(parties: unknown, named: (mind: unknown) => string): string[] {
   if (parties === undefined) return [];
   // What is no list of parties is shown as the record has it: nothing of a record is passed over.
-  if (!Array.isArray(parties)) return [`  ${shown(parties, "the parties")}`];
+  if (!Array.isArray(parties)) {
+    return [`  its parties, as the record has them: ${shown(parties, "the parties")}`];
+  }
   return (parties as readonly unknown[]).map((party) => {
-    if (!isObject(party)) return `  ${shown(party, "a party")}`;
+    if (!isObject(party)) return `  a party, as the record has it: ${shown(party, "a party")}`;
     const { mind, role, required, ...more } = party;
     const extra = Object.entries(more).map(
       ([name, member]) => `, ${asciiJson(name)}: ${shown(member, "a member of a party")}`,
@@ -176,7 +184,7 @@ function termsOf(terms: unknown, named: (mind: unknown) => string): string[] {
   if (selfReport === true) {
     lines.push(
       "",
-      "Whoever owes under it may say by itself that it is fulfilled, and that settles it:",
+      "Any party to it, a witness too, may say that it is fulfilled, and that settles it:",
       "the party that is owed is not asked (`selfReport`).",
     );
   } else if (selfReport !== undefined && selfReport !== false) {
@@ -272,7 +280,14 @@ export function commitmentQuestion(record: JsonObject, self: string, cosigning: 
       `  ${typeof promise === "string" ? words(promise, "the promise") : shown(promise, "the promise")}`,
       ...termsOf(terms, named),
       ...(Array.isArray(resolves) && resolves.length > 0
-        ? ["", `It answers: ${shown(resolves, "what it answers")}`]
+        ? [
+            "",
+            // Each on a line of its own: a Commitment may answer sixteen records.
+            "It answers:",
+            ...(resolves as readonly unknown[]).map(
+              (one) => `  ${shown(one, "a record it answers")}`,
+            ),
+          ]
         : resolves === undefined || Array.isArray(resolves)
           ? []
           : ["", `Its \`resolves\`: ${shown(resolves, "what it answers")}`]),
@@ -363,7 +378,7 @@ export function receiptQuestion(
       ...restOf(receipt, RECEIPT_SAID),
       "",
       // Which record, so that two that read alike are told apart.
-      `The record: a ${typeof type === "string" ? line(type) : "record"}, ${contentId(about)}`,
+      `The record: ${typeof type === "string" ? `${/^[AEIOU]/iu.test(type) ? "an" : "a"} ${line(type)}` : "a record"}, ${contentId(about)}`,
       ...(typeof author === "string" ? [`  written by: ${named(author)}`] : []),
       ...(stands === undefined ? [] : [`  it stands now as: ${line(stands)}`]),
       ...partiesOf(parties, named),

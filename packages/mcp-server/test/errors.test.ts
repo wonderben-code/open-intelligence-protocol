@@ -54,6 +54,23 @@ describe("a call that failed", () => {
     ).toStrictEqual({ error: "a directory of this machine/notes.txt cannot be read" });
     // A place that is no place, an empty one or the root, takes nothing out of a sentence.
     expect(failed(new UsageError("a / b"), ["", "/"]).said).toStrictEqual({ error: "a / b" });
+    // The directory of a network of this machine is a path as the others are, and is not
+    // taken for the mind's own because its name is the longest.
+    const network = "/srv/alice-smith-private/demo-network";
+    expect(
+      failed(
+        new UsageError(
+          `no network is running from ${network}: start one with \`oip demo\`, in another terminal`,
+        ),
+        [dir, home, network],
+      ).said,
+    ).toStrictEqual({
+      error:
+        "no network is running from a directory of this machine: start one with `oip demo`, in another terminal",
+    });
+    expect(
+      failed(new UsageError(`there is no mind in ${dir}`), [dir, home, network]).said,
+    ).toStrictEqual({ error: "there is no mind in the mind's directory" });
   });
 
   it("is written as text that nothing in it can reorder: the result a model reads, and a line of the log", () => {

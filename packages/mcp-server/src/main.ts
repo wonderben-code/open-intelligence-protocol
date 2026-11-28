@@ -123,16 +123,19 @@ export function main(
     host.once("SIGINT", stop);
     host.once("SIGTERM", stop);
     log(
-      `oip-mcp ${VERSION}: serving the mind of ${dir}. ${
-        policy.commit === undefined && policy.receipt === undefined
-          ? "Every Commitment and every Receipt is confirmed by the person."
-          : "A Commitment or a Receipt is confirmed by the person unless policy.json permits it."
-      }`,
+      // The directory is the person's own word, and a line of a log is printed as any other.
+      printable(
+        `oip-mcp ${VERSION}: serving the mind of ${dir}. ${
+          policy.commit === undefined && policy.receipt === undefined
+            ? "Every Commitment and every Receipt is confirmed by the person."
+            : "A Commitment or a Receipt is confirmed by the person unless policy.json permits it."
+        }`,
+      ),
     );
     return undefined;
   } catch (error) {
     if (error instanceof UsageError) {
-      log(`oip-mcp: ${error.message}`);
+      log(printable(`oip-mcp: ${error.message}`));
       return 2;
     }
     if (error instanceof TypeError && "code" in error) {

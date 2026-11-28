@@ -381,9 +381,9 @@ export class Relay {
    * Has the outbox try again what no endpoint of a requester took, and
    * says what it gave up. An answer the outbox holds no more for a requester
    * that did not take it will not arrive: it expired, or the requester's
-   * endpoint now refuses it for what it is. The tool ran, and its Receipt is
-   * on the bridged mind's feed. The answer is said to be lost, and is not
-   * counted as if it had arrived.
+   * endpoint now refuses it for what it is. The tool ran, and where the call
+   * was made under a Commitment its Receipt is on the bridged mind's feed.
+   * The answer is said to be lost, and is not counted as if it had arrived.
    */
   async #retry(): Promise<void> {
     try {

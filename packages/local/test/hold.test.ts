@@ -3,11 +3,20 @@
 
 /** One process at a time for a piece of work in a directory. */
 
-import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { hold, HOLD_STALE_MS, UsageError } from "../src/index.ts";
 
@@ -118,6 +127,47 @@ describe("a hold on a directory", () => {
     next.release();
     expect(next.held).toBe(false);
     expect(existsSync(file)).toBe(false);
+  });
+
+  it("is not lost by a touch that fails once: it is lost when it was not touched for as long as makes it another's to take", () => {
+    const dir = fresh();
+    const file = join(dir, "serve.hold");
+    const mine = hold(dir, "serve.hold", "relays");
+    const mark = readFileSync(file, "utf8");
+    // What stands at the file's place cannot be read as a file, this once.
+    rmSync(file);
+    mkdirSync(file);
+    mine.beat();
+    expect(mine.held).toBe(true);
+    // The next touch finds the file as it was, and the hold is this process's still.
+    rmSync(file, { recursive: true });
+    writeFileSync(file, mark);
+    aged(file, 20_000);
+    mine.beat();
+    expect(mine.held).toBe(true);
+    expect(Date.now() - statSync(file).mtimeMs).toBeLessThan(5000);
+    // A hold that cannot be touched for half a minute is another's to take: it is not known
+    // to be this one's any more.
+    rmSync(file);
+    mkdirSync(file);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.now() + HOLD_STALE_MS - 1000);
+      mine.beat();
+      expect(mine.held).toBe(true);
+      vi.setSystemTime(Date.now() + 1000);
+      mine.beat();
+      expect(mine.held).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+    // Let go, it leaves nothing of its own behind: the next start is not told of a process
+    // that is not there.
+    rmSync(file, { recursive: true });
+    writeFileSync(file, mark);
+    mine.release();
+    expect(existsSync(file)).toBe(false);
+    hold(dir, "serve.hold", "relays").release();
   });
 
   it("is lost where its file is removed, and says so", () => {

@@ -156,6 +156,12 @@ describe("what a policy speaks of", () => {
       [{ terms: { ...record.terms, penalty: "9000 USD" } }, ".terms.penalty"],
       [{ terms: { price: { ...record.terms.price, also: 1 } } }, ".terms.price.also"],
       [{ ext: { "com.example.autopay": {} } }, ".ext"],
+      // A member with nothing in it is a member the record has, and a policy that is silent
+      // on it has not spoken of it.
+      [{ ext: {} }, ".ext"],
+      [{ resolves: [] }, ".resolves"],
+      [{ terms: { ...record.terms, conditions: [] } }, ".terms.conditions"],
+      [{ terms: { ...record.terms, deliverables: {} } }, ".terms.deliverables"],
       [{ supersedes: `${THEM}/bciq${"c".repeat(52)}` }, ".supersedes"],
       [{ resolves: [`${THEM}/bciq${"c".repeat(52)}`] }, ".resolves"],
       [{ closesIntent: true }, ".closesIntent"],
@@ -184,6 +190,41 @@ describe("what a policy speaks of", () => {
     ]);
     // The record itself, by one comparison, is all of it.
     expect(unspoken([["==", ".", record]], record)).toStrictEqual([]);
+    // Two statements, of which one selects something the other selects something in: the
+    // whole is spoken of, whichever of the two comes first.
+    const amount = ["<=", ".terms.price.amount", "50"];
+    const all = ["==", ".terms.price", record.terms.price];
+    const others = [
+      ["==", ".promise", record.promise],
+      ["==", ".parties", record.parties],
+    ];
+    expect(unspoken([...others, amount, all], record)).toStrictEqual([]);
+    expect(unspoken([...others, all, amount], record)).toStrictEqual([]);
+    // And three deep, where the one that ends higher comes between two that go further in.
+    expect(
+      unspoken(
+        [...others, amount, ["==", ".terms", record.terms], ["==", ".terms.price.payer", ME]],
+        record,
+      ),
+    ).toStrictEqual([]);
+    // A statement of a part is asked of the record as a statement of the whole is: without
+    // its proofs. One that says the record is not this very record, or is a Commitment, holds
+    // for a signed copy by its second half, and has spoken of nothing but the type.
+    const itself = [
+      [
+        "or",
+        [
+          ["not", ["==", ".", record]],
+          ["==", ".type", "Commitment"],
+        ],
+      ],
+    ];
+    expect(unspoken(itself, record)).toStrictEqual([".parties", ".promise", ".terms"]);
+    expect(unspoken(itself, { ...record, proof: [{ type: "DataIntegrityProof" }] })).toStrictEqual([
+      ".parties",
+      ".promise",
+      ".terms",
+    ]);
     // Inside a connective a statement speaks as it does outside one.
     const nested = [
       ["not", ["==", ".promise", ""]],

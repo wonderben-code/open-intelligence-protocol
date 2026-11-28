@@ -315,8 +315,11 @@ function unreached(value: JsonValue, at: Path, spoken: Spoken | undefined): Path
  * conditions has not spoken of the second, and one that names each party's
  * mind has not spoken of their roles.
  */
-export function unspoken(statements: readonly JsonValue[], record: JsonValue): string[] {
-  if (!isObject(record)) return [];
+export function unspoken(statements: readonly JsonValue[], given: JsonValue): string[] {
+  if (!isObject(given)) return [];
+  // Without its proofs, as the evaluator reads a record (Layer 1, 11.3): whether a statement
+  // holds for a part is asked of the same record as whether it holds for the whole.
+  const { proof: _, ...record } = given;
   const spoken = treeOf(statements.flatMap((statement) => speaksOf(statement, record)));
   // A statement of the whole record speaks of all of it.
   if (spoken.ends) return [];

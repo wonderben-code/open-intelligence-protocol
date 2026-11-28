@@ -220,6 +220,8 @@ The faults of the third review that survived it and change an answer are those o
 
 Found when the third review of the MCP server was merged in, and no finding of a review of the gateways: the packets that wait for a gateway were put in order by the time of the reading and then by `created`, which the sender writes. The MCP server's reviewer found that order in its mailbox, where a sender put its packets before another's with it. `Arrivals` now notes the place the mailbox gave each packet in a reading (`nth`), and `inOrderOfArrival` of `@oip/local` orders by the reading's time and that place. A gateway deals with what has been tried less often first, and within that the oldest: the oldest is now the mailbox's to say.
 
+And found when the fourth review of the MCP server was merged in: the time a packet was kept with, which that order went by, is the evaluation time of its sender's signature (core 9.3). A sender whose clock is ahead moved it forward, and a proof the mind had seen before moved it back. A kept packet has the moment of its reading since, read on the gateway's own clock, one for all that a reading finds. `inOrderOfArrival` orders by that moment and by the place the mailbox gave, and `Arrivals` notes both ([ADR-0044](../../docs/adr/0044-what-the-fourth-review-of-the-mcp-server-changed.md), decision 4).
+
 ## The fourth review
 
 A fourth review followed, as owed: a fresh agent given the third report, this record and the diff of its fixes (`31e7adb..f495c70`), for both gateways, the client and what they rest on. It ran every probe the third reviewer left, and planted 61 faults.

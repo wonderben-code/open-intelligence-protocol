@@ -4,6 +4,7 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { formatTimestamp } from "@oip/core";
 import { clause } from "@oip/testkit";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -26,6 +27,8 @@ interface Read {
     from: string;
     sealed: boolean;
     time: string;
+    read?: string;
+    nth?: number;
     packet: { purpose: { verb: string }; content: Record<string, unknown> };
   }[];
   readonly refused: unknown[];
@@ -158,6 +161,37 @@ describe("oip send and oip inbox", () => {
     await new Promise((resolve) => setTimeout(resolve, 5));
     expect((await place.oip(["inbox", "--dir", bob])).code).toBe(0);
     expect(readFileSync(join(bob, "records", `${id}.json`), "utf8")).toBe(before);
+  });
+
+  it(`${clause("L1 12.4")} lists what is kept in the order it came: by the moment of each reading and the place the mailbox gave, and by no text and no name`, async () => {
+    await read(bob);
+    const send = async (text: string): Promise<string> =>
+      (
+        (await place.oip(["send", bobMind, "--text", text, "--dir", ada, "--json"])).json() as {
+          id: string;
+        }
+      ).id;
+    // Three packets that one reading finds, on a whole second by this machine's clock, and a
+    // fourth that the next reading finds nine tenths of a second on.
+    const second = BigInt(Math.floor(Date.now() / 1000)) * 1_000_000_000n;
+    const first = [await send("One."), await send("Two."), await send("Three.")];
+    const one = await place.oip(["inbox", "--dir", bob], { clock: { now: () => second } });
+    expect(one.out).toContain("3 new packets.");
+    const fourth = await send("Four.");
+    const later = second + 900_000_000n;
+    await place.oip(["inbox", "--dir", bob], { clock: { now: () => later } });
+    const [whole, tenths] = [formatTimestamp(second), formatTimestamp(later)];
+    // As text the later moment sorts first, and the names of the files are in no order.
+    expect(tenths < whole).toBe(true);
+    const all = (await read(bob, "--all")).received.filter(({ id }) =>
+      [...first, fourth].includes(id),
+    );
+    expect(all.map(({ id, nth, read: moment }) => [id, nth, moment])).toStrictEqual([
+      [first[0], 0, whole],
+      [first[1], 1, whole],
+      [first[2], 2, whole],
+      [fourth, 0, tenths],
+    ]);
   });
 
   it(`${clause("L1 12.6")} sends in the clear when told to, and says so on both sides`, async () => {

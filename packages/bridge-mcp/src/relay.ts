@@ -328,7 +328,7 @@ export class Relay {
     this.#dir = opened.home.dir;
     this.#bridged = bridged;
     this.#edges = edges;
-    this.#arrivals = new Arrivals(opened, this.#dir);
+    this.#arrivals = new Arrivals(opened, this.#dir, edges.clock);
     this.#calls = new Store(join(this.#dir, "calls"));
     this.#passedOver = new Store(join(this.#dir, "revocations"));
   }

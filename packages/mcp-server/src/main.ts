@@ -141,7 +141,7 @@ export function main(
     }
     if (error instanceof TypeError && "code" in error) {
       // What `parseArgs` says of arguments it does not know.
-      log(`oip-mcp: ${error.message}. \`oip-mcp --help\` shows what it takes`);
+      log(printable(`oip-mcp: ${error.message}. \`oip-mcp --help\` shows what it takes`));
       return 2;
     }
     throw error;

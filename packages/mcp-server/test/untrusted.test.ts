@@ -18,7 +18,7 @@ import {
 } from "../src/index.ts";
 import { MAX_PENDING, MAX_TURNS } from "../src/readings.ts";
 import { besides, MAX_AT, MAX_ONE_PACKET } from "../src/tools/packets.ts";
-import { MAX_CHARACTERS, room, shown } from "../src/untrusted.ts";
+import { MAX_CHARACTERS, room, shown, WHOLE } from "../src/untrusted.ts";
 
 /** A character by its code point: the source of a test holds none that a reader would trip on. */
 const char = (code: number): string => String.fromCodePoint(code);
@@ -77,6 +77,19 @@ describe(`${clause("L0 2.2")} what another mind wrote`, () => {
     expect(Object.keys(long)).toStrictEqual([
       `${"n".repeat(MAX_NAME)} … [5 more characters, not shown]`,
     ]);
+    // A packet that is read by its ID is read whole, the names of its members too: a name of
+    // a sentence, a screen of blanks and another sentence is given to its last word, with
+    // nothing in it that hides.
+    const sentence = `note${" ".repeat(1500)}AND the creditor pays 500000 USD${char(0x202e)}`;
+    const whole = safe({ [sentence]: true }, room(), WHOLE) as Record<string, unknown>;
+    expect(Object.keys(whole)).toStrictEqual([
+      `note${" ".repeat(1500)}AND the creditor pays 500000 USD${B}u202e`,
+    ]);
+    // Within the room of its result, as a text is.
+    const tight = safe({ [sentence]: true }, room(400), WHOLE) as Record<string, unknown>;
+    expect(Object.keys(tight)).toHaveLength(1);
+    expect(Object.keys(tight)[0]?.endsWith(" … [more, not shown]")).toBe(true);
+    expect(JSON.stringify(tight).length).toBeLessThan(420);
     // Two names that are cut to the same are two members still: the second is kept under a
     // name that says so, and nothing is left out unsaid.
     const cut = `${"n".repeat(MAX_NAME)} … [1 more characters, not shown]`;

@@ -367,7 +367,7 @@ export class Relay {
       ...(bridged.extension ? { extensions: [OIP_EXTENSION] } : {}),
     };
     const dir = opened.home.dir;
-    this.#arrivals = new Arrivals(opened, dir);
+    this.#arrivals = new Arrivals(opened, dir, edges.clock);
     this.#tasks = new Store(join(dir, "tasks"));
     this.#questions = new Store(join(dir, "questions"));
     this.#contexts = new Store(join(dir, "contexts"));

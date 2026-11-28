@@ -171,7 +171,7 @@ export class Front {
     this.#options = options;
     const dir = join(options.opened.home.dir, "front");
     this.#book = new Book(dir);
-    this.#arrivals = new Arrivals(options.opened, dir);
+    this.#arrivals = new Arrivals(options.opened, dir, options.clock);
     this.#swept = options.clock.now();
   }
 

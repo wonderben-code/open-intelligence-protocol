@@ -83,11 +83,11 @@ OIP_CHROMIUM=installed pnpm exec vitest run --project @oip/explorer   # and thos
 
 The tests in a browser are skipped unless `OIP_CHROMIUM` is set: to the path of a Chromium, or to `installed` for the one Playwright installed (`pnpm --filter @oip/explorer exec playwright-core install chromium`).
 
-| Where      | What                                                                                                            |
-| ---------- | --------------------------------------------------------------------------------------------------------------- |
-| `src/oip/` | What a page shows, laid out from what the client found: a mind, a feed, the minds an indexer lists, the reasons |
-| `src/ui/`  | The pages                                                                                                       |
-| `demo/`    | `pnpm explorer:demo`, and the carrying the tests share with it                                                  |
-| `test/`    | The layouts against real services in the process, the site in Chromium, and the site under Lighthouse           |
+| Where      | What                                                                                                                                      |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/oip/` | What a page shows, laid out from what the client found: a mind, a feed, the minds an indexer lists, the reasons                           |
+| `src/ui/`  | The pages                                                                                                                                 |
+| `demo/`    | `pnpm explorer:demo`, and the carrying the tests share with it                                                                            |
+| `test/`    | The layouts against real services in the process, each part of a page against a view, the site in Chromium, and the site under Lighthouse |
 
-Lighthouse scores the start page and the page of the services at 95 or more for performance, accessibility and best practices (`test/lighthouse.test.ts`).
+Lighthouse scores the start page and the page of the services at 95 or more for performance, accessibility and best practices (`test/lighthouse.test.ts`). The pages that show a mind are held by axe, the engine Lighthouse runs for accessibility: the walk in Chromium runs it on every page it shows, in the light scheme and the dark, and on a mind's page with its feed at 320 pixels (`test/browser.test.ts`).

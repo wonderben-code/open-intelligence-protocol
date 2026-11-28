@@ -4,7 +4,7 @@
 
 [BUILD.md](../../BUILD.md), Section 7, asks for a fresh review at the end of each milestone, by an agent whose only context is the repository, the specification and the milestone's diff. M11 had one. It was read-only, reproduced each finding in the built site in Chromium, and planted 42 faults, one at a time.
 
-This file records every finding and what was done about it. Nothing was waived: a finding is **fixed**, or it is **open** and said to be, with what is owed.
+This file records every finding and what was done about it. Nothing was waived: every finding is **fixed**, in whole or in the part its row says.
 
 ## Verdict
 
@@ -35,8 +35,8 @@ This file records every finding and what was done about it. Nothing was waived: 
 | X10 | Medium | Reading a feed is unbounded in the page | **Fixed.** A press reads 20 records, "Read 20 more" reads on, "Stop" stops, and leaving the page ends the reading |
 | X11 | Medium | "It has no profile that counts now" where Layer 1, 16.4 gives one | **Fixed.** A mind whose location record names no profile has the latest one its feed publishes shown, once the feed is read |
 | X12 | Medium | Reasons that do not name the clauses that ask for the thing; no test ties a reason to what it stands beside | **Fixed.** The reasons name the clauses the review found missing, a collective's log has a reason of its own, and a table in `why.test.ts` holds each reason to its clauses and each status to the reason of its record's type |
-| X13 | Medium | Lighthouse scores only the two pages with nothing on them | **Open.** Owed: the pages that matter scored, or held by axe as the review did by hand |
-| X14 | Medium | The last acceptance criterion is held by origin only; the policy and the referrer are held by no test | **Open.** Owed: a test of every request's URL, of the Content Security Policy and of the referrer |
+| X13 | Medium | Lighthouse scores only the two pages with nothing on them | **Fixed.** The walk in a browser runs axe, the engine Lighthouse runs, on every page it shows: the start page, the services after a refusal and after they were kept, the listing, a mind's page before and after its feed is read with everything on it opened, a wrong address, a collective, a mind nobody knows and a page that is none. Each in the light scheme and the dark, and a mind's page with its feed at 320 px too. Lighthouse stays for the two pages a reader meets first, and for performance |
+| X14 | Medium | The last acceptance criterion is held by origin only; the policy and the referrer are held by no test | **Fixed.** The walk keeps each request whole. Requests to the site are for its own files, with no query. Requests to the services are of the four kinds Layer 1 names, about the minds the walk looked at and the indexer's own. None says where it comes from. A second tab reads the policy as written and tries what it forbids: the browser refuses each, and says by which rule. Each part of a page is rendered from a view whose every member is unlike every other (`views.test.tsx`), and the walk meets a wrong address that is there to be seen, a refused setting, a feed read once however often its button is pressed, and a mind whose log does not verify |
 | X15 | Medium | At 320 px the mind's page scrolls sideways | **Fixed.** Keys are a list of cards |
 | X16 | Medium | A screen reader is told nothing of a wrong address or of a lookup that ended well | **Fixed.** Both are announced, and the buttons that ask keep the focus |
 | X17 | Medium | The demo window follows redirects | **Fixed.** It hands a service's redirect to the page and fetches nothing for it |
@@ -57,7 +57,9 @@ This file records every finding and what was done about it. Nothing was waived: 
 
 ## Planted faults
 
-32 of the review's 42 faults survived the tests the milestone had. The fixes above came with tests of their own. The survivors have not been planted again one by one: that is owed, with X13 and X14, which are where the gravest of them were (a page that tells its own host every address looked at, and a page with no Content Security Policy).
+32 of the review's 42 faults survived the tests the milestone had. They were planted again once the fixes were in, each as the code now has it, with others of the same kind beside them: 52 in the components, 9 in the modules that make a view, 17 in a browser. All are killed but two that change nothing: a failure's message read from one member or another that hold the same text.
+
+Planting them found one thing more, which no finding of the review named. A feed with two valid entries at one place is verified up to the entry before them, and no further (Layer 1, 10.3). The page said "N more stand at a place the feed had filled already", and called a feed whose first place has two entries empty. It now says how many stand at which place, that nothing tells which the mind stands by, and that the feed is verified no further.
 
 ## What the review did not reach
 
@@ -69,6 +71,5 @@ This file records every finding and what was done about it. Nothing was waived: 
 
 ## Still owed
 
-- **X13 and X14**, and the review's surviving faults planted again.
 - **A review of the fixes**, by a fresh agent given the report and the diff of the fixes.
 - Nothing for the mutation score beyond `src/oip/`, which is a layout of what the client verified.

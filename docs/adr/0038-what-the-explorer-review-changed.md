@@ -28,6 +28,10 @@ An independent review reproduced five breaks of that promise in the built site. 
 
 8. **The demo window carries nothing its page did not ask.** It hands a service's redirect to the page and fetches nothing for it. It ends on a signal with its network stopped and removed.
 
+9. **The pages are held to what they promise by tests that would fail without it.** The walk in a browser keeps each request whole, reads the page's policy and tries what it forbids, and asks of each request whether it says where it comes from. Each part of a page is rendered from a view whose every member is unlike every other, and its text is read.
+
+10. **The pages that show something are held by axe.** Lighthouse scores the two pages a reader meets before choosing a service. The walk runs `axe-core` on every page it shows, in both colour schemes, and on a mind's page with its feed at the width of a phone. `axe-core` is a development dependency of the Explorer, pinned to the version Lighthouse brings, so the lockfile gains no package. It is the engine Lighthouse itself runs for accessibility, is licensed under MPL-2.0, and is in nothing that is shipped. The test runs it in the page as a debugger would: the page's policy would not let the site load it.
+
 ## Consequences
 
 - A listing can be shorter than what an indexer named: a profile that the chosen services cannot verify is left out, and the page says so.

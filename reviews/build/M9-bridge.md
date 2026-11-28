@@ -185,10 +185,11 @@ CodeQL reported 22 alerts on the same run, in code of M2 to M11. They are not ye
 
 M9 was pushed to its own branch on 28 November, once `pnpm run ci` had passed with these fixed. Its run on GitHub started no job: "The job was not started because your account is locked due to a billing issue." No job of this repository has run since 22 November. So the TCK and the other jobs that only GitHub runs have not yet tried the fixes.
 
+Review D also found that Layer 0 did not say which verb answers a request that waited until it was too old. It does now (2.1 and 3.1; OEP-0006, item 11): `error`, with no call made and no Receipt signed. Both gateways did that already, and their tests cite the clauses.
+
 ## Still owed
 
 - **The findings above that are open or partly fixed**: C7, the last case of C8 and D10.
-- **A sentence of Layer 0** on the verb that answers a request a gateway could not act on before it expired. Both gateways answer `error`, and the specification does not say (review D).
 - **A third review**, of the fixes to the reviews of the fixes, by a fresh agent, until a review finds nothing that changes an answer.
 - **The mutation score** of the M9 packages (85% or more).
 - **The A2A TCK and the `containers` job** green on GitHub, once the account's lock is lifted (it is Eks's to lift: see PROGRESS). With the 404 gone, the TCK will run its requests for the first time, and may find more.

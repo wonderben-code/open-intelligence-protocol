@@ -54,6 +54,8 @@ A gateway that bridges an MCP server (2.1) writes a profile with a capability fo
 
 10. **Must a gateway publish every Receipt?** Layer 2, 10.2 says a party SHOULD publish the Receipts it authors. A gateway for A2A agents signs a Receipt for every task that ends (3.1), about the request that began it. In the bridged mind's feed, each would say in public and for good who asked which agent for something, when, and how it ended. The requester asked the agent, and did not ask for that.
 
+11. **Which verb answers a request that a gateway could not act on in time?** A gateway holds a request while the MCP server or the agent is away, and while it reads the feeds it reads before it acts. A packet says until when an answer is waited for (`expires`, Layer 1, 12.1). 2.1 and 3.1 do not say what a gateway does with a request that has passed that time. The two reference gateways answer with verb `error`. A second gateway, written from the text, might answer `decline`, as if it had judged the request, or make the call for a requester that has stopped waiting, or say nothing.
+
 ## Specification
 
 Each item is a change to `spec/layer-0-bridge.md`, made in the same commits as the code. Item 4 changes `spec/layer-1-mind-network.md` too.
@@ -77,6 +79,7 @@ Each item is a change to `spec/layer-0-bridge.md`, made in the same commits as t
    - The Commitment a request is made under is the first of its `context.refs` that names a Commitment under which the bridged mind is a debtor and the requester, or the mind the request was sent for, is a creditor, and whose status is `accepted` or `overdue`. A gateway MAY look at the first eight references only.
    - A gateway that signs a Receipt for a call returns it with the result: the content of the packet has two parts, the result first and the Receipt second.
 10. **A Receipt about no Commitment need not be published (1.4).** A gateway brings a Receipt to the mind whose request it is about. It SHOULD publish a Receipt about a Commitment, as a party does (Layer 2, 10.2), and MAY leave unpublished a Receipt about a request made under no Commitment.
+11. **A request that expires before the gateway acts (2.1, 3.1).** A gateway makes no call, and passes nothing on to an agent, for a request whose `expires` has passed, with the allowance of Layer 1, 12.4, by the time it could act. It answers with a packet with verb `error` and `replyTo` set to the request's content ID, which says that nothing was asked of the server or the agent. A gateway for A2A agents signs no Receipt for such a request: it observed no task.
 
 ## Rationale and alternatives
 
@@ -151,7 +154,7 @@ For item 7, a mind that has retired among the positive cases, `retired`, with th
 
 `assuranceOf` of `@oip/web`, in `packages/web/src/assurance.ts` (items 2 and 3), and the campaign of the differential tests that found the difference: `packages/conformance/test/differential.delegation.test.ts`.
 
-`Capability` of `@oip/schema`, in `packages/schema/src/records/net.ts` (item 4). `@oip/bridge-mcp`, in `packages/bridge-mcp` (items 4 to 6, and 9: `relay.ts` and `json.ts`). `@oip/bridge-a2a`, in `packages/bridge-a2a` (item 10: `relay.ts`). `Mind.holdRevocations` and `Mind.delegationsStand` of `@oip/client` (item 9).
+`Capability` of `@oip/schema`, in `packages/schema/src/records/net.ts` (item 4). `@oip/bridge-mcp`, in `packages/bridge-mcp` (items 4 to 6, and 9: `relay.ts` and `json.ts`). `@oip/bridge-a2a`, in `packages/bridge-a2a` (items 10 and 11: `relay.ts`). Item 11 for MCP is in `relay.ts` of `@oip/bridge-mcp`. `Mind.holdRevocations` and `Mind.delegationsStand` of `@oip/client` (item 9).
 
 ## Open questions
 
@@ -159,6 +162,7 @@ For item 7, a mind that has retired among the positive cases, `retired`, with th
 2. **How a bridged mind enters into a Commitment.** 2.1 speaks of "any Commitment it entered into" and does not say how a gateway comes to sign one. The reference gateway signs none by itself: its operator signs for the bridged mind, with the mind's own directory. A convention by which a requester proposes a Commitment for one call, in words the gateway can check, would let a gateway enter into it unasked. It is left for a later proposal.
 3. **One entry of a feed.** A verifier that works out an assurance level needs one entry of the gateway's feed, which the profile names by its content ID. Layer 1, 13.1 serves a feed page by page from its start, and an object by its content ID, and an entry is no object. The reference client reads pages until it has the entry, and gives up where it stops reading a feed (10,000 entries): a mind whose attestation lies further on reads as `claimed`. A way to ask a home for one entry by its content ID would end that. It is left for a later proposal, with a place to fetch a checkpoint from (10.5), which 13.1 does not name either.
 4. **A gateway that is a collective.** 1.1 and 1.2 say a gateway and a bridged mind are key-controlled minds. 1.3 does not ask a verifier to check it, and neither implementation does: a mind that a collective attests is `bridged`. Whether a verifier should check, and what a collective's custody of a bridged mind's keys would mean, is left open.
+5. **Revocations in a long feed.** Before it acts for a delegate, a gateway reads the feed of the delegation's author for Revocations (item 9). Layer 1, 13.1 serves a feed page by page from its start, so the whole feed is read for the few entries that matter. The reference client stops reading a feed at 10,000 entries, and the reference gateway declines a request that rests on a delegation of a mind whose feed is longer: it cannot tell whether the delegation stands. A way to ask a home for the entries of one `objectType` would end that, as would a way to ask for one entry (question 3). It is left for a later proposal.
 
 ## Copyright
 

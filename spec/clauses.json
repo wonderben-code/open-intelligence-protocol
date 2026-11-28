@@ -567,7 +567,7 @@
         "MUST NOT": 1,
         "MUST": 1
       },
-      "digest": "20417324e5aac4c9d0c232a9e7bc57eb1a8b48aede1b310bcfdcfde428eb3c83"
+      "digest": "2cbd5ebc9944377553379da6630dd7e27e93a6f099a4b7b1490c013c9a935548"
     },
     {
       "id": "L0 2.2",
@@ -589,7 +589,7 @@
       "summary": "A2A agents as participants. A gateway bridging an A2A agent fetches its Agent Card from `/.well…",
       "level": "none",
       "keywords": {},
-      "digest": "6e872cbe3504cdfb686588ad718fab5571feaacd22d427604c93dc1d9f7340d4"
+      "digest": "a1b3c4966e521c5e01ecd6614900a82372355ce66f7a6ed797d4b1d913415983"
     },
     {
       "id": "L0 3.2",

@@ -35,6 +35,8 @@ The gateway **attests** the mind with an `Entry` in its own feed (Layer 1, Secti
 
 An input schema, a call's arguments and a tool's result are JSON as MCP has it, and a record cannot hold all such JSON: a record has no number with a fraction, and limits on its strings and its depth (core 1.1, 1.2 and 1.9). Each of the three is carried as it is where the record can hold it, and otherwise as its JSON text, which is a string. A gateway MUST take the `body` of a request in either form, and a requester does the same for a result. JSON text in which an object has a member name twice is no call, and neither is text with a number that a reader of double-precision numbers reads as another number than is written, or as none that is finite: two readers could take such text for two different calls. A result that a packet has no room for (core 1.6) is not returned: the gateway answers with verb `error`, and says that the tool ran. A gateway MAY leave an input schema out of a profile, and leaves out those the profile has no room for.
 
+A gateway makes no call for a request whose `expires` has passed, with the allowance of Layer 1, 12.4, by the time it could act: because the server was away, or a feed it reads first could not be read. It answers with a packet with verb `error` and the same `replyTo`, which says that no call was made.
+
 2.2. **OIP as an MCP server.** An **OIP MCP server** gives an MCP host a mind. It MUST expose tools with these names and behaviour, and MAY expose more:
 
 | Tool | Behaviour |
@@ -66,6 +68,8 @@ The server MUST keep signing keys outside the model's context, MUST present pack
 | `input-required`, `auth-required` | Packet with verb `request` to the requester |
 | Artifact | Delivered content; evidence of kind `uri` or `hash` |
 | `contextId` | Session |
+
+A gateway passes no request on to an agent once the request's `expires` has passed, with the allowance of Layer 1, 12.4. It answers with a packet with verb `error` and `replyTo` set to the request's content ID, which says that the agent was not asked, and signs no Receipt: it observed no task.
 
 3.2. **OIP minds as A2A agents.** A host MAY publish an A2A Agent Card for a mind it serves, generated from the mind's Participant profile (capabilities as skills, each capability's `summary` also serving as the skill's `name` where no shorter name exists), with an A2A interface endpoint that the host translates into OIP packets. A2A defines one well-known Agent Card per origin, so a host serving many minds publishes each card at a URL of its own and lists it in the mind's Participant `interfaces`. The Participant profile maps onto an Agent Card but is not a superset of one: the host supplies the card's version, interfaces and default modes.
 

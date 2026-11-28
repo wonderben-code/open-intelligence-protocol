@@ -850,7 +850,7 @@ describe("a call of a tool", () => {
     await answers("amina");
   });
 
-  it("is not made for a request that waited until it was too old, and the requester is told so", async () => {
+  it(`${clause("L0 2.1", "L1 12.4")} is not made for a request that waited until it was too old, and the requester is told so with verb \`error\``, async () => {
     const id = await call("amina", "echo", { text: "Too late." });
     // By its own word, it waits ten minutes at most.
     const brief = await call("amina", "echo", { text: "Sooner." }, { expiresIn: 600 });

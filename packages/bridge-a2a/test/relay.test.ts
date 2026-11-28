@@ -1519,7 +1519,7 @@ describe("a pass that cannot do all of its work", () => {
     expect(await inbox()).toHaveLength(2);
   });
 
-  it(`${clause("L1 12.4")} tells a requester whose request expired before the agent could be reached, and does not ask the agent for what nobody waits for`, async () => {
+  it(`${clause("L0 3.1", "L1 12.4")} tells a requester whose request expired before the agent could be reached, with verb \`error\`, and does not ask the agent for what nobody waits for`, async () => {
     const request = await send(bridged, "translate", { expiresIn: 60 });
     lexis.down = true;
     try {
@@ -1535,7 +1535,13 @@ describe("a pass that cannot do all of its work", () => {
     // Ten minutes on, the request has expired, with the allowance.
     const later = { now: () => BigInt(Date.now() + 600_000) * 1_000_000n };
     const did = await relay(LEXIS, { clock: later });
-    expect(did).toMatchObject({ passed: [], sent: [{ verb: "error", to: amina }], open: 0 });
+    // Nothing was observed, and no Receipt is signed of it.
+    expect(did).toMatchObject({
+      passed: [],
+      sent: [{ verb: "error", to: amina }],
+      receipts: [],
+      open: 0,
+    });
     expect(lexis.tried).toBe(tried);
     // It waits no more.
     expect(new Store<JsonObject>(join(agentDir(LEXIS), "pending")).all()).toStrictEqual([]);

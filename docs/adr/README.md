@@ -37,6 +37,7 @@ An ADR records a decision that is hard to reverse: what was decided, why, and wh
 | [0031](0031-the-mcp-gateway.md)                         | The gateway for MCP servers                                                   |
 | [0034](0034-what-the-gateway-reviews-changed.md)        | What the reviews of the gateways changed                                      |
 | [0036](0036-what-the-second-gateway-reviews-changed.md) | What the reviews of the gateways' fixes changed                               |
+| [0040](0040-nodes-own-scrypt-on-node.md)                | On Node, a passphrase is stretched with Node's own scrypt                     |
 
 ## Writing one
 

@@ -242,6 +242,7 @@ The backup is sealed with a passphrase of its own, which `oip` asks for. Keep it
 
 ## Where next
 
+- [Concepts](concepts.md): the ideas you have just used, each defined once.
 - [The `oip` command](../../packages/cli/README.md): every command, the mind's directory, passphrases and keys.
 - [The MCP server](../../packages/mcp-server/README.md): give an assistant such as Claude the use of a mind, with a question to you before anything is signed.
 - [The client library](../../packages/client/README.md): do all of the above from your own program.

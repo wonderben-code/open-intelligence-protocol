@@ -16,7 +16,7 @@ This branch is `m8-mcp-server`. It is stacked on `m7-cli`, `m6-client`, `m5-serv
 | M5. Servers | `m5-servers`, pushed | Yes, see below | Green | Reviews, the mutation score, the review record |
 | M6. Client and keystore | `m6-client` | Yes, see below | Green | Reviews, the mutation score, the review record |
 | M7. The `oip` command | `m7-cli`, pushed | Yes, see below | Green | Reviews, the mutation score, the review record |
-| M8. The MCP server | `m8-mcp-server` | Yes, see below | To run | A fifth review, of the fixes to what the fourth found ([the record](reviews/build/M8-mcp-server.md)), and the mutation score. A look at it in Claude Desktop needs Eks |
+| M8. The MCP server | `m8-mcp-server`, pushed | Yes, see below | Green here; GitHub runs no job for now (see below) | A fifth review, of the fixes to what the fourth found ([the record](reviews/build/M8-mcp-server.md)), and the mutation score. A look at it in Claude Desktop needs Eks |
 
 Reviews are made by fresh agents, which were not to be had between 19 and 21 November (a usage limit). The build went on with what does not need them.
 

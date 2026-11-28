@@ -152,6 +152,10 @@ A fourth review followed: a fresh agent given the third report, this record and 
 | I10 | Low      | Nine sentences that were not so, in the threat model, this record, `PROGRESS.md`, ADR-0042 and the README | **Fixed.** Each says what is so. ADR-0042 is not edited: ADR-0044 says which of its sentences it corrects |
 | I11 | Note     | A sender shown once waits behind every address never shown. A model in a new conversation cannot know whether the packets of the call before reached anyone. `unspoken` read a part with the record's proofs on. `MUSD` is a plain code. A few characters show nothing and are in no class. Two servers shared one name for a file they rename. One line of the log was not made printable | The third, the last two and the tool's description: **fixed**. The others are **said**, in the README and the threat model |
 
+### Planted again, after the fourth review
+
+After the fixes, 36 faults were planted one at a time in the committed code: the reviewer's survivors that a caller can reach, and one or more for each decision of ADR-0044. 34 were killed by the tests as they stood. Two survived, and each has a test now and is killed by it: the look-alikes of a quotation mark were not escaped in a name, where what is left of them in ASCII is two apostrophes; and the `oip` command's listing could be sorted by the text of each packet's time, since in the test that order and the order of arrival were the same.
+
 ## What the review did not reach
 
 - A real host. How Claude Desktop or Claude Code shows a question is not known here. The lines S1 forged were in the text the server sends, so that finding did not depend on a host.

@@ -168,6 +168,43 @@ describe("oip send and oip inbox", () => {
     expect((await place.oip(["inbox", "--all", "--dir", bob])).out).toContain(", not sealed\n");
   });
 
+  it(`${clause("L1 12.2")} carries data as JSON, beside what it says or alone: what a gateway reads as a call`, async () => {
+    const call = { tool: "search", arguments: { query: "leases", limit: 3 } };
+    const sent = await place.oip([
+      ...["send", bobMind, "--verb", "request", "--data", JSON.stringify(call)],
+      ...["--dir", ada, "--json"],
+    ]);
+    expect(sent.code).toBe(0);
+    const { packet } = sent.json() as { packet: { content: unknown } };
+    expect(packet.content).toStrictEqual({ mediaType: "application/json", body: call });
+    // With words, the words come first.
+    await place.oip(["send", bobMind, "--text", "As asked.", "--data", "[1,2]", "--dir", ada]);
+    const { received } = await read(bob);
+    expect(received.map(({ packet: got }) => got.content)).toStrictEqual([
+      { mediaType: "application/json", body: call },
+      {
+        parts: [
+          { mediaType: "text/plain", body: "As asked." },
+          { mediaType: "application/json", body: [1, 2] },
+        ],
+      },
+    ]);
+    // A person is told that there is data, and a program has it.
+    const shown = await place.oip(["inbox", "--all", "--dir", bob]);
+    expect(shown.out).toContain("  content    application/json: --json has it\n");
+    // What is no JSON, or JSON that no record holds, is not sent.
+    for (const [data, said] of [
+      ["{tool: search}", "--data is not JSON a record holds: "],
+      ['{"by":0.25}', "--data is not JSON a record holds: "],
+      ['{"a":1,"a":2}', "--data is not JSON a record holds: "],
+    ] as const) {
+      const refused = await place.oip(["send", bobMind, "--data", data, "--dir", ada]);
+      expect(refused.code, data).toBe(2);
+      expect(refused.err, data).toContain(said);
+    }
+    expect((await read(bob)).received).toStrictEqual([]);
+  });
+
   it(`${clause("L1 12.5")} shows what a packet says as data: nothing in it reaches the terminal as a control`, async () => {
     // Text that would clear the screen, and write another sender's name over the line before it.
     const escape = String.fromCodePoint(0x1b);
@@ -215,7 +252,10 @@ describe("oip send and oip inbox", () => {
     const before = (await read(bob, "--all")).kept;
     for (const [argv, said] of [
       [["--text", "To nobody."], "send takes the address of each recipient"],
-      [[bobMind], "a packet carries something: say it with --text, or carry a --record"],
+      [
+        [bobMind],
+        "a packet carries something: say it with --text, give it --data, or carry a --record",
+      ],
       [[bobMind, "--text", "x", "--expires-in", "soon"], "soon is no number of seconds"],
       [[bobMind, "--record", join(place.home, "none.json")], "there is no such file to read"],
     ] as const) {

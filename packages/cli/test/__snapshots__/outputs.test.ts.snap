@@ -49,7 +49,7 @@ _oip() {
         fork) flags="--kind --host --terms --acknowledge --dir --json --get --help --version" ;;
         resolve) flags="--aliases --local --network --out --dir --json --get --help --version" ;;
         find) flags="--want --tag --kind --limit --local --network --dir --json --get --help --version" ;;
-        send) flags="--text --record --verb --goal --reply-to --thread --expires-in --unsealed --dir --json --get --help --version" ;;
+        send) flags="--text --data --record --verb --goal --reply-to --thread --expires-in --unsealed --dir --json --get --help --version" ;;
         inbox) flags="--all --listen --dir --json --get --help --version" ;;
         intent) flags="--want --deadline --budget --currency --require --audience --expires --for --authority --charter --publish --send-to --dir --json --get --help --version" ;;
         offer) flags="--provides --summary --price --currency --delivery-by --quantity --condition --answers --capability --audience --expires --for --authority --charter --publish --send-to --dir --json --get --help --version" ;;

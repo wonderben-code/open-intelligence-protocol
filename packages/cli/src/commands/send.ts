@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { carried, type Message } from "@oip/client";
+import { type JsonValue, parseJson } from "@oip/core";
 
 import { withMind } from "@oip/local";
 
@@ -15,6 +16,11 @@ export const send: Command = {
   positionals: "<address>...",
   flags: {
     text: { type: "string", value: "text", describes: "What to say, as plain text" },
+    data: {
+      type: "string",
+      value: "json",
+      describes: "Data to carry, as JSON a record holds: sent as application/json",
+    },
     record: {
       type: "string",
       multiple: true,
@@ -52,9 +58,22 @@ export const send: Command = {
     if (to.length === 0)
       throw new UsageError("send takes the address of each recipient: did:oip:…");
     const text = one(given, "text");
+    const data = one(given, "data");
     const records = many(given, "record");
-    if (text === undefined && records.length === 0) {
-      throw new UsageError("a packet carries something: say it with --text, or carry a --record");
+    if (text === undefined && data === undefined && records.length === 0) {
+      throw new UsageError(
+        "a packet carries something: say it with --text, give it --data, or carry a --record",
+      );
+    }
+    let body: JsonValue | undefined;
+    if (data !== undefined) {
+      // A packet is a record, and holds the JSON a record holds (core, Section 1): no fraction.
+      const parsed = parseJson(data);
+      if (!parsed.ok) {
+        const [{ message, clause }] = parsed.issues;
+        throw new UsageError(`--data is not JSON a record holds: ${message} (${clause})`);
+      }
+      body = parsed.value;
     }
     const seconds = one(given, "expires-in");
     if (seconds !== undefined && !/^[1-9][0-9]{0,5}$/u.test(seconds)) {
@@ -67,6 +86,7 @@ export const send: Command = {
       const { mind } = opened;
       const parts = [
         ...(text === undefined ? [] : [{ mediaType: "text/plain", body: text }]),
+        ...(body === undefined ? [] : [{ mediaType: "application/json", body }]),
         ...records.map((named) => carried(recordOf(opened, named, "the record"))),
       ];
       const [first = { mediaType: "text/plain", body: "" }, ...more] = parts;

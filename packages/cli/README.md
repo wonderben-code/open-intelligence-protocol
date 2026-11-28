@@ -124,6 +124,7 @@ A record is named by the content ID of one the mind holds, or by a file that hol
 The directory and everything in it is readable by its owner alone.
 
 - **A command is one short run, so what the mind holds is written down.** A record held at the end of one command is held again at the start of the next. With each is kept when the mind first obtained each of its proofs. That is evidence the proof existed then (core 9.4), and for most proofs the only evidence there is: a Commitment signed under a delegation that has since expired or been revoked still counts, because the mind can show it came before.
+- **A packet carries words, data or records.** `oip send` takes `--text` for plain text, `--data` for JSON, which is sent as `application/json`, and `--record` for a record. The JSON is what a record holds (core, Section 1): a number in it is whole. `oip inbox` shows text and names records, and says of data that `--json` has it.
 - **A mailbox gives a packet once.** `oip inbox` keeps each packet it reads under `inbox/` before it shows it, and `--all` shows them again.
 - **Keep the directory where nobody else can write.** Whoever can write `records/` can date a proof before a revocation, and whoever can write `config.json` chooses the resolvers the mind believes.
 

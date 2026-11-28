@@ -17,19 +17,51 @@
  * path of a Chromium, or to `installed` for the one Playwright installed.
  */
 
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { LOCAL, type Network, startNetwork } from "@oip/cli";
 import { NETWORK_FILE } from "@oip/local";
 import { Stage, tell, type Told } from "@oip/translation-demo";
+import type { AxeResults } from "axe-core";
 import { type Browser, chromium, type Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { buildSite, serveTo, SITE } from "../demo/window.ts";
 
 const CHROMIUM = process.env["OIP_CHROMIUM"];
+
+/**
+ * axe, as source. The test runs it in the page as a debugger would: it is
+ * no part of the site, and the page's policy would not let the site load it.
+ */
+const AXE = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
+
+/**
+ * What axe finds wrong with a page as it stands, in the light scheme and in
+ * the dark: each rule that is broken, with the elements that break it.
+ * Lighthouse scores the pages a reader meets first (`lighthouse.test.ts`).
+ * The pages that show a mind are held here, by the engine Lighthouse runs.
+ */
+async function wrongWith(page: Page): Promise<string[]> {
+  const found: string[] = [];
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.evaluate(`${AXE}\n;undefined`);
+    const { violations } = await page.evaluate(() =>
+      (window as unknown as { axe: { run: () => Promise<AxeResults> } }).axe.run(),
+    );
+    for (const { id, nodes } of violations) {
+      found.push(
+        `${colorScheme}: ${id}: ${nodes.map(({ target }) => target.join(" ")).join(", ")}`,
+      );
+    }
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+  return found;
+}
 
 /** The address of a mind that nobody knows of. */
 const UNKNOWN = `did:oip:bciq${"a".repeat(52)}`;
@@ -122,6 +154,7 @@ describe.skipIf(CHROMIUM === undefined)("the Explorer in a browser", () => {
       "OIP Explorer",
     );
     expect(await page.textContent("main")).toContain("No resolver is chosen yet.");
+    expect(await wrongWith(page)).toStrictEqual([]);
     expect(new Set(asked)).toStrictEqual(new Set([SITE]));
   });
 
@@ -230,11 +263,13 @@ describe.skipIf(CHROMIUM === undefined)("the Explorer in a browser", () => {
     );
     expect(await page.innerText("main")).not.toContain("Kept");
     expect(await page.evaluate(() => localStorage.length)).toBe(0);
+    expect(await wrongWith(page)).toStrictEqual([]);
     await page.getByLabel("Resolvers, one HTTPS origin to a line").fill(LOCAL.resolver);
     await page.getByLabel("Indexers, one HTTPS origin to a line").fill(LOCAL.indexer);
     await page.getByRole("button", { name: "Keep these" }).click();
     expect(await page.textContent("main")).toContain("Kept, in this browser.");
     expect(await page.title()).toBe("The services to ask · OIP Explorer");
+    expect(await wrongWith(page)).toStrictEqual([]);
   });
 
   it("lists the minds the indexer knows, and each is a way to its page", async () => {
@@ -261,6 +296,7 @@ describe.skipIf(CHROMIUM === undefined)("the Explorer in a browser", () => {
     await page.getByLabel("Only minds that can do what these tags say (optional)").fill("");
     await page.getByRole("button", { name: "List the minds the indexers know" }).click();
     await amina.waitFor();
+    expect(await wrongWith(page)).toStrictEqual([]);
     await amina.click();
     await page.getByRole("heading", { name: "Verified in this browser" }).waitFor();
     expect(page.url()).toBe(`${SITE}/#/mind/${told.cast["amina"] ?? ""}`);
@@ -280,6 +316,7 @@ describe.skipIf(CHROMIUM === undefined)("the Explorer in a browser", () => {
     // The profile's name, which is the mind's own word.
     expect(await page.locator("#said-title + p + dl dd").first().textContent()).toBe("Amina");
     expect(await page.title()).toBe("A mind · OIP Explorer");
+    expect(await wrongWith(page)).toStrictEqual([]);
     // Nothing was asked of the mind's home: the reader has not said to.
     expect(asked).not.toContain(LOCAL.host);
   });
@@ -383,6 +420,26 @@ describe.skipIf(CHROMIUM === undefined)("the Explorer in a browser", () => {
     expect(made.slice(before).filter(({ url }) => url.pathname.endsWith("/feed"))).toHaveLength(1);
   });
 
+  it("has nothing on a mind's page that axe finds wrong, with its feed read and all of it opened, at the width of a desk and of a phone", async () => {
+    // Everything a reader can open is opened: each reason, each record.
+    await page.evaluate(() => {
+      for (const part of document.querySelectorAll("details")) part.open = true;
+    });
+    await page.locator("ol.entries pre").first().waitFor();
+    expect(await page.locator("details:not([open])").count()).toBe(0);
+    expect(await page.locator("ol.entries span.status").count()).toBe(2);
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      expect(await wrongWith(page), `at ${String(width)} px`).toStrictEqual([]);
+      // Nothing is wider than the window: a reader does not scroll sideways to read a line.
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+        `at ${String(width)} px`,
+      ).toBeLessThanOrEqual(0);
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
+  });
+
   it("shows nothing of a mind whose log does not verify, and says what was not met", async () => {
     // A resolver that is not honest: it serves the log with the date of its first event changed,
     // so that the event is no longer the one the address names.
@@ -431,6 +488,7 @@ describe.skipIf(CHROMIUM === undefined)("the Explorer in a browser", () => {
     expect(await page.locator("#address-wrong").innerText()).toContain(
       "That is no address of a mind.",
     );
+    expect(await wrongWith(page)).toStrictEqual([]);
     await page.getByLabel("The address of a mind").fill(told.collective);
     await page.getByRole("button", { name: "Look it up" }).click();
     await page.getByRole("heading", { name: "Verified in this browser" }).waitFor();
@@ -442,14 +500,17 @@ describe.skipIf(CHROMIUM === undefined)("the Explorer in a browser", () => {
     }
     // A collective signs by its members: it has no key of its own.
     expect(main).toContain("A collective signs by its members.");
+    expect(await wrongWith(page)).toStrictEqual([]);
     // Up to here nothing the page did failed, or was refused by its own policy.
     expect(errors).toStrictEqual([]);
     // A mind nobody knows of is said to be unknown, and nothing else is shown.
     await page.goto(`${SITE}/#/mind/${UNKNOWN}`);
     await page.locator("div.failed").waitFor();
     expect(await page.textContent("main")).toContain("This mind could not be shown");
+    const failed = await wrongWith(page);
     await page.goto(`${SITE}/#/elsewhere`);
     await page.getByRole("heading", { name: "No such page" }).waitFor();
+    expect([...failed, ...(await wrongWith(page))]).toStrictEqual([]);
   });
 
   it("sends nothing anywhere but to the services its reader chose, and to the homes it was told to read", () => {

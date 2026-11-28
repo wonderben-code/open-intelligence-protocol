@@ -10,7 +10,8 @@
  * one is signed, unless a policy of theirs permits it (Layer 0, 2.2).
  */
 
-import { contentId, type JsonObject, type JsonValue } from "@oip/core";
+import { systemClock } from "@oip/client";
+import { contentId, type JsonObject, type JsonValue, parseTimestamp } from "@oip/core";
 import { type Opened, refOf, statusOf, UsageError } from "@oip/local";
 import { validateRecordOfType } from "@oip/schema";
 
@@ -269,6 +270,8 @@ type Plan =
         readonly record: JsonObject;
         readonly author: string;
       };
+      /** The Intents and Offers it names in `resolves` besides: each another mind's record, or the mind's own. */
+      readonly answers: readonly { readonly id: string; readonly record: JsonObject }[];
     };
 
 /** Works out what a call would sign. It signs nothing, and changes nothing. */
@@ -319,9 +322,13 @@ function planOf(opened: Opened, given: Given): Plan {
   const who = (value: string, name: string): string =>
     value === "me" ? self : addressOf(value, name);
   const deadline = time(given, "deadline") ?? terms?.deliveryBy;
+  const answers = recordIds(given, "resolves").map((id) => ({
+    id,
+    record: heldOf(opened, id, ["Intent", "Offer"]),
+  }));
   const resolves = [
     ...(offered === undefined ? [] : [refOf(offered.value as unknown as JsonObject)]),
-    ...recordIds(given, "resolves").map((id) => refOf(heldOf(opened, id, ["Intent", "Offer"]))),
+    ...answers.map(({ record }) => refOf(record)),
   ];
   const witnesses = addresses(given, "witnesses", self);
   // What no Commitment may be (Layer 2, 5.1) is said now, and not after the person said yes.
@@ -374,7 +381,37 @@ function planOf(opened: Opened, given: Given): Plan {
     ...(taken === undefined || taking === undefined || offered === undefined
       ? {}
       : { offer: { id: taken, record: taking, author: offered.value.author } }),
+    answers,
   };
+}
+
+/**
+ * Refuses a record of another mind's that a Commitment would rest on,
+ * unless it is its author's and stands open: what a stranger signed in
+ * another's name is nobody's (Layer 2, 7.1), and what was withdrawn is
+ * there no more.
+ *
+ * @param what - What a Commitment does with such a record: `taken up`, or `answered`.
+ */
+async function standsOpen(
+  mind: Opened["mind"],
+  id: string,
+  record: JsonObject,
+  what: { readonly done: string; readonly nothing: string },
+): Promise<void> {
+  // An Intent or an Offer that the mind holds: a record, with a type and an author.
+  const { type, author } = record as { type: string; author: string };
+  if (!(await mind.countsFor(record, author))) {
+    throw new UsageError(
+      `the ${type} ${id} is not its author's: no signature on it counts for the mind it names as its author. ${what.nothing}`,
+    );
+  }
+  const stands = await statusOf(mind, record);
+  if (stands !== "open") {
+    throw new UsageError(
+      `the ${type} ${id} is ${stands ?? "of no status"}: only an ${type} that stands open is ${what.done}`,
+    );
+  }
 }
 
 /**
@@ -489,19 +526,53 @@ export const commit: Tool = {
           },
         };
       }
-      if (plan.doing === "write" && plan.offer !== undefined) {
-        // An Offer is taken up only if it is its author's, and stands open: what a stranger
-        // signed in another's name is nobody's offer (Layer 2, 7.1).
-        const { id, record: offer, author } = plan.offer;
-        if (!(await mind.countsFor(offer, author))) {
+      if (plan.doing === "write") {
+        // An Offer is taken up only if it is its author's, and stands open. So is whatever a
+        // Commitment says it answers: `resolves` names the same Offer as `offer` does, and the
+        // Commitment that either call writes is the same record.
+        if (plan.offer !== undefined) {
+          await standsOpen(mind, plan.offer.id, plan.offer.record, {
+            done: "taken up",
+            nothing: "There is nothing to take up",
+          });
+        }
+        for (const { id, record } of plan.answers) {
+          await standsOpen(mind, id, record, {
+            done: "answered by a Commitment",
+            nothing: "There is nothing for a Commitment to answer",
+          });
+        }
+      } else {
+        // A Commitment another mind wrote is co-signed only if it is that mind's. "Written
+        // by" is what the question says of it, and a name in `author` is not a signature.
+        const { author, parties, expires } = plan.record as {
+          author: string;
+          parties: readonly { mind: string }[];
+          expires?: string;
+        };
+        if (!(await mind.countsFor(plan.record, author))) {
           throw new UsageError(
-            `the Offer ${id} is not its author's: no signature on it counts for the mind it names as its author. There is nothing to take up`,
+            `the Commitment ${plan.id} is not its author's: no signature on it counts for the mind it names as its author. There is nothing to sign beside`,
           );
         }
-        const stands = await statusOf(mind, offer);
-        if (stands !== "open") {
+        // Layer 2, 5.2: its author is a party, or signs for one. One whose author is neither
+        // is never accepted, whoever signs it after.
+        const others = parties.map((party) => party.mind).filter((party) => party !== self);
+        const forOne =
+          others.includes(author) ||
+          (await Promise.all(others.map((party) => mind.countsFor(plan.record, party)))).some(
+            Boolean,
+          );
+        if (!forOne) {
           throw new UsageError(
-            `the Offer ${id} is ${stands ?? "of no status"}: only an Offer that stands open is taken up`,
+            `the Commitment ${plan.id} was written by a mind that is no party to it, and signs for none: it can never be accepted (Layer 2, 5.2)`,
+          );
+        }
+        // core 9.6: a signature made after a record's `expires` counts for nothing.
+        const until = expires === undefined ? undefined : parseTimestamp(expires);
+        if (until !== undefined && (work.where.edges.clock ?? systemClock).now() > until) {
+          throw new UsageError(
+            `the Commitment ${plan.id} could be signed until ${String(expires)}, and that has passed: a signature made now would count for nothing`,
           );
         }
       }

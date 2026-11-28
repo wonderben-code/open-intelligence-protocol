@@ -303,6 +303,19 @@ describe("an Offer that a stranger wrote", () => {
     await expect(toolOf("oip_commit").run(adas, { offer }, ASKING)).rejects.toThrow(
       `the Offer ${offer} is not its author's`,
     );
+    // Named as what a Commitment answers, it is the same Offer: the Commitment that call would
+    // write is the one the call above would. Nobody is asked about it.
+    const answering = {
+      debtors: [bob],
+      creditors: ["me"],
+      promise: "Bob proofreads a chapter",
+      price: { amount: "40", currency: "USD" },
+    };
+    await expect(
+      toolOf("oip_commit").run(adas, { ...answering, resolves: [offer] }, ASKING),
+    ).rejects.toThrow(
+      `the Offer ${offer} is not its author's: no signature on it counts for the mind it names as its author. There is nothing for a Commitment to answer`,
+    );
     // An Offer that is its author's, and has been withdrawn, is not taken up either.
     const withdrawn = await as("bob", async ({ mind }) => {
       const record = await mind.offer({
@@ -322,6 +335,97 @@ describe("an Offer that a stranger wrote", () => {
     await call(adas, "oip_inbox");
     await expect(toolOf("oip_commit").run(adas, { offer: withdrawn }, ASKING)).rejects.toThrow(
       `the Offer ${withdrawn} is withdrawn: only an Offer that stands open is taken up`,
+    );
+    await expect(
+      toolOf("oip_commit").run(adas, { ...answering, resolves: [withdrawn] }, ASKING),
+    ).rejects.toThrow(
+      `the Offer ${withdrawn} is withdrawn: only an Offer that stands open is answered by a Commitment`,
+    );
+    // An Offer of Bob's own that stands open is answered: the person is asked, as before.
+    const open = await as("bob", async ({ mind }) => {
+      const record = await mind.offer({
+        provides: "A chapter proofread",
+        terms: { summary: "A chapter", price: { amount: "40", currency: "USD" } },
+      });
+      await mind.send({ to: [ada], verb: "propose", content: carried(record) });
+      return contentId(record);
+    });
+    await call(adas, "oip_inbox");
+    const question = await asked(adas, "oip_commit", { ...answering, resolves: [open] });
+    expect(question.text).toContain(`${bob}/${open}`);
+  });
+});
+
+describe("a Commitment that is not what it says", () => {
+  const terms = { price: { amount: "400", currency: "USD" } };
+
+  it(`${clause("L2 5.2", "L2 7.1")} is not co-signed where it is not its writer's: the person is not asked about what a stranger signed in another's name`, async () => {
+    const forged = await as("mallory", async ({ mind }) => {
+      const record = await mind.sign({
+        oip: "1",
+        type: "Commitment",
+        author: bob,
+        created: new Date().toISOString().replace(/\.\d+Z$/u, "Z"),
+        parties: [
+          { mind: bob, role: "debtor", required: true },
+          { mind: ada, role: "creditor", required: true },
+        ],
+        promise: "Bob proofreads the thesis",
+        terms: { price: { ...terms.price, payer: ada, payee: bob } },
+      });
+      await mind.send({ to: [ada], verb: "propose", content: carried(record) });
+      return contentId(record);
+    });
+    await call(adas, "oip_inbox");
+    await expect(toolOf("oip_commit").run(adas, { commitment: forged }, ASKING)).rejects.toThrow(
+      `the Commitment ${forged} is not its author's: no signature on it counts for the mind it names as its author. There is nothing to sign beside`,
+    );
+    // One that a mind wrote and signed in its own name, of two others: its author is no party.
+    const outside = await as("mallory", async ({ mind }) => {
+      const record = await mind.sign({
+        oip: "1",
+        type: "Commitment",
+        author: mallory,
+        created: new Date().toISOString().replace(/\.\d+Z$/u, "Z"),
+        parties: [
+          { mind: bob, role: "debtor", required: true },
+          { mind: ada, role: "creditor", required: true },
+        ],
+        promise: "Bob proofreads the thesis, says Mallory",
+        terms: { price: { ...terms.price, payer: ada, payee: bob } },
+      });
+      await mind.send({ to: [ada], verb: "propose", content: carried(record) });
+      return contentId(record);
+    });
+    await call(adas, "oip_inbox");
+    await expect(toolOf("oip_commit").run(adas, { commitment: outside }, ASKING)).rejects.toThrow(
+      `the Commitment ${outside} was written by a mind that is no party to it, and signs for none: it can never be accepted (Layer 2, 5.2)`,
+    );
+  });
+
+  it(`${clause("core 9.6")} is not co-signed once the time it could be signed until has passed: a signature made then counts for nothing`, async () => {
+    const until = new Date(Date.now() + 3_600_000).toISOString().replace(/\.\d+Z$/u, "Z");
+    const brief = await mallorySends({
+      parties: [
+        { mind: mallory, role: "debtor", required: true },
+        { mind: ada, role: "creditor", required: true },
+      ],
+      promise: "A page proofread within the hour",
+      terms: { price: { ...terms.price, payer: ada, payee: mallory } },
+      expires: until,
+    });
+    await call(adas, "oip_inbox");
+    // While it can be signed, the person is asked.
+    const question = await asked(adas, "oip_commit", { commitment: brief });
+    expect(question.text).toContain("It can be signed until:");
+    // Two hours on, it cannot, and nobody is asked.
+    const later = place.work(
+      "ada",
+      {},
+      { clock: { now: () => BigInt(Date.now() + 7_200_000) * 1_000_000n } },
+    );
+    await expect(toolOf("oip_commit").run(later, { commitment: brief }, ASKING)).rejects.toThrow(
+      `the Commitment ${brief} could be signed until ${until}, and that has passed: a signature made now would count for nothing`,
     );
   });
 });

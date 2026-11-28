@@ -195,6 +195,27 @@ const beyondReading = (error: unknown): boolean =>
   error.clause === "implementation limit";
 
 /**
+ * Why the gateway cannot tell whether the delegation a request rests on
+ * stands, where it will not be able to at any later pass either. `undefined`
+ * for any other failure of a reading: the request waits for the next pass.
+ *
+ * One such reading is of what is more than a client reads. Another is of a
+ * Revocation that the delegation's author signed with a key it has since
+ * given up, which the gateway first saw after that (`Mind.holdRevocations`):
+ * it may be the author's own, made while the key was, and a reader that
+ * comes after cannot tell.
+ */
+function cannotTell(error: unknown): string | undefined {
+  if (beyondReading(error)) {
+    return "The gateway cannot tell whether the delegation you ask under stands: the feed of the mind that delegated, or a record it would have to read, is larger than this gateway reads. The tool was not called.";
+  }
+  if (error instanceof OipError && error.code === "invalid-proof" && error.clause === "L1 11.5") {
+    return "The gateway cannot tell whether the delegation you ask under stands: the mind that delegated has published a Revocation of it, signed with a key that mind has since given up, and this gateway first read it after that. A delegation that the mind signs anew is another delegation. The tool was not called.";
+  }
+  return undefined;
+}
+
+/**
  * A stranger's words, quoted so that nothing in them reads as the
  * gateway's: as a string of JSON in ASCII, which no text ends early, turns
  * round or dresses up, and which any record holds.
@@ -387,8 +408,9 @@ export class Relay {
    * where the delegations that say so stand now.
    *
    * @throws What `Mind.holdRevocations` throws, where the feed of a
-   *   delegation's author cannot be read: nothing was shown either way, and
-   *   the request waits.
+   *   delegation's author cannot be read, or a Revocation on it cannot be
+   *   judged: nothing was shown either way, and the request waits or is
+   *   declined (`cannotTell`).
    */
   async #authority(kept: KeptPacket, policy: Policy, tool: string): Promise<string[]> {
     const { from, sentFor } = kept;
@@ -460,19 +482,12 @@ export class Relay {
     try {
       minds = await this.#authority(kept, policy, asked.tool);
     } catch (error) {
-      if (!beyondReading(error)) throw error;
-      // What is more than a client reads is so at the next pass too, and at every pass after
+      const why = cannotTell(error);
+      if (why === undefined) throw error;
+      // What the gateway cannot tell now it cannot tell at the next pass, or at any pass after
       // it. The request is not left to wait until it is too old: it is told now, and why.
       this.#did.declined.push(id);
-      await this.#answer(kept, {
-        state: "answered",
-        verb: "decline",
-        content: [
-          text(
-            "The gateway cannot tell whether the delegation you ask under stands: the feed of the mind that delegated, or a record it would have to read, is larger than this gateway reads. The tool was not called.",
-          ),
-        ],
-      });
+      await this.#answer(kept, { state: "answered", verb: "decline", content: [text(why)] });
       return;
     }
     if (!allows(policy, asked.tool, minds)) {

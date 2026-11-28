@@ -52,6 +52,19 @@ export interface VerifiedFeed {
   readonly equivocation: readonly FeedEntry[];
   /** The values given that are no entry of this feed, each with why and its place in what was given. */
   readonly refused: readonly { readonly index: number; readonly issues: readonly Issue[] }[];
+  /**
+   * The well-formed entries in this author's name that have no place in the
+   * feed as verified, and are no evidence of equivocation, in the order of
+   * their `seq`. No signature of the author's counts for one of them, or it
+   * follows an entry of which that is so, or one that was not given. Each
+   * after a key is given up, to a verifier that first sees the feed then,
+   * is such an entry.
+   *
+   * They are not the feed, and nothing is to be taken on their word. A
+   * reader that must not miss what a mind published, such as one looking for
+   * what the mind has revoked (Layer 1, 11.5), looks at what they list too.
+   */
+  readonly unplaced: readonly { readonly id: string; readonly entry: Entry }[];
 }
 
 /** An entry that is well formed and names this author, not yet placed in the feed. */
@@ -160,7 +173,13 @@ function feedOf(
     verified.push(only);
     next = following(verified.length, only);
   }
-  return ok({ author, entries: verified, equivocation, refused });
+  const placed = new Set([...verified, ...equivocation].map(({ id }) => id));
+  const unplaced = [...held.values()]
+    .filter(({ id }) => !placed.has(id))
+    .map(({ id, entry }) => ({ id, entry }))
+    // In the order of their places, and of their content IDs within one: every verifier alike.
+    .sort((a, b) => a.entry.seq - b.entry.seq || (a.id < b.id ? -1 : 1));
+  return ok({ author, entries: verified, equivocation, refused, unplaced });
 }
 
 /** What a verified checkpoint covers. */

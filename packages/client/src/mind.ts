@@ -1291,6 +1291,12 @@ export class Mind {
    * anyone can give out a record they have read under a signature that is
    * nobody's. A mind with no home has no feed.
    *
+   * Every entry a home serves in the author's name is looked at, and not
+   * only those of the feed as it verifies. Once a mind has given up a key,
+   * the entries that key signed have no place in its feed for a reader that
+   * comes after, and neither has anything that follows them (core 9.3). A
+   * Revocation is its author's by its own signature, wherever it is listed.
+   *
    * Only a `Revocation` of a delegation that was asked about is held. What
    * else a feed lists as one is fetched once, and not kept.
    *
@@ -1300,8 +1306,13 @@ export class Mind {
    * @throws What `Lookup.feed` and `Lookup.record` throw, where a feed or
    *   a record it lists cannot be had. TransportError `timeout` where the
    *   reading was given up, and OipError `too-large` where a feed lists
-   *   more than was to be fetched: read again for the rest. In each case
-   *   nothing was shown either way.
+   *   more than was to be fetched: read again for the rest. OipError
+   *   `invalid-proof`, clause `L1 11.5`, where an author has published a
+   *   Revocation of a delegation that was asked about, signed with a key
+   *   the author has since given up, and this mind first saw it after
+   *   that: it may be the author's own, made while the key was, and
+   *   `delegationsStand` does not count it. In each case nothing was shown
+   *   either way, and a caller does not act as if the delegation stood.
    */
   holdRevocations(record: unknown, reading?: RevocationReading): Promise<number> {
     return this.#dealings.holdRevocations(record, reading);

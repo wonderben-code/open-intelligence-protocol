@@ -553,6 +553,105 @@ describe("the operator's checks", () => {
     }
   });
 
+  it(`${clause("L1 11.5", "core 9.3")} cover no requester by a delegation its author took back, where the author has changed its key and the gateway reads its feed after`, async () => {
+    // Three minds let Boris send for them. Each then publishes something with the key it has,
+    // and changes its key. The quay takes nothing back from Boris. The port takes its
+    // delegation back with the key it has after the change. The inn took its own back before
+    // the change, with the key it then gave up.
+    const names = ["quay", "port", "inn"] as const;
+    const made = new Map<string, string>();
+    for (const name of names) made.set(name, await place.make(name, { kind: "institution" }));
+    const of = (name: string): string => made.get(name) ?? "";
+    /** A change of key takes effect at a time of its own, a second from what is around it. */
+    const pause = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 1200));
+    try {
+      allow({ "*": names.map(of) });
+      const expires = "2099-01-01T00:00:00Z";
+      const asking = new Map<string, (words: string) => Promise<string>>();
+      const taking: (() => Promise<void>)[] = [];
+      for (const name of names) {
+        const opened = await place.mind(name);
+        try {
+          const delegation = await opened.mind.delegate({
+            delegate: boris,
+            command: "/oip/send",
+            expires,
+          });
+          asking.set(name, (words) =>
+            call(
+              "boris",
+              "echo",
+              { text: words },
+              { onBehalfOf: { mind: of(name), chain: [delegation] } },
+            ),
+          );
+          taking.push(async () => {
+            const { mind, lock } = await place.mind(name);
+            try {
+              // An entry of its feed that the key it is about to give up signs.
+              await mind.revoke(
+                await mind.delegate({ delegate: amina, command: "/oip/send", expires }),
+              );
+              if (name === "inn") await mind.revoke(delegation);
+              await pause();
+              const old = mind.signingKey();
+              await mind.addKey({ control: lock });
+              await mind.revokeKey(old, { control: lock });
+              expect(mind.signingKey()).not.toBe(old);
+              await pause();
+              if (name === "port") await mind.revoke(delegation);
+            } finally {
+              mind.close();
+            }
+          });
+        } finally {
+          keepRecords(opened);
+          opened.mind.close();
+        }
+      }
+      const ask = async (words: string): Promise<Map<string, string>> => {
+        const sent = new Map<string, string>();
+        for (const name of names) sent.set(name, (await asking.get(name)?.(words)) ?? "");
+        return sent;
+      };
+      // While each delegation stands, Boris is acted for: the gateway sees each delegation now.
+      const first = await ask("While the delegation stands.");
+      expect([...(await relay()).called].sort()).toStrictEqual([...first.values()].sort());
+      await answers("boris");
+      for (const take of taking) await take();
+      await pause();
+      const calls = tools.calls.length;
+      for (const round of ["After the change of key.", "And again."]) {
+        const sent = await ask(round);
+        const did = await relay();
+        // The quay's feed has entries the gateway cannot verify, and none takes Boris's
+        // delegation back: he is acted for still.
+        expect(did.called).toStrictEqual([sent.get("quay")]);
+        expect([...did.declined].sort()).toStrictEqual([sent.get("port"), sent.get("inn")].sort());
+        const told = new Map(
+          (await answers("boris")).map(({ replyTo, verb, content }) => [
+            replyTo,
+            [verb, verb === "decline" ? (content as { body: unknown }).body : undefined],
+          ]),
+        );
+        expect(told.get(sent.get("quay"))).toStrictEqual(["deliver", undefined]);
+        // The port's Revocation is its own by the key it has now: its delegate is nobody here.
+        expect(told.get(sent.get("port"))).toStrictEqual([
+          "decline",
+          'The operator of this gateway has not opened the tool "echo" to you.',
+        ]);
+        // The inn's may be its own, made while the key was: the gateway cannot tell, and says so.
+        expect(told.get(sent.get("inn"))).toStrictEqual([
+          "decline",
+          "The gateway cannot tell whether the delegation you ask under stands: the mind that delegated has published a Revocation of it, signed with a key that mind has since given up, and this gateway first read it after that. A delegation that the mind signs anew is another delegation. The tool was not called.",
+        ]);
+      }
+      expect(tools.calls).toHaveLength(calls + 2);
+    } finally {
+      allow({ "*": [amina] });
+    }
+  }, 180_000);
+
   it(`${clause("L0 2.1")} are asked before anything is read for a requester: a mind they do not name, sending for another they do not name, has no feed fetched for it`, async () => {
     // What the gateway's own mind asks of the network, by the path of each request.
     const asked: string[] = [];

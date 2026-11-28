@@ -535,10 +535,15 @@ export class Dealings {
         if (error instanceof OipError && error.code === "not-found") continue;
         throw error;
       }
-      const { entries } = read.feed;
+      // What a mind has revoked is looked for in all that its homes serve in its name: the feed
+      // as verified, two entries at one place, and the entries that have no place in it. Once
+      // a mind has given up a key, the entries that key signed have no place for a reader that
+      // comes after, and neither has anything that follows them. A Revocation is its author's
+      // by its own signature, wherever it is listed.
+      const { entries, equivocation, unplaced } = read.feed;
       const home = read.sources[0]?.home ?? "";
       let fetched = 0;
-      for (const { entry } of entries) {
+      for (const { entry } of [...entries, ...equivocation, ...unplaced]) {
         if (entry.objectType !== "Revocation" || this.#revoked.has(entry.object)) continue;
         // One that was fetched before, and takes back a delegation that is not asked about.
         const other = this.#passedOver.get(entry.object);
@@ -578,10 +583,50 @@ export class Dealings {
         }
         this.#passedOver.delete(entry.object);
         this.hold(served);
-        held += 1;
+        if (await this.#revokes(served, author)) {
+          held += 1;
+          continue;
+        }
+        // It takes back a delegation that was asked about, and does not count for its author
+        // as this reader first sees it. Signed by nobody of the author's, it is no Revocation.
+        // Signed with a key the author has since given up, it may be one that the author made
+        // while the key was its own: a reader that comes after cannot tell (core 9.3), and
+        // must not take it for nothing.
+        if (await this.#onceSigned(served, author)) {
+          throw new OipError(
+            "invalid-proof",
+            `${author} has published a Revocation of a delegation that was asked about, signed with a key it has since given up. It was first seen here after that, and whether the delegation stands is not shown either way`,
+            { clause: "L1 11.5" },
+          );
+        }
       }
     }
     return held;
+  }
+
+  /**
+   * Whether a record carries a signature made with a key that its author's
+   * log has had as the author's own at any time, or for a collective by a
+   * mind that was ever a member: whether it may be the author's, signed
+   * while the key was.
+   */
+  async #onceSigned(record: unknown, author: string): Promise<boolean> {
+    const { judged } = await this.#fresh(record);
+    const log = this.#own.lookup.view.log(author);
+    if (!log.ok) return false;
+    const keys = new Set<string>();
+    const members = new Set<string>();
+    for (const { state } of [...log.value.entries, ...log.value.branchTails]) {
+      for (const key of state.keys) keys.add(key);
+      if (state.controller.kind === "member") {
+        for (const member of state.controller.members) members.add(member);
+      }
+    }
+    return judged.proofs.some(
+      ({ method }) =>
+        method.kind === "key" &&
+        (method.mind === author ? keys.has(method.key) : members.has(method.mind)),
+    );
   }
 
   /**

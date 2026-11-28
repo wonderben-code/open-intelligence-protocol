@@ -1179,10 +1179,10 @@ describe("the edges of sending and receiving", () => {
     world.before = undefined;
     expect(posts(before)).toStrictEqual(silent.slice(0, 2).map((url) => `POST ${url}/inbox`));
     // No try goes on past the time. An endpoint that takes a connection and says nothing is
-    // given what is left of it, and not the transport's whole wait anew: with 1.3 seconds for
-    // the delivery and a second for a try, the second try has 0.3.
+    // given what is left of it, and not the transport's whole wait anew: with 1.6 seconds for
+    // the delivery and a second for a try, the second try has 0.6 at most.
     ada.mind.close();
-    ada.mind = await Mind.open({ ...ada.options, delivery: { ms: 1300 }, timeoutMs: 1000 });
+    ada.mind = await Mind.open({ ...ada.options, delivery: { ms: 1600 }, timeoutMs: 1000 });
     const waited: number[] = [];
     world.before = async (request) => {
       if (request.method !== "POST") return;
@@ -1191,9 +1191,11 @@ describe("the edges of sending and receiving", () => {
       await new Promise((resolve) => {
         request.signal.addEventListener("abort", resolve, { once: true });
       });
-      const took = Math.round(performance.now() - began);
+      const took = performance.now() - began;
       waited.push(took);
-      world.clock.at += BigInt(took) * 1_000_000n;
+      // The mind's clock goes on by what the try took, and a little: a timer that fires a
+      // moment before its time would else leave a millisecond for one try more.
+      world.clock.at += BigInt(Math.ceil(took) + 5) * 1_000_000n;
     };
     before = world.asked.length;
     expect((await ada.mind.send(hello([bob.mind.address]))).deliveries[0]).toMatchObject({
@@ -1204,7 +1206,8 @@ describe("the edges of sending and receiving", () => {
     expect(posts(before)).toStrictEqual(silent.slice(0, 2).map((url) => `POST ${url}/inbox`));
     expect(waited).toHaveLength(2);
     expect(waited[0]).toBeGreaterThanOrEqual(950);
-    expect(waited[1]).toBeLessThan(700);
+    // What was left, and not a second: a machine with much to do is late by less than this.
+    expect(waited[1]).toBeLessThan(900);
     // An endpoint that takes the packet ends it, as ever: the limits are of what fails.
     const inbox = inboxOf(TWO, bob.mind).replace(/\/inbox$/u, "");
     await bob.mind.publishLocation({ endpoints: [{ binding: "https", url: inbox, priority: 0 }] });

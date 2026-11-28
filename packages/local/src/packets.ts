@@ -8,7 +8,7 @@
  */
 
 import type { Received } from "@oip/client";
-import { contentId, formatTimestamp, type JsonObject } from "@oip/core";
+import { contentId, formatTimestamp, type JsonObject, parseTimestamp } from "@oip/core";
 import { type Packet, validateRecord } from "@oip/schema";
 
 /** A packet that was received, as the mind's directory keeps it. */
@@ -53,6 +53,29 @@ export function keptOf(received: Received, nth?: number): KeptPacket {
     ...(broker === undefined ? {} : { broker }),
     packet,
   };
+}
+
+/**
+ * Kept packets in the order they came: by the time of the reading that
+ * found each, and within one reading by the place the mailbox gave it. No
+ * sender has a word in either. `created` is what the sender wrote, and
+ * plays no part: with it, a sender put its packets before another's. A
+ * packet kept without a place comes after those of its reading that have
+ * one, by its content ID.
+ */
+export function inOrderOfArrival(packets: readonly KeptPacket[]): KeptPacket[] {
+  return packets
+    .map((packet) => ({
+      packet,
+      time: parseTimestamp(packet.time) ?? 0n,
+      nth: packet.nth ?? Number.MAX_SAFE_INTEGER,
+    }))
+    .sort((one, other) => {
+      if (one.time !== other.time) return one.time < other.time ? -1 : 1;
+      if (one.nth !== other.nth) return one.nth - other.nth;
+      return one.packet.id < other.packet.id ? -1 : 1;
+    })
+    .map(({ packet }) => packet);
 }
 
 /** A packet that is kept, read back: `undefined` for a file that holds no such thing. */

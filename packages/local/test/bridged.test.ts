@@ -23,6 +23,8 @@ import {
   type Config,
   fileNameOf,
   Home,
+  inOrderOfArrival,
+  type KeptPacket,
   lockOf,
   lookupOptions,
   type Machine,
@@ -305,8 +307,9 @@ describe("the packets that wait for a mind", () => {
     let opened = await openMind(where("receiver"));
     const first = await new Arrivals(opened, dir).waiting();
     opened.mind.close();
-    // Oldest first.
+    // Oldest first, by the place the mailbox gave each in the reading that found it.
     expect(bodies(first)).toStrictEqual(["One.", "Two."]);
+    expect(first.map(({ nth }) => nth)).toStrictEqual([0, 1]);
     expect(first.every(({ from, sealed }) => from !== receiver && sealed)).toBe(true);
 
     // The mailbox gave them once. A program that stopped here finds them again.
@@ -326,6 +329,46 @@ describe("the packets that wait for a mind", () => {
     arrivals.done(first[1]?.id ?? "");
     expect(await arrivals.waiting()).toStrictEqual([]);
     opened.mind.close();
+  });
+});
+
+describe("the order kept packets came in", () => {
+  it("is the time each was read and the place the mailbox gave it, and nothing its sender wrote", () => {
+    // `created` is the sender's own word: each says here that it was written first of all.
+    const packet = (time: string, id: string, nth?: number): KeptPacket =>
+      ({
+        from: "m",
+        time,
+        id,
+        ...(nth === undefined ? {} : { nth }),
+        packet: { created: `2001-01-01T00:00:0${id.slice(-1)}Z` },
+      }) as unknown as KeptPacket;
+    const order = (packets: readonly KeptPacket[]): string[] =>
+      inOrderOfArrival(packets).map(({ id }) => id);
+    const once = "2031-01-01T00:00:00Z";
+    expect(
+      order([packet(once, "a9", 2), packet(once, "z1", 0), packet(once, "k5", 1)]),
+    ).toStrictEqual(["z1", "k5", "a9"]);
+    // An earlier reading comes first, whatever places its packets had.
+    expect(
+      order([
+        packet("2031-01-01T00:00:01Z", "b1", 0),
+        packet(once, "c2", 5),
+        packet(once, "d3", 4),
+      ]),
+    ).toStrictEqual(["d3", "c2", "b1"]);
+    // A time is compared as a time: half a second after is after, though its text sorts before.
+    expect(order([packet("2031-01-01T00:00:00.5Z", "late"), packet(once, "early")])).toStrictEqual([
+      "early",
+      "late",
+    ]);
+    // A packet kept without a place comes after those of its reading that have one, by its ID.
+    expect(order([packet(once, "b"), packet(once, "a"), packet(once, "z", 7)])).toStrictEqual([
+      "z",
+      "a",
+      "b",
+    ]);
+    expect(inOrderOfArrival([])).toStrictEqual([]);
   });
 });
 

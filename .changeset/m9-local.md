@@ -24,3 +24,5 @@ Later in the milestone:
 - `Arrivals.retry` gives what became of each packet it tried, as `Mind.retry` does: a program that keeps what it sent until an endpoint took it reads there that one did.
 
 After the third review: a hold is not lost by one touch that fails. It is lost when its file is gone or another's, or when it could not be touched for half a minute. Let go, it removes its own file.
+
+`inOrderOfArrival` puts kept packets in the order they came: by the time of the reading that found each and the place the mailbox gave it (`nth`), and by nothing a sender wrote. `Arrivals.waiting` notes the place and gives the packets in that order: it ordered them by `created` within one reading, which the sender writes.

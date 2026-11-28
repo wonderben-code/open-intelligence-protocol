@@ -63,6 +63,7 @@ export interface Held {
 export interface NotTaken {
   /** The position of the event in the copy. */
   readonly position: number;
+  /** The reasons it was not taken: one at least. */
   readonly issues: readonly [Issue, ...Issue[]];
   /**
    * Layer 1, 4.9: `false` only for an event shown to be invalid. One that

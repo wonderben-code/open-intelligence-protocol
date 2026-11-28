@@ -49,6 +49,7 @@ export type Resolve = (hostname: string) => Promise<readonly string[]>;
 
 /** How a fetcher is set up. */
 export interface GuardedFetcherOptions {
+  /** The limits of one fetch. What is left out is as `DEFAULT_FETCH_LIMITS` has it. */
   readonly limits?: Partial<FetchLimits>;
   /** The resolver. By default the system's, asked for every address of the name. */
   readonly resolve?: Resolve;
@@ -70,6 +71,7 @@ export type FetchRefusal =
 
 /** A fetch that was refused, or that failed. It says why, and never what the response held. */
 export class FetchRefused extends Error {
+  /** Why: one word for a program. */
   readonly reason: FetchRefusal;
 
   constructor(reason: FetchRefusal, message: string, options?: ErrorOptions) {
@@ -83,12 +85,14 @@ export class FetchRefused extends Error {
 export interface Fetched {
   /** The URL the response came from: the one asked for, or the last one it was redirected to. */
   readonly url: string;
+  /** The HTTP status of the response. */
   readonly status: number;
   /**
    * The response's headers, their names in lower case. Several of one name
    * are one value, joined with a comma, as HTTP reads them.
    */
   readonly headers: Readonly<Record<string, string>>;
+  /** The body of the response, whole: a longer one than the limit is refused, not cut. */
   readonly body: Uint8Array;
 }
 

@@ -43,23 +43,31 @@ export const ARCHIVE_SQL = [
 
 /** A first sight to record: of an identity event, or of a proof. */
 export interface Sighting {
+  /** Whether the sight is of an identity event or of a proof. */
   readonly kind: "event" | "proof";
   /** The event's content ID, or the proof's digest. */
   readonly id: string;
+  /** When it was first seen, in nanoseconds since the Unix epoch. */
   readonly at: Instant;
 }
 
 /** Two events that show duplicity: the one held first at a position, and another valid there. */
 export interface Pair {
+  /** The position in the log, from 0, at which both events stand. */
   readonly position: number;
+  /** The content ID of the event held first at that position. */
   readonly first: string;
+  /** The content ID of the other event that is valid there. */
   readonly other: string;
 }
 
 /** An entry of the stream: something the archive took in, and its place in the order. */
 export interface Streamed {
+  /** The entry's place in the order: a whole number that rises as things are taken in. */
   readonly cursor: number;
+  /** The address of the mind the record is of. */
   readonly mind: string;
+  /** What was taken in: an identity event with the proofs kept for it, or a location record. */
   readonly record: JsonObject;
 }
 

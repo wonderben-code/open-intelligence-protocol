@@ -27,9 +27,7 @@ import { VerifiedLog } from '@oip/identity';
 
 // @public
 export interface Address {
-    // (undocumented)
     readonly bytes: Uint8Array;
-    // (undocumented)
     readonly family: 4 | 6;
 }
 
@@ -52,7 +50,6 @@ export const ARCHIVE_SQL: string;
 
 // @public
 export interface ArchiveOptions {
-    // (undocumented)
     readonly clock: Clock;
     readonly db: Database;
     readonly understood?: readonly string[];
@@ -86,9 +83,7 @@ export interface Arrival {
 
 // @public
 export interface Arrived {
-    // (undocumented)
     readonly headers: Readonly<Record<string, string | string[] | undefined>>;
-    // (undocumented)
     readonly socket: {
         readonly remoteAddress?: string | undefined;
     };
@@ -96,9 +91,7 @@ export interface Arrived {
 
 // @public
 export interface Asked {
-    // (undocumented)
     readonly env: Arrival | undefined;
-    // (undocumented)
     readonly req: {
         readonly raw: Request;
         param(name: string): string;
@@ -176,10 +169,8 @@ export function every(work: () => void, ms: number): () => void;
 
 // @public
 export interface Fetched {
-    // (undocumented)
     readonly body: Uint8Array;
     readonly headers: Readonly<Record<string, string>>;
-    // (undocumented)
     readonly status: number;
     readonly url: string;
 }
@@ -197,7 +188,6 @@ export type FetchRefusal = "not-https" | "credentials" | "address" | "redirect" 
 // @public
 export class FetchRefused extends Error {
     constructor(reason: FetchRefusal, message: string, options?: ErrorOptions);
-    // (undocumented)
     readonly reason: FetchRefusal;
 }
 
@@ -215,18 +205,14 @@ export function gate(options: GateOptions): (route: string, limiter: RateLimiter
 
 // @public
 export interface GateOptions {
-    // (undocumented)
     readonly clock: Clock;
-    // (undocumented)
     readonly log: Log;
-    // (undocumented)
     readonly metrics: Metrics;
     readonly service: string;
 }
 
 // @public
 export interface Gauge {
-    // (undocumented)
     set(value: number, labels?: Labels): void;
 }
 
@@ -242,7 +228,6 @@ export class GuardedFetcher {
 export interface GuardedFetcherOptions {
     readonly allow?: readonly string[];
     readonly ca?: string;
-    // (undocumented)
     readonly limits?: Partial<FetchLimits>;
     readonly resolve?: Resolve;
     readonly userAgent?: string;
@@ -264,16 +249,13 @@ export interface Held {
 
 // @public
 export interface Histogram {
-    // (undocumented)
     observe(value: number, labels?: Labels): void;
 }
 
 // @public
 export class HttpFailure extends Error {
     constructor(status: number, title: string, headers?: Readonly<Record<string, string>>);
-    // (undocumented)
     readonly headers: Readonly<Record<string, string>>;
-    // (undocumented)
     readonly status: number;
 }
 
@@ -332,7 +314,6 @@ export class LogArchive {
 
 // @public
 export interface LogOptions {
-    // (undocumented)
     readonly clock: Clock;
     readonly level?: Level;
     readonly service: string;
@@ -348,17 +329,14 @@ export class Lookup {
 // @public
 export interface LookupOptions {
     readonly archive: LogArchive;
-    // (undocumented)
     readonly clock: Clock;
     readonly get: (url: string, accept: string) => Promise<{
         status: number;
         body: Uint8Array;
     }>;
-    // (undocumented)
     readonly log: Log;
     readonly maxAtOnce?: number;
     readonly maxBundleBytes?: number;
-    // (undocumented)
     readonly metrics: Metrics;
     readonly remembered?: number;
     readonly resolvers: readonly string[];
@@ -395,7 +373,6 @@ export const NONCES_SQL: string;
 
 // @public
 export interface NotTaken {
-    // (undocumented)
     readonly issues: readonly [Issue, ...Issue[]];
     readonly position: number;
     readonly undecided: boolean;
@@ -412,11 +389,8 @@ export function overlaid(view: IdentityView, proofSeen: (digest: string) => Inst
 
 // @public
 export interface Pair {
-    // (undocumented)
     readonly first: string;
-    // (undocumented)
     readonly other: string;
-    // (undocumented)
     readonly position: number;
 }
 
@@ -546,16 +520,13 @@ export class Shutdown {
 // @public
 export interface ShutdownOptions {
     readonly graceMs?: number;
-    // (undocumented)
     readonly log: Log;
 }
 
 // @public
 export interface Sighting {
-    // (undocumented)
     readonly at: Instant;
     readonly id: string;
-    // (undocumented)
     readonly kind: "event" | "proof";
 }
 
@@ -581,19 +552,14 @@ export class StorageError extends Error {
 export class StoredNonces implements SeenNonces {
     constructor(db: Database);
     forget(now: Instant): number;
-    // (undocumented)
     remember(keyid: string, nonce: string, until: Instant): void;
-    // (undocumented)
     seen(keyid: string, nonce: string): boolean;
 }
 
 // @public
 export interface Streamed {
-    // (undocumented)
     readonly cursor: number;
-    // (undocumented)
     readonly mind: string;
-    // (undocumented)
     readonly record: JsonObject;
 }
 

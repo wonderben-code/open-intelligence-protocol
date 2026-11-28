@@ -52,6 +52,7 @@ import { ArchiveStore, type Sighting, type Streamed } from "./archive-store.ts";
 export interface ArchiveOptions {
   /** The service's database, whose migrations include `ARCHIVE_SQL`. */
   readonly db: Database;
+  /** The clock the archive reads: what it takes in is judged at that time, and first seen then. */
   readonly clock: Clock;
   /** core 8.3: the extension namespaces it implements. None by default. */
   readonly understood?: readonly string[];

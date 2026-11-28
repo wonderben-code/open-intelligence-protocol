@@ -31,8 +31,11 @@ export interface LookupOptions {
   readonly get: (url: string, accept: string) => Promise<{ status: number; body: Uint8Array }>;
   /** The origins of the resolvers to ask, in order. With none, nothing is asked. */
   readonly resolvers: readonly string[];
+  /** The clock that says when a mind may be asked after again. */
   readonly clock: Clock;
+  /** Where a resolver that failed is logged. */
   readonly log: Log;
+  /** Where the lookups are counted, by what came of them. */
   readonly metrics: Metrics;
   /** The service's name in its metrics, as in `oip_host_lookups_total`. */
   readonly service: string;

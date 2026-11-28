@@ -44,7 +44,9 @@ export class Unavailable extends Error {
 
 /** An HTTP failure that core 10.2 has no code for: the method, the media type. */
 export class HttpFailure extends Error {
+  /** The HTTP status of the answer. */
   readonly status: number;
+  /** Headers the answer carries besides its own, such as `accept`. */
   readonly headers: Readonly<Record<string, string>>;
 
   constructor(status: number, title: string, headers: Readonly<Record<string, string>> = {}) {

@@ -32,6 +32,7 @@ export type Stop = () => void | Promise<void>;
 
 /** How a shutdown is set up. */
 export interface ShutdownOptions {
+  /** Where the shutdown says that it stops, and what stopped late or failed to stop. */
   readonly log: Log;
   /** How long all the steps together may take, in milliseconds. 10,000 by default. */
   readonly graceMs?: number;

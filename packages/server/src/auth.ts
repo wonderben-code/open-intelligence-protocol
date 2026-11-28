@@ -44,6 +44,7 @@ export class StoredNonces implements SeenNonces {
     this.#db = db;
   }
 
+  /** Whether the database holds this nonce for this key. */
   seen(keyid: string, nonce: string): boolean {
     return (
       this.#db
@@ -52,6 +53,10 @@ export class StoredNonces implements SeenNonces {
     );
   }
 
+  /**
+   * Records that this key has used this nonce, until the signature expires.
+   * It throws if another request recorded the two first.
+   */
   remember(keyid: string, nonce: string, until: Instant): void {
     try {
       this.#db

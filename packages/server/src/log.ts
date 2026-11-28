@@ -40,6 +40,7 @@ export type Fields = Readonly<Record<string, FieldValue | undefined>>;
 export interface LogOptions {
   /** The service's name, on every line. */
   readonly service: string;
+  /** The clock that gives the time on every line. */
   readonly clock: Clock;
   /** Where a line goes. The standard output, by default. */
   readonly sink?: (line: string) => void;

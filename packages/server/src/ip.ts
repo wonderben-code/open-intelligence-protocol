@@ -17,7 +17,9 @@ import { isIP } from "node:net";
 
 /** An address as its bytes: four for IPv4, sixteen for IPv6. */
 export interface Address {
+  /** The version of IP the address is of. */
   readonly family: 4 | 6;
+  /** The address itself: four bytes, or sixteen. */
   readonly bytes: Uint8Array;
 }
 

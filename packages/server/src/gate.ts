@@ -27,7 +27,9 @@ export interface Arrival {
 
 /** A request as the server has it, as far as telling where it came from needs. */
 export interface Arrived {
+  /** The socket the request came on, with the address of whoever connected. */
   readonly socket: { readonly remoteAddress?: string | undefined };
+  /** The request's headers, their names in lower case. */
   readonly headers: Readonly<Record<string, string | string[] | undefined>>;
 }
 
@@ -51,7 +53,9 @@ export function clientAddress(incoming: Arrived, trusted: number): string | unde
 
 /** A request as a router hands it to a handler. */
 export interface Asked {
+  /** The request as it arrived, and the parameters of the route's path. */
   readonly req: { readonly raw: Request; param(name: string): string };
+  /** What the request arrived with, if the server gave it: the address it came from. */
   readonly env: Arrival | undefined;
 }
 
@@ -63,8 +67,11 @@ export type Handler = (
 
 /** What a gate is made with. */
 export interface GateOptions {
+  /** The clock a request's duration is measured with. */
   readonly clock: Clock;
+  /** Where a failure nobody expected is logged. */
   readonly log: Log;
+  /** Where requests are counted and timed. */
   readonly metrics: Metrics;
   /** The service's name in its metrics, as in `oip_resolver_requests_total`. */
   readonly service: string;

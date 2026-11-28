@@ -24,11 +24,13 @@ export interface Counter {
 
 /** A value that goes up and down: open sockets, the size of a queue. */
 export interface Gauge {
+  /** Sets the series with these labels to a value. */
   set(value: number, labels?: Labels): void;
 }
 
 /** How values are spread: durations, sizes. */
 export interface Histogram {
+  /** Adds a value to the series with these labels. A value that is not a number is left out. */
   observe(value: number, labels?: Labels): void;
 }
 

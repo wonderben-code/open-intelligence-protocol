@@ -34,6 +34,7 @@ import {
   MAX_KEPT_FOR_ONE,
   MAX_OPEN_FOR_ONE,
   MAX_OPEN_TASKS,
+  MAX_QUESTION_COPIES,
   MAX_RESEND_SECONDS,
   OIP_EXTENSION,
   RELAY_HOLD_FILE,
@@ -1585,6 +1586,53 @@ describe("a pass that cannot do all of its work", () => {
     await inbox();
   });
 
+  it(`${clause("L0 3.1")} keeps the last few copies of a question that is asked again and again, and none once its task has ended`, async () => {
+    await inbox();
+    const questions = new Store<JsonObject>(join(agentDir(LEXIS), "questions"));
+    const asking = await send(bridged, "ask");
+    // Her endpoints take nothing, and the question is asked again each time it is due.
+    const copies: string[] = [];
+    const asked = async (): Promise<void> => {
+      const did = await relay(LEXIS, aminaAway("refusing"));
+      copies.push(did.sent.find(({ verb }) => verb === "request")?.id ?? "");
+    };
+    await asked();
+    const key =
+      tasksOf(LEXIS)
+        .all()
+        .find(({ value }) => value["request"] === asking)?.key ?? "";
+    for (let again = 0; again < MAX_QUESTION_COPIES + 1; again += 1) {
+      due(tasksOf(LEXIS), key);
+      await asked();
+    }
+    expect(new Set(copies).size).toBe(MAX_QUESTION_COPIES + 2);
+    // The last eight are questions of the task: the one that was asked last, and seven before.
+    const last = copies.slice(-MAX_QUESTION_COPIES);
+    expect(tasksOf(LEXIS).get(key)).toMatchObject({
+      question: last.at(-1),
+      earlier: last.slice(0, -1),
+    });
+    expect(copies.map((copy) => questions.get(copy) !== undefined)).toStrictEqual([
+      false,
+      false,
+      ...last.map(() => true),
+    ]);
+    // A reply to a copy from before those goes on with nothing.
+    const stale = await send(bridged, "German", { verb: "inform", replyTo: copies[0] ?? "" });
+    expect(await relay(LEXIS, aminaAway("refusing"))).toMatchObject({
+      passed: [],
+      ignored: [stale],
+      open: 1,
+    });
+    // The agent ends the task by itself. None of the copies is a question any more.
+    lexis.last.status = { state: "TASK_STATE_COMPLETED" };
+    expect(await relay()).toMatchObject({ receipts: [{ about: asking }], open: 0 });
+    expect(copies.filter((copy) => questions.get(copy) !== undefined)).toStrictEqual([]);
+    const late = await send(bridged, "French", { verb: "inform", replyTo: last[0] ?? "" });
+    expect(await relay()).toMatchObject({ passed: [], ignored: [late] });
+    await inbox();
+  });
+
   it("lets a requester that has not taken what it was sent stand behind the others, and says a refusal once", async () => {
     await inbox();
     await inbox("bilal");
@@ -1666,7 +1714,7 @@ describe("a pass that cannot do all of its work", () => {
     // One more request of hers is not passed on. She is told once, and that is not kept.
     const asked = lexis.asked.length;
     const more = await send(bridged, "hello");
-    const second = await relay(LEXIS, aminaAway("refusing"));
+    const second = await relay(LEXIS, aminaAway("unreachable"));
     expect(second).toMatchObject({
       passed: [],
       sent: [{ verb: "error", to: amina }],
@@ -1675,6 +1723,16 @@ describe("a pass that cannot do all of its work", () => {
       kept: MAX_KEPT_FOR_ONE,
     });
     expect(lexis.asked).toHaveLength(asked);
+    // What is said once is tried once. Her host could not be reached, which may pass, and the
+    // outbox would keep any other packet for that: of the refusal it keeps nothing.
+    const theirs = await openMind({ edges: place.machine(), dir: agentDir(LEXIS) });
+    try {
+      const waiting = (await theirs.mind.outbox()).map(({ id }) => id);
+      expect(second.sent.map(({ id }) => id)).toHaveLength(1);
+      for (const { id } of second.sent) expect(waiting).not.toContain(id);
+    } finally {
+      theirs.mind.close();
+    }
     // What is kept for her keeps nobody else from asking.
     const his = await send(bridged, "hello", { from: "bilal" });
     expect(await relay()).toMatchObject({ passed: [his], kept: MAX_KEPT_FOR_ONE });
@@ -2813,5 +2871,31 @@ describe("a gateway asked to relay", () => {
       ["decline", rejected],
       ["decline", rejected],
     ]);
+
+    // A question of the agent's.
+    const asking = await send(bridged, "ask");
+    const third = await relay(LEXIS, takenWhilePosted(amina));
+    const open = lexis.last.id;
+    expect(third).toMatchObject({
+      passed: [asking],
+      sent: [{ verb: "request", to: amina }],
+      failed: [{ task: open, message: LOST }],
+    });
+    // That it was asked is not written down: which packet is the task's question is the
+    // other's to say.
+    expect(tasksOf(LEXIS).get(open)).toBeDefined();
+    expect(tasksOf(LEXIS).get(open)?.["question"]).toBeUndefined();
+    rmSync(holdFile());
+    const fourth = await relay();
+    expect(fourth).toMatchObject({ sent: [{ verb: "request", to: amina }], failed: [], open: 1 });
+    const question = fourth.sent[0]?.id ?? "";
+    expect(tasksOf(LEXIS).get(open)).toMatchObject({ question });
+    expect((await inbox()).map(({ verb, replyTo }) => [verb, replyTo])).toStrictEqual([
+      ["request", asking],
+      ["request", asking],
+    ]);
+    const reply = await send(bridged, "German", { verb: "inform", replyTo: question });
+    expect(await relay()).toMatchObject({ passed: [reply], failed: [], open: 0 });
+    await inbox();
   });
 });

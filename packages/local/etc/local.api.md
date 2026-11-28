@@ -4,7 +4,7 @@
 
 ```ts
 
-import type { Clock } from '@oip/client';
+import { Clock } from '@oip/client';
 import type { DeliveryLimits } from '@oip/client';
 import { Fetch } from '@oip/client';
 import { Instant } from '@oip/core';
@@ -19,14 +19,14 @@ import { MindOptions } from '@oip/client';
 import type { OpenSocket } from '@oip/client';
 import { Packet } from '@oip/schema';
 import type { Received } from '@oip/client';
-import type { Retried } from '@oip/client';
+import { Retried } from '@oip/client';
 
 // @public
 export function answeredIn(mind: Mind, session: string | undefined): Promise<InSession | undefined>;
 
 // @public
 export class Arrivals {
-    constructor(opened: Opened, dir: string);
+    constructor(opened: Opened, dir: string, clock?: Clock);
     done(id: string): void;
     has(id: string): boolean;
     retry(spent?: () => boolean): Promise<Retried[]>;
@@ -41,7 +41,6 @@ export function backupLockOf(context: Where, fresh: boolean): Promise<Lock>;
 
 // @public
 export interface BridgeBlock extends BridgedSystem {
-    // (undocumented)
     readonly assurance: "bridged";
     readonly attestation: string;
     readonly gateway: string;

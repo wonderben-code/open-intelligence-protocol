@@ -49,6 +49,7 @@ export interface BridgedSystem {
 export interface BridgeBlock extends BridgedSystem {
   /** The address of the gateway. */
   readonly gateway: string;
+  /** The assurance level a gateway declares for every mind it bridges (Layer 0, 1.3). */
   readonly assurance: "bridged";
   /** The reference to the entry of the gateway's feed that names the mind's `Genesis`. */
   readonly attestation: string;

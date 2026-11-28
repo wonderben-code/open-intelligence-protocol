@@ -62,7 +62,7 @@ import {
 import { type Connect, Refused, type Server } from "./connect.ts";
 import { readCredentials, repeatsSecret, secretsOf, withoutSecrets } from "./credentials.ts";
 import type { Bridged } from "./gateway.ts";
-import { carriedJson, digestOf, readJsonText, sizeOf, Unsayable } from "./json.ts";
+import { carriedJson, digestOf, MAX_NUMBER_TEXT, readJsonText, sizeOf, Unsayable } from "./json.ts";
 import { allows, type Policy, readPolicy } from "./policy.ts";
 
 /** What a relay reaches outside itself with. */
@@ -237,7 +237,7 @@ export function readCall(
     if (read === undefined) {
       // Text that two readers would read as two calls is no call (`readJsonText`).
       return {
-        why: `The body is text that is no JSON the gateway acts on: it does not parse, nests too deep, names a member twice in one object, or holds a number that is not finite. ${form}`,
+        why: `The body is text that is no JSON the gateway acts on: it does not parse, nests too deep, names a member twice in one object, or holds a number that is not read as it is written. Such a number is one that is not finite, one that a program holds as another number (a whole number past 2 to the 53rd, or more digits than a double keeps), or one of more than ${String(MAX_NUMBER_TEXT)} characters. ${form}`,
       };
     }
     body = read.value;

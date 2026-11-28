@@ -111,12 +111,21 @@ export function endpointsToTry(record: Location): KnownEndpoint[] {
   return [...byPriority(known.filter((endpoint) => endpoint.binding !== "mailbox")), ...mailboxes];
 }
 
-/** An `https` URL with no query and no fragment, which a path can be added to. */
-const BASE_URL = /^https:\/\/[^\s?#]+$/;
+/**
+ * An `https` URL with no query and no fragment, which a path can be added
+ * to. It names a host: what follows the scheme does not begin with a slash.
+ */
+const BASE_URL = /^https:\/\/[^\s?#/][^\s?#]*$/;
 
 /** A base URL with a path added, whether or not the base ends with a slash. */
 function under(base: string, path: string): string | undefined {
-  return BASE_URL.test(base) ? `${base.replace(/\/+$/, "")}/${path}` : undefined;
+  if (!BASE_URL.test(base)) return undefined;
+  // The slashes at its end are counted from the end. A pattern for them that may begin anywhere
+  // begins at every slash of a long run and takes the square of the run's length to say no,
+  // and the URL is a stranger's: a Location record may hold a megabyte of it.
+  let end = base.length;
+  while (end > 0 && base.charCodeAt(end - 1) === 0x2f) end -= 1;
+  return `${base.slice(0, end)}/${path}`;
 }
 
 /**

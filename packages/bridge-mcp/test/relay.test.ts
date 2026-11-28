@@ -308,6 +308,21 @@ describe("a request for a tool of a bridged MCP server", () => {
         { mediaType: "application/json", body: '{"tool":"scale","arguments":{"by":1e999}}' },
         "The body is text that is no JSON the gateway acts on",
       ],
+      // A number that a program holds as its neighbour, and one too long to be a number.
+      [
+        {
+          mediaType: "application/json",
+          body: '{"tool":"scale","arguments":{"by":9007199254740993}}',
+        },
+        "The body is text that is no JSON the gateway acts on: it does not parse, nests too deep, names a member twice in one object, or holds a number that is not read as it is written. Such a number is one that is not finite, one that a program holds as another number (a whole number past 2 to the 53rd, or more digits than a double keeps), or one of more than 1024 characters.",
+      ],
+      [
+        {
+          mediaType: "application/json",
+          body: `{"tool":"scale","arguments":{"by":1${"0".repeat(200 * 1024)}1}}`,
+        },
+        "The body is text that is no JSON the gateway acts on",
+      ],
       [{ mediaType: "application/json", body: { arguments: {} } }, "The call names no tool."],
       [
         { mediaType: "application/json", body: { tool: "echo", arguments: ["Habari."] } },

@@ -104,12 +104,24 @@ function saidBy(literal: string): string | undefined {
     /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/u.exec(literal) ?? [];
   if (whole === undefined) return undefined;
   const all = `${whole}${fraction}`.replace(/^0+/u, "");
-  const digits = all.replace(/0+$/u, "");
+  // The zeros at its end are counted from the end. A pattern for them that may begin anywhere
+  // begins at every zero of a long run, and takes the square of the run's length to say no.
+  let end = all.length;
+  while (end > 0 && all.charCodeAt(end - 1) === 0x30) end -= 1;
+  const digits = all.slice(0, end);
   // Nought is nought, whatever its sign and however it is written.
   if (digits === "") return "0";
   const exponent = BigInt(power) - BigInt(fraction.length) + BigInt(all.length - digits.length);
   return `${sign ?? ""}${digits}e${String(exponent)}`;
 }
+
+/**
+ * The most characters of one number in text that is read. Every number a
+ * double holds is written in full, without an exponent, in fewer than 400.
+ * A longer one says nothing that a shorter does not, and is not read: the
+ * work a number asks for is bounded before any of it is done.
+ */
+export const MAX_NUMBER_TEXT = 1024;
 
 /**
  * Whether a number, as text has it, is the number a program reads from it:
@@ -137,7 +149,8 @@ function readsAsWritten(literal: string): boolean {
  *
  * @returns The value, or `undefined` for text that is no JSON, nests more
  *   than 64 deep, names a member twice in one object, or holds a number
- *   that is not read as it is written.
+ *   that is not read as it is written, or that is written with more than
+ *   `MAX_NUMBER_TEXT` characters.
  */
 export function readJsonText(text: string): { readonly value: unknown } | undefined {
   /** For each object or array that is open: the names an object has so far, or `undefined` for an array. */
@@ -175,9 +188,12 @@ export function readJsonText(text: string): { readonly value: unknown } | undefi
       // After a comma an object has its next member's name, and an array its next value.
       name = open.at(-1) !== undefined;
     } else if (unit === 0x2d || (unit >= 0x30 && unit <= 0x39)) {
-      // A number: as far as it goes.
+      // A number: as far as it goes, and no further than a number is read.
       const from = at;
-      while (at + 1 < text.length && /[-+0-9.eE]/u.test(text.charAt(at + 1))) at += 1;
+      while (at + 1 < text.length && /[-+0-9.eE]/u.test(text.charAt(at + 1))) {
+        at += 1;
+        if (at - from >= MAX_NUMBER_TEXT) return undefined;
+      }
       if (!readsAsWritten(text.slice(from, at + 1))) return undefined;
     }
   }

@@ -6,6 +6,7 @@ import { clause } from "@oip/testkit";
 import { describe, expect, it } from "vitest";
 
 import { carriedJson, digestOf, holds, jsonText, readJsonText } from "../src/index.ts";
+import { MAX_NUMBER_TEXT } from "../src/json.ts";
 import { sizeOf, Unsayable } from "../src/json.ts";
 
 /** Characters written so that this file holds none of them. */
@@ -228,6 +229,33 @@ describe("JSON text that a requester wrote", () => {
     for (const text of ["01", "1.", "--1", "1e", "+1", "1.2.3"]) {
       expect(readJsonText(text), text).toBeUndefined();
     }
+  });
+
+  it("reads no number longer than a number is, and spends on a long one no more than on a short", () => {
+    // Zeros between two ones, 200 KiB of them, and as many after a point and in an exponent. To
+    // look for the zeros at a number's end from each of them takes the square of their count:
+    // a packet of a megabyte would hold a gateway for a quarter of an hour.
+    const zeros = "0".repeat(200 * 1024);
+    const started = performance.now();
+    for (const number of [`1${zeros}1`, `0.${zeros}1`, `1e${zeros}1`, `-${zeros}`, `1${zeros}`]) {
+      expect(readJsonText(`{"tool":"pay","arguments":{"amount":${number}}}`)).toBeUndefined();
+    }
+    expect(performance.now() - started).toBeLessThan(1000);
+    // The longest number that is read, and one character more: each is 1, with zeros after it.
+    const one = (length: number): string => `1.${"0".repeat(length - 2)}`;
+    expect(one(MAX_NUMBER_TEXT)).toHaveLength(1024);
+    expect(readJsonText(one(MAX_NUMBER_TEXT))).toStrictEqual({ value: 1 });
+    expect(readJsonText(`[1, ${one(MAX_NUMBER_TEXT)}]`)).toStrictEqual({ value: [1, 1] });
+    expect(readJsonText(one(MAX_NUMBER_TEXT + 1))).toBeUndefined();
+    expect(readJsonText(`[1, ${one(MAX_NUMBER_TEXT + 1)}]`)).toBeUndefined();
+    // The largest and the smallest number a program holds, each written in full, are far shorter.
+    const largest = `17976931348623157${"0".repeat(292)}`;
+    const smallest = `0.${"0".repeat(323)}5`;
+    expect(readJsonText(largest)).toStrictEqual({ value: Number.MAX_VALUE });
+    expect(readJsonText(`-${smallest}`)).toStrictEqual({ value: -Number.MIN_VALUE });
+    expect(Math.max(largest.length, smallest.length)).toBeLessThan(400);
+    // A long text in a string is a string, and is read.
+    expect(readJsonText(JSON.stringify(zeros))).toStrictEqual({ value: zeros });
   });
 });
 

@@ -117,10 +117,12 @@ A requester whose arguments hold a fraction writes the whole body as text:
 
 The gateway takes either form. It answers in whichever form the result needs, so a requester reads a `body` that is a string as JSON text. An input schema in a profile follows the same rule.
 
-Two kinds of JSON text are no call, and are answered with `error`:
+Four kinds of JSON text are no call, and are answered with `error`:
 
 - text in which an object names a member twice. One reader would take the first and another the last, and they would call different tools;
-- text with a number that is not finite once it is read, such as `1e999`.
+- text with a number that is not finite once it is read, such as `1e999`;
+- text with a number that a program holds as another number: a whole number past 2<sup>53</sup>, such as an identifier of 64 bits, or a fraction with more digits than a double keeps. A reader with numbers of any length would call the tool with what was written, and this one with its neighbour. Send such a value as a string, where the tool takes one;
+- text with a number of more than 1,024 characters. Every number a program holds is written in fewer than 400, and the work of reading a number is bounded before any of it is done.
 
 A result with such a number is not carried either: JSON would write it as `null`.
 

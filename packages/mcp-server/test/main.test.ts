@@ -120,6 +120,38 @@ describe("oip-mcp", () => {
     expect(refusing.seen.factory).toBeUndefined();
   });
 
+  it("writes no line to its log that a terminal would act on: a directory is named as text, whatever its name holds", () => {
+    // A directory whose name clears the screen and turns the text round, as a name may.
+    const odd = join(root, `odd${String.fromCodePoint(0x1b)}[2J${String.fromCodePoint(0x202e)}dir`);
+    const named = join(root, "odd\\u001b[2J\\u202edir");
+    const unseen = /(?!\n)[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
+    // The line it writes when it starts to serve.
+    const { serve } = serving();
+    const started = host();
+    expect(main(["--dir", odd], started.of, serve)).toBeUndefined();
+    expect(started.written.err).toBe(
+      `oip-mcp ${VERSION}: serving the mind of ${named}. Every Commitment and every Receipt is confirmed by the person.\n`,
+    );
+    expect(started.written.err).not.toMatch(unseen);
+    // And the line it writes where it does not start: a policy there that is none.
+    mkdirSync(odd);
+    writeFileSync(join(odd, POLICY_FILE), "{ not json");
+    const refusing = serving();
+    const wrong = host();
+    expect(main(["--dir", odd], wrong.of, refusing.serve)).toBe(2);
+    expect(wrong.written.err).toMatch(/^oip-mcp: .*policy\.json is no policy/u);
+    expect(wrong.written.err).toContain(named);
+    expect(wrong.written.err).not.toMatch(unseen);
+    expect(wrong.written.err.endsWith("\n")).toBe(true);
+    expect(refusing.seen.factory).toBeUndefined();
+    // What goes wrong beside a call is written so too.
+    const beside = serving();
+    const running = host({ OIP_DIR: join(root, "beside") });
+    expect(main([], running.of, beside.serve)).toBeUndefined();
+    beside.seen.onerror?.(new RangeError(`a message${String.fromCodePoint(0x1b)}[2J too long`));
+    expect(running.written.err).toContain("oip-mcp: RangeError: a message\\u001b[2J too long\n");
+  });
+
   it("closes what it serves when the process is asked to stop, and logs what goes wrong beside a call", () => {
     const { serve, seen } = serving();
     const started = host({ OIP_DIR: join(root, "stopping") });

@@ -53,7 +53,7 @@ const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
  * any width, and the letters that show as nothing.
  */
 function line(text: string): string {
-  return withoutRuns(printable(text));
+  return printable(withoutRuns(text));
 }
 
 /** A text of another's that is shown whole, or not at all. */
@@ -72,7 +72,7 @@ function shown(member: unknown, what: string): string {
   try {
     // As the record has it, and as a person can read it: runs of blanks are counted in a
     // value as they are in the promise, and nothing in a text looks like the end of it.
-    text = withoutRuns(withoutQuoteLookalikes(printable(jsonText(member))));
+    text = printable(withoutQuoteLookalikes(withoutRuns(jsonText(member), true)));
   } catch {
     throw new Unshowable(`${what} is nothing that can be written down`);
   }
@@ -99,8 +99,12 @@ function roleOf(role: unknown): string {
   return `a role its writer made up, ${asciiJson(role)}`;
 }
 
-/** A plain code of a currency, as `USD`: shown as it is. Any other is quoted. */
-const CODE = /^[A-Za-z][A-Za-z0-9]{0,11}$/u;
+/**
+ * A plain code of a currency, as `USD`: three to five capital letters,
+ * shown as it is. Any other is quoted: beside an amount, `millionUSD` and
+ * `kUSD` would read as words of the server's about how much.
+ */
+const CODE = /^[A-Z]{3,5}$/u;
 
 /** A price, as lines of a question. */
 function priceOf(price: unknown, named: (mind: unknown) => string, lead: string): string[] {
@@ -162,20 +166,36 @@ function partiesOf(parties: unknown, named: (mind: unknown) => string): string[]
 /** The terms of a Commitment, as lines: every member of them. */
 function termsOf(terms: unknown, named: (mind: unknown) => string): string[] {
   if (!isObject(terms)) return ["", `Its terms: ${shown(terms, "the terms")}`];
-  const { price, deadline, conditions, deliverables, selfReport, ...more } = terms;
+  const { price, deadline, conditions, deliverables, selfReport, summary, ...more } = terms;
   const lines: string[] = [
     "",
     ...(price === undefined ? ["No price is named."] : priceOf(price, named, "Price")),
   ];
+  // The terms of an Offer in its writer's plain words, which a Commitment that takes the
+  // Offer up carries: as long as a promise may be, and shown as one is.
+  if (summary !== undefined) {
+    lines.push(
+      "",
+      "Its terms in plain words, as the record has them:",
+      `  ${typeof summary === "string" ? words(summary, "the summary of the terms") : shown(summary, "the summary of the terms")}`,
+    );
+  }
   if (deadline !== undefined) lines.push("", `Deadline: ${shown(deadline, "the deadline")}`);
   if (conditions !== undefined) {
     lines.push("", "Conditions, as the record has them:");
     const each = Array.isArray(conditions) ? (conditions as readonly unknown[]) : [conditions];
     each.forEach((condition, at) => {
-      lines.push(`  ${String(at + 1)}. ${shown(condition, "a condition")}`);
+      lines.push(...partsOf(at + 1, condition, "a condition"));
     });
   }
-  if (deliverables !== undefined) {
+  if (Array.isArray(deliverables) && deliverables.length > 0) {
+    // A line for each, as the conditions have: three deliverables are each as long as one
+    // value may be, and not all three together.
+    lines.push("", "Deliverables, as the record has them:");
+    (deliverables as readonly unknown[]).forEach((deliverable, at) => {
+      lines.push(...partsOf(at + 1, deliverable, "a deliverable"));
+    });
+  } else if (deliverables !== undefined) {
     lines.push(
       "",
       `Deliverables, as the record has them: ${shown(deliverables, "the deliverables")}`,
@@ -193,11 +213,51 @@ function termsOf(terms: unknown, named: (mind: unknown) => string): string[] {
   const names = Object.keys(more);
   if (names.length > 0) {
     lines.push("", "Further terms, which this server does not know. As the record has them:");
-    for (const name of names) {
-      lines.push(`  ${asciiJson(name)}: ${shown(more[name], "a member of the terms")}`);
-    }
+    for (const name of names) lines.push(...partsOf(name, more[name], "a member of the terms"));
   }
   return lines;
+}
+
+/** How deep a member is taken apart, a part to a line, before it is said to be too long to show. */
+const MAX_PARTS_DEEP = 4;
+
+/**
+ * A member that the server has no words for, as lines. One that fits a
+ * line is on one, as the record has it. One that does not, and is a list
+ * or an object, is taken apart: a list an element to a line, an object a
+ * member to a line, and each of those in the same way. Each line is shown
+ * whole or not at all, so three deliverables, or ten lines of an invoice in
+ * an extension, are each as long as one value may be, and not all together.
+ *
+ * @param name - The member's name, or its place in a list, from 1.
+ * @param what - What it is to the record, for the reason no question is put.
+ * @param deep - How far in it stands: 1 for a member of the record, or of its terms.
+ */
+function partsOf(name: string | number, member: unknown, what: string, deep = 1): string[] {
+  const indent = "  ".repeat(deep);
+  // A name is its writer's text: quoted, in ASCII, so that no name reads as a line of the server's.
+  const lead = typeof name === "number" ? `${String(name)}.` : asciiJson(name);
+  try {
+    const value = shown(member, what);
+    return [typeof name === "number" ? `${indent}${lead} ${value}` : `${indent}${lead}: ${value}`];
+  } catch (error) {
+    const parts =
+      (Array.isArray(member) && member.length > 0) ||
+      (isObject(member) && Object.keys(member).length > 0);
+    if (!(error instanceof Unshowable) || !parts || deep > MAX_PARTS_DEEP) throw error;
+  }
+  const opening = (kind: string): string =>
+    typeof name === "number" ? `${indent}${lead} ${kind}:` : `${indent}${lead}, ${kind}:`;
+  if (Array.isArray(member)) {
+    return [
+      opening(`a list of ${String(member.length)}`),
+      ...(member as readonly unknown[]).flatMap((one, at) => partsOf(at + 1, one, what, deep + 1)),
+    ];
+  }
+  return [
+    opening("with these members"),
+    ...Object.entries(member).flatMap(([within, one]) => partsOf(within, one, what, deep + 1)),
+  ];
 }
 
 /** The members of a record that are not what it says: its form, and its signatures. */
@@ -213,9 +273,7 @@ function restOf(record: Readonly<Record<string, unknown>>, said: ReadonlySet<str
   return [
     "",
     "It also says, as the record has it:",
-    ...names.map(
-      (name) => `  ${asciiJson(name)}: ${shown(record[name], "a member of the record")}`,
-    ),
+    ...names.flatMap((name) => partsOf(name, record[name], "a member of the record")),
   ];
 }
 
@@ -282,8 +340,13 @@ export function commitmentQuestion(record: JsonObject, self: string, cosigning: 
       ...(Array.isArray(resolves) && resolves.length > 0
         ? [
             "",
-            // Each on a line of its own: a Commitment may answer sixteen records.
-            "It answers:",
+            // Each on a line of its own: a Commitment may answer sixteen records. Of one that
+            // another mind wrote, what it answers is that mind's word: the server asks of
+            // each record a Commitment of this mind's own would answer, and of these it has
+            // not.
+            cosigning
+              ? "It says that it answers these records, which this server has not looked at:"
+              : "It answers:",
             ...(resolves as readonly unknown[]).map(
               (one) => `  ${shown(one, "a record it answers")}`,
             ),
@@ -292,7 +355,11 @@ export function commitmentQuestion(record: JsonObject, self: string, cosigning: 
           ? []
           : ["", `Its \`resolves\`: ${shown(resolves, "what it answers")}`]),
       ...(closesIntent === true
-        ? ["Once accepted, the Intent it answers is satisfied."]
+        ? [
+            cosigning
+              ? "It says that once it is accepted, the Intent it answers is satisfied. That is so only if it answers an Intent that is open."
+              : "Once accepted, the Intent it answers is satisfied.",
+          ]
         : closesIntent === undefined || closesIntent === false
           ? []
           : [`Its \`closesIntent\`: ${shown(closesIntent, "closesIntent")}`]),
@@ -332,6 +399,8 @@ const RECEIPT_SAID = new Set(["author", "about", "outcome", "statement", "rating
  * @param about - The record it is about, which this mind holds.
  * @param self - The address of the mind that would sign.
  * @param stands - How the record it is about stands now, if it has a status.
+ * @param authored - Whether the record it is about counts for the mind it
+ *   names as its author. "Written by" is said of such a record alone.
  * @returns The question, or why none can be put.
  */
 export function receiptQuestion(
@@ -339,6 +408,7 @@ export function receiptQuestion(
   about: JsonObject,
   self: string,
   stands?: string,
+  authored = true,
 ): Asking {
   return asking(() => {
     const named = namer(self);
@@ -379,7 +449,14 @@ export function receiptQuestion(
       "",
       // Which record, so that two that read alike are told apart.
       `The record: ${typeof type === "string" ? `${/^[AEIOU]/iu.test(type) ? "an" : "a"} ${line(type)}` : "a record"}, ${contentId(about)}`,
-      ...(typeof author === "string" ? [`  written by: ${named(author)}`] : []),
+      ...(typeof author !== "string"
+        ? []
+        : authored
+          ? [`  written by: ${named(author)}`]
+          : [
+              `  it names as its writer: ${named(author)}`,
+              "  NO SIGNATURE ON IT COUNTS FOR THAT MIND: it is not shown that the mind wrote it, or has seen it.",
+            ]),
       ...(stands === undefined ? [] : [`  it stands now as: ${line(stands)}`]),
       ...partiesOf(parties, named),
       ...(typeof promise === "string"

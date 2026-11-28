@@ -15,7 +15,7 @@ import { type JsonObject, OipError } from "@oip/core";
 import { KeystoreError } from "@oip/keystore";
 import { isAbsolute, resolve } from "node:path";
 
-import { Home, printable, printableJson, UsageError } from "@oip/local";
+import { Home, UsageError } from "@oip/local";
 import {
   type CallToolResult,
   CLIENT_CAPABILITIES_META_KEY,
@@ -31,6 +31,7 @@ import { Confirmations } from "./confirm.ts";
 import type { Given } from "./given.ts";
 import type { Confirming, Tool } from "./tool.ts";
 import { TOOLS } from "./tools/index.ts";
+import { printable, printableJson } from "./text.ts";
 import { untrusted } from "./untrusted.ts";
 import type { Work } from "./work.ts";
 

@@ -215,6 +215,18 @@ describe("the mind of a directory", () => {
     // Under another name, or changed, it is not the packet the name says.
     expect(keptFrom({ ...packet, id: `bciq${"c".repeat(52)}` } as never)).toBeUndefined();
     expect(keptFrom({ ...packet, sealed: "yes" } as never)).toBeUndefined();
+    // Its place among what one reading found is kept with it: the order the mailbox gave,
+    // which no sender has a word in. Kept without one, it has none.
+    expect(packet).not.toHaveProperty("nth");
+    const third = keptOf(received, 2);
+    expect(third).toStrictEqual({ ...packet, nth: 2 });
+    inbox.put(third.id, third);
+    expect(keptFrom(inbox.get(third.id) ?? {})).toStrictEqual(third);
+    expect(keptOf(received, 0)).toHaveProperty("nth", 0);
+    // A place that is no place is read as none.
+    for (const nth of [-1, 1.5, "2", 2 ** 53, null]) {
+      expect(keptFrom({ ...packet, nth } as never), String(nth)).toStrictEqual(packet);
+    }
   });
 });
 

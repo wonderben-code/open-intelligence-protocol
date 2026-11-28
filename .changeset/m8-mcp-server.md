@@ -29,3 +29,10 @@ After the second review ([ADR-0039](../docs/adr/0039-what-the-second-review-of-t
 - A result has one room for other parties' words, counted as they are written. `oip_inbox` gives each sender that waits a share of it, notes a packet as shown when the next call comes (`theCallBefore`), and reads one packet whole by its ID, with `at` for one that is too long for a result.
 - The question counts a run of blanks of any kind, in every member, and writes marks that show nothing, and look-alikes of a quotation mark, as escapes.
 
+After the third review ([ADR-0042](../docs/adr/0042-what-the-third-review-of-the-mcp-server-changed.md)):
+
+- A policy judges a part of a record as it judges the whole: under `any`, an element with a member named `proof` is no longer taken as spoken of. What a policy speaks of is worked out in one walk of the record.
+- The question counts three or more in a row of what shows nothing, blanks and characters that are not seen together, and writes every character a display leaves out as an escape. A currency is shown as a code only where it is three to five capital letters. A member too long for a line is taken apart, a part to a line.
+- A Receipt's question says "written by" only where a signature on the record counts for that mind, and no policy answers where none does. `oip_commit` refuses a Commitment whose writer is no party and acts for none, whoever else has signed it, and says of one another mind wrote what it says it answers.
+- An Offer is taken up on all of its terms: every member of its price and of its terms goes into the Commitment and is shown. An Offer whose terms use `deadline` or `selfReport`, or whose price names who pays, is refused with how to write the Commitment out.
+- `oip_inbox` lets the turns of senders go on from call to call, orders packets by when and where the mailbox gave them, keeps what a reading showed in the mind's directory (`inbox-readings.json`), and names the packets of the reading before by ID (`theCallBefore.packets`), whichever server reads next. A piece read with `at` is cut by what it takes as it is written. `Work.lastShown` and `MIN_SHARE` are gone.

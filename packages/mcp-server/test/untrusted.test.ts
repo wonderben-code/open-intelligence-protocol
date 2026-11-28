@@ -16,7 +16,8 @@ import {
   safe,
   untrusted,
 } from "../src/index.ts";
-import { besides, MAX_ONE_PACKET, MIN_SHARE } from "../src/tools/packets.ts";
+import { MAX_PENDING, MAX_TURNS } from "../src/readings.ts";
+import { besides, MAX_AT, MAX_ONE_PACKET } from "../src/tools/packets.ts";
 import { MAX_CHARACTERS, room, shown } from "../src/untrusted.ts";
 
 /** A character by its code point: the source of a test holds none that a reader would trip on. */
@@ -254,10 +255,12 @@ describe(`${clause("L0 2.2")} what another mind wrote`, () => {
       MAX_VALUES: 500,
       MAX_DEPTH: 16,
     });
-    expect({ MAX_ONE_PACKET, MIN_SHARE }).toStrictEqual({
+    expect({ MAX_ONE_PACKET, MAX_AT }).toStrictEqual({
       MAX_ONE_PACKET: 240_000,
-      MIN_SHARE: 400,
+      MAX_AT: 1_000_000_000,
     });
+    // What a directory keeps of its readings: the packets of one reading, and so many turns.
+    expect({ MAX_PENDING, MAX_TURNS }).toStrictEqual({ MAX_PENDING: 100, MAX_TURNS: 1024 });
     // So many values of one piece of data, and a note where they end.
     const many = safe(Array.from({ length: 600 }, () => "v")) as unknown[];
     expect(many).toHaveLength(500);

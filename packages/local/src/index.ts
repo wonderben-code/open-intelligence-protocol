@@ -44,7 +44,7 @@ export {
   servicesOf,
   withMind,
 } from "./mind.ts";
-export { keptFrom, keptOf, type KeptPacket } from "./packets.ts";
+export { inOrderOfArrival, keptFrom, keptOf, type KeptPacket } from "./packets.ts";
 export { Kept, type KeptRecord, KeptRecords } from "./records.ts";
 export { guardedReach, routed, routedSocket } from "./routes.ts";
 export { fileNameOf, Store } from "./store.ts";

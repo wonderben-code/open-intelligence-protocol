@@ -55,7 +55,7 @@ import {
   type Revocation,
   validateRecord,
 } from "@oip/schema";
-import { countsFor, type Status, status, WebRecordSet, withHeld } from "@oip/web";
+import { actsFor, countsFor, type Status, status, WebRecordSet, withHeld } from "@oip/web";
 
 import { accepted } from "./accepted.ts";
 import type { Lookup } from "./lookup.ts";
@@ -484,6 +484,12 @@ export class Reader {
   async countsFor(record: unknown, mind: string): Promise<boolean> {
     const { judged } = await this.#fresh(record);
     return countsFor(judged, mind, this.#context());
+  }
+
+  /** Whether one mind's proof on a record counts for another through a delegation or a role: see `Mind.actsFor`. */
+  async actsFor(record: unknown, signer: string, principal: string): Promise<boolean> {
+    const { judged } = await this.#fresh(record);
+    return actsFor(judged, signer, principal, this.#context());
   }
 
   /** For each of several minds, whether a record counts for it: see `Mind.countsForEach`. */

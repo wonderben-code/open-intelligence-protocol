@@ -53,7 +53,7 @@ Progress is tracked in [PROGRESS.md](PROGRESS.md).
 
 ### Try it
 
-The `oip` command puts a mind in a terminal. Its [README](packages/cli/README.md) goes from nothing to two minds and an accepted Commitment between them in under five minutes, on a network that runs on your own machine. CI follows the same lines on every push, and holds them to the five minutes.
+The `oip` command puts a mind in a terminal. Its [README](packages/cli/README.md) goes from nothing to two minds and an accepted Commitment between them in under five minutes, on a network that runs on your own machine. CI follows the same lines on every push, and holds them to the five minutes. The [Quickstart](docs/guides/quickstart.md) takes the same path a step at a time, with what each command prints and what it means, and goes on to a message, a Receipt and a backup of the keys. The other [guides](docs/guides/README.md) are beside it.
 
 `pnpm demo` plays the scenario of the papers from a clean checkout, in about ten seconds: a person, a firm and its agent, on a resolver, a host and an indexer on your own machine, with every step verified as it is told. [Its README](examples/translation-demo/README.md) shows what it prints.
 

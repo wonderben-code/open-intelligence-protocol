@@ -76,6 +76,8 @@ const STEPS: readonly Step[] = [
     command: "OIP_ED25519=native pnpm test:vectors && OIP_ED25519=native pnpm test:differential",
   },
   { name: "API reference builds", command: "pnpm run docs" },
+  // BUILD.md, M12: a guide's commands are run as the guide gives them.
+  { name: "The guides' commands run as they stand", command: "pnpm guides:check" },
   { name: "Benchmarks run", command: "pnpm bench" },
   { name: "Licensing (REUSE)", command: "reuse lint", optionalTool: "reuse" },
 ];

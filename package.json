@@ -37,6 +37,7 @@
     "docs": "typedoc",
     "changeset": "changeset",
     "newcomer": "node scripts/newcomer.ts",
+    "guides:check": "node scripts/check-guides.ts",
     "mcp:inspector": "node scripts/mcp-inspector.ts",
     "a2a:tck": "node scripts/a2a-tck.ts",
     "ci": "node scripts/ci.ts"

@@ -253,9 +253,11 @@ export interface Relayed {
    */
   readonly untaken: readonly { readonly request: string; readonly to: string }[];
   /**
-   * What was sent in this pass, was not taken by any endpoint of its
-   * requester, and is not kept: the gateway keeps so much for one requester
-   * and for one agent, and no more. The requester is not told again.
+   * What no endpoint of its requester took and is kept no more. It was
+   * sent in this pass and is not kept: the gateway keeps so much for one
+   * requester and for one agent, and what is said once is tried once. Or it
+   * was kept for thirty days, and is let go. The requester is not told
+   * again.
    */
   readonly lost: readonly { readonly request: string; readonly to: string }[];
   /** Tasks the gateway follows after the pass: those the agent has not ended. */
@@ -686,8 +688,10 @@ export class Relay {
     this.#arrivals.done(request);
     this.#tried.add(request);
     if (this.#since(answer.since) > BigInt(MAX_FOLLOWED_SECONDS) * SECOND) {
-      // What could not be brought in thirty days is brought no more.
+      // What could not be brought in thirty days is brought no more, and is said to be lost:
+      // it is not let go with nothing said of it.
       this.#answers.delete(request);
+      this.#did.lost.push({ request, to: answer.requester });
       return;
     }
     if (await this.#waits(answer.sent, answer.requester)) return;
@@ -908,8 +912,11 @@ export class Relay {
     if (followed.settled !== undefined) {
       // A Receipt was signed and the pass stopped: it is finished with that Receipt. One that
       // could not be brought in thirty days is brought no more.
-      if (old) this.#drop(taskId, followed);
-      else await this.#finish(taskId, followed, followed.settled);
+      if (old) {
+        this.#drop(taskId, followed);
+        // Its Receipt is among the mind's records. That it was never brought is said.
+        this.#did.lost.push({ request: followed.request, to: followed.requester });
+      } else await this.#finish(taskId, followed, followed.settled);
       return;
     }
     if (followed.ended !== undefined) {

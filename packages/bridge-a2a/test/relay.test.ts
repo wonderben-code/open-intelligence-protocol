@@ -1354,7 +1354,12 @@ describe("a pass that cannot do all of its work", () => {
       ...answers.get(old),
       since: new Date(Date.now() - 31 * 86_400_000).toISOString().replace("Z", "000000Z"),
     });
-    expect(await relay()).toStrictEqual({ ...NOTHING, open: 0 });
+    // It is let go, and that is said: it was never brought.
+    expect(await relay()).toStrictEqual({
+      ...NOTHING,
+      open: 0,
+      lost: [{ request: old, to: amina }],
+    });
     expect(answers.get(old)).toBeUndefined();
     expect(await inbox()).toStrictEqual([]);
   });
@@ -2345,9 +2350,21 @@ describe("a pass that cannot do all of its work", () => {
         content: said,
       },
     });
-    expect(await relay()).toStrictEqual({ ...NOTHING, open: 0 });
+    // Each is let go, and said to be lost: an operator reads that it was never brought.
+    const did = await relay();
+    expect(did).toStrictEqual({
+      ...NOTHING,
+      open: 0,
+      lost: [
+        { request, to: amina },
+        { request, to: amina },
+      ],
+    });
     expect(answers.all()).toStrictEqual([]);
+    expect(tasks.get("task-of-long-ago")).toBeUndefined();
     expect(await inbox()).toStrictEqual([]);
+    // Said once.
+    expect(await relay()).toStrictEqual({ ...NOTHING, open: 0 });
   });
 
   it(`${clause("L2 10.2")} publishes nothing of what it relayed: a Receipt is the requester's, and the feed does not say who asked`, async () => {

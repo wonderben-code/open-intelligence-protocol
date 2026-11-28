@@ -19,13 +19,14 @@ import { MindOptions } from '@oip/client';
 import type { OpenSocket } from '@oip/client';
 import { Packet } from '@oip/schema';
 import type { Received } from '@oip/client';
+import type { Retried } from '@oip/client';
 
 // @public
 export class Arrivals {
     constructor(opened: Opened, dir: string);
     done(id: string): void;
     has(id: string): boolean;
-    retry(spent?: () => boolean): Promise<number>;
+    retry(spent?: () => boolean): Promise<Retried[]>;
     waiting(): Promise<KeptPacket[]>;
 }
 

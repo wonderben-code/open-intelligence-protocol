@@ -474,7 +474,7 @@ describe("oip-bridge-a2a serve", () => {
     );
     await until(() => program.err().includes("1 request passed on"));
     expect(program.err()).toContain(
-      `oip-bridge-a2a: ${LEXIS}: 1 request passed on, 1 packet sent, 1 Receipt signed, 0 tasks open\n`,
+      `oip-bridge-a2a: ${LEXIS}: 1 request passed on, 1 packet sent, 1 Receipt brought, 0 tasks open\n`,
     );
     program.stop();
     // Asked twice, it stops once.

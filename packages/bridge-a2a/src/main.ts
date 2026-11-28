@@ -411,8 +411,15 @@ export async function main(
         if (did.passed.length + did.sent.length + did.receipts.length + did.failed.length > 0) {
           log(
             `oip-bridge-a2a: ${origin}: ${counted(did.passed.length, "request")} passed on, ` +
-              `${counted(did.sent.length, "packet")} sent, ${counted(did.receipts.length, "Receipt")} signed, ` +
+              `${counted(did.sent.length, "packet")} sent, ${counted(did.receipts.length, "Receipt")} brought, ` +
               `${counted(did.open, "task")} open`,
+          );
+        }
+        for (const { request, to } of did.untaken) {
+          // Sent, and not arrived: an operator who reads "1 packet sent" is told which did not.
+          log(
+            `oip-bridge-a2a: ${origin}: ${request}: no endpoint of ${to} took what was sent. ` +
+              "It is kept, and brought again",
           );
         }
         for (const { packet, task, message } of did.failed) {

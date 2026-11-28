@@ -14,6 +14,7 @@
 
 import { join } from "node:path";
 
+import type { Retried } from "@oip/client";
 import type { JsonObject } from "@oip/core";
 
 import type { Opened } from "./mind.ts";
@@ -88,13 +89,13 @@ export class Arrivals {
    * as the program has: see `Mind.retry`.
    *
    * @param spent - Asked before each packet: `true` leaves the rest for another time.
-   * @returns How many packets were tried.
+   * @returns What became of each packet that was tried: a program that keeps
+   *   what it sent until an endpoint took it reads here that one did.
    */
-  async retry(spent?: () => boolean): Promise<number> {
-    const tried = await this.#opened.mind.retry({
+  retry(spent?: () => boolean): Promise<Retried[]> {
+    return this.#opened.mind.retry({
       only: "due",
       ...(spent === undefined ? {} : { spent }),
     });
-    return tried.length;
   }
 }

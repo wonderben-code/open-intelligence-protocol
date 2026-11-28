@@ -480,7 +480,14 @@ export interface Relayed {
         readonly verb: string;
         readonly to: string;
     }[];
+    readonly untaken: readonly {
+        readonly request: string;
+        readonly to: string;
+    }[];
 }
+
+// @public
+export const RESEND_SECONDS = 3600;
 
 // @public
 export type Said = {

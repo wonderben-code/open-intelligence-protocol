@@ -21,3 +21,4 @@ Later in the milestone:
 - `hold`: of two processes that find a hold left behind, one takes it over. The hold is looked at again once the take-over is one process's alone.
 - `Machine.delivery` gives a mind the limits of a delivery, and `Arrivals.retry(spent)` tries the outbox with the time a pass has left. `Arrivals` no longer tries the outbox each time it reads the mailbox.
 - `Store.count` and `Store.stamps` say how many files a store has and when each changed, without reading them, and `Store.read` reads one by its file name. A key with half a surrogate pair has a file name of its own.
+- `Arrivals.retry` gives what became of each packet it tried, as `Mind.retry` does: a program that keeps what it sent until an endpoint took it reads there that one did.

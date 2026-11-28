@@ -359,6 +359,26 @@ const cutOffOnceAsked = (agent: Agent): Partial<Machine> => {
   };
 };
 
+/**
+ * A gateway's machine for which the requester's endpoints are away, or
+ * refuse: every packet that is posted to her is lost on the way.
+ */
+const aminaAway = (how: "unreachable" | "refusing"): Partial<Machine> => ({
+  fetch: (asked) => {
+    const posted = asked.method === "POST" && asked.url.includes(amina.slice("did:oip:".length));
+    if (!posted) return fetch(asked);
+    return how === "unreachable"
+      ? Promise.reject(new TypeError("fetch failed"))
+      : // A refusal in the protocol's own words: nothing that may pass, so the outbox keeps none of it.
+        Promise.resolve(
+          new Response(
+            JSON.stringify({ type: "urn:oip:error:forbidden", title: "Not for you", status: 403 }),
+            { status: 403, headers: { "content-type": "application/problem+json" } },
+          ),
+        );
+  },
+});
+
 /** Amina opens a session with the bridged mind. */
 async function openSession(): Promise<string> {
   const opened = await place.mind("amina");
@@ -460,7 +480,7 @@ async function published(): Promise<string[]> {
   return feed.entries.map(({ entry }) => entry.objectType);
 }
 
-const NOTHING = { passed: [], ignored: [], receipts: [], sent: [], failed: [] };
+const NOTHING = { passed: [], ignored: [], receipts: [], sent: [], failed: [], untaken: [] };
 /** What a packet says of parts it does not carry, where no Receipt comes with it. */
 const left = (parts: string): string =>
   `The gateway left ${parts} of the agent's answer out of this packet: bytes, and what ` +
@@ -1180,6 +1200,98 @@ describe("a pass that cannot do all of its work", () => {
     }
     expect(await relay()).toMatchObject({ passed: [request], receipts: [{ about: request }] });
     expect(await inbox()).toMatchObject([{ verb: "deliver", replyTo: request }]);
+  });
+
+  it(`${clause("L0 1.4")} keeps the end of a task that no endpoint of its requester took, and brings it with the Receipt that was signed`, async () => {
+    await inbox();
+    const request = await send(bridged, "translate");
+    const first = await relay(LEXIS, aminaAway("unreachable"));
+    // The agent did the work and a Receipt is signed. It did not arrive, and is not said to have.
+    expect(first).toMatchObject({
+      passed: [request],
+      receipts: [],
+      sent: [{ verb: "deliver", to: amina }],
+      untaken: [{ request, to: amina }],
+      failed: [],
+      open: 1,
+    });
+    const kept = tasksOf(LEXIS).get(lexis.last.id) as {
+      settled?: { receipt: JsonObject };
+      sent?: { packet: string };
+    };
+    expect(kept.sent?.packet).toBe(first.sent[0]?.id);
+    expect(await inbox()).toStrictEqual([]);
+    const asked = lexis.asked.length;
+
+    // While the outbox holds the packet, the outbox tries it: nothing is sent beside it.
+    const second = await relay(LEXIS, aminaAway("unreachable"));
+    expect(second).toStrictEqual({ ...NOTHING, open: 1 });
+
+    // The requester's endpoint is back, and the packet is due: it arrives, and the task is done with.
+    const later = { now: () => BigInt(Date.now() + 600_000) * 1_000_000n };
+    const third = await relay(LEXIS, { clock: later });
+    expect(third).toMatchObject({
+      sent: [],
+      receipts: [{ outcome: "fulfilled", about: request }],
+      untaken: [],
+      open: 0,
+    });
+    expect(tasksOf(LEXIS).get(lexis.last.id)).toBeUndefined();
+    const brought = await inbox();
+    expect(brought.map(({ id, verb, replyTo }) => [id, verb, replyTo])).toStrictEqual([
+      [kept.sent?.packet, "deliver", request],
+    ]);
+    expect(receiptIn(brought[0])).toStrictEqual(kept.settled?.receipt);
+    expect(contentId(receiptIn(brought[0]))).toBe(third.receipts[0]?.id);
+    // The agent was not asked again.
+    expect(lexis.asked).toHaveLength(asked);
+    expect(await relay()).toStrictEqual({ ...NOTHING, open: 0 });
+  });
+
+  it("keeps an answer that the requester's endpoint refused, and sends it again an hour on, not at every pass", async () => {
+    await inbox();
+    const answers = new Store<JsonObject>(join(agentDir(LEXIS), "answers"));
+    const request = await send(bridged, "hello");
+    const first = await relay(LEXIS, aminaAway("refusing"));
+    expect(first).toMatchObject({
+      passed: [request],
+      sent: [{ verb: "inform" }],
+      untaken: [{ request, to: amina }],
+    });
+    // The outbox does not keep what was refused. The gateway keeps the answer.
+    const kept = answers.get(request) as { sent?: { packet: string; at: string } } | undefined;
+    expect(kept?.sent?.packet).toBe(first.sent[0]?.id);
+    // An endpoint that refuses is not asked again at every pass.
+    expect(await relay()).toStrictEqual({ ...NOTHING, open: 0 });
+    expect(await inbox()).toStrictEqual([]);
+
+    // As far as the gateway's directory says, that was more than an hour ago.
+    answers.put(request, {
+      ...answers.get(request),
+      sent: {
+        packet: kept?.sent?.packet ?? "",
+        at: new Date(Date.now() - 3_601_000).toISOString().replace("Z", "000000Z"),
+      },
+    });
+    const again = await relay();
+    expect(again).toMatchObject({ passed: [], sent: [{ verb: "inform", to: amina }], untaken: [] });
+    expect(answers.get(request)).toBeUndefined();
+    expect((await inbox()).map(({ verb, replyTo }) => [verb, replyTo])).toStrictEqual([
+      ["inform", request],
+    ]);
+
+    // What could not be brought in thirty days is brought no more.
+    const old = await send(bridged, "hello");
+    expect(await relay(LEXIS, aminaAway("refusing"))).toMatchObject({
+      untaken: [{ request: old }],
+    });
+    answers.put(old, {
+      ...answers.get(old),
+      since: new Date(Date.now() - 31 * 86_400_000).toISOString().replace("Z", "000000Z"),
+    });
+    expect(await relay()).toStrictEqual({ ...NOTHING, open: 0 });
+    expect(answers.get(old)).toBeUndefined();
+    expect(await inbox()).toStrictEqual([]);
   });
 
   it(`${clause("L0 1.4")} signs one Receipt for a task, though its requester answers a question of it after it has ended`, async () => {

@@ -43,7 +43,7 @@
 
 import { join } from "node:path";
 
-import { carried, type Clock, type Message, type Mind } from "@oip/client";
+import { carried, type Clock, type Message, type Mind, type Retried } from "@oip/client";
 import {
   CLOCK_SKEW,
   contentId,
@@ -93,6 +93,28 @@ interface Answer {
   /** When the agent answered. */
   readonly since: string;
   readonly content: readonly Content[];
+  /** The packet it was last sent in, where no endpoint of the requester took that packet. */
+  readonly sent?: Untaken;
+}
+
+/** A packet the bridged mind sent, and whether an endpoint of the requester took it. */
+interface Posted {
+  readonly id: string;
+  readonly taken: boolean;
+}
+
+/** What is kept of an answer or a task, with no packet it waits for. */
+function withoutSent<Kept extends { readonly sent?: Untaken }>(kept: Kept): Omit<Kept, "sent"> {
+  const { sent: _sent, ...rest } = kept;
+  return rest;
+}
+
+/** A packet that was sent, and that no endpoint of its requester took. */
+interface Untaken {
+  /** The packet, by its content ID: the outbox may hold it still, and try it again. */
+  readonly packet: string;
+  /** When it was sent. */
+  readonly at: string;
 }
 
 /** What a task ended with, as the gateway first saw it: gathered once, with the agent's files fetched once. */
@@ -132,6 +154,8 @@ interface Followed {
   /** What the task ended with, from when the gateway saw that it had ended. */
   readonly ended?: Ended;
   readonly settled?: Settled;
+  /** The packet its end was last sent in, where no endpoint of the requester took that packet. */
+  readonly sent?: Untaken;
 }
 
 /** A question the gateway passed on to a requester: the requester's reply to it goes on with the task. */
@@ -166,6 +190,13 @@ export interface Relayed {
     readonly task?: string;
     readonly message: string;
   }[];
+  /**
+   * What was sent in this pass and no endpoint of its requester took: an
+   * answer, or the end of a task with its Receipt, by the request it is
+   * about. It is kept, and is brought again until an endpoint takes it, for
+   * thirty days.
+   */
+  readonly untaken: readonly { readonly request: string; readonly to: string }[];
   /** Tasks that are still open after the pass. */
   readonly open: number;
 }
@@ -176,6 +207,12 @@ const ACCEPTED = ["text/plain", "application/json", OIP_MEDIA_TYPE];
 export const MAX_OPEN_TASKS = 256;
 /** How long the gateway follows a task that does not end, or keeps what it could not bring: thirty days. */
 export const MAX_FOLLOWED_SECONDS = 2_592_000;
+/**
+ * How long the gateway waits before it sends again what no endpoint of a
+ * requester took and the outbox does not hold: an hour. While the outbox
+ * holds the packet, the outbox tries it, and nothing is sent beside it.
+ */
+export const RESEND_SECONDS = 3600;
 /**
  * How long a request that names no time of its own waits to be passed on:
  * a day. A packet of a session carries no `expires` (Layer 1, 12.1).
@@ -216,7 +253,10 @@ export class Relay {
     receipts: [] as { id: string; outcome: string; about: string }[],
     sent: [] as { id: string; verb: string; to: string }[],
     failed: [] as { packet?: string; task?: string; message: string }[],
+    untaken: [] as { request: string; to: string }[],
   };
+  /** The packets the outbox holds, by content ID: read once in a pass, when first asked for. */
+  #queued: Set<string> | undefined;
 
   /**
    * @param opened - The bridged mind, open. The caller closes it.
@@ -263,10 +303,42 @@ export class Relay {
     // again. It is the requester's own endpoints that are waited for, and no agent's work.
     if (!spent()) {
       await this.#attempt({}, async () => {
-        await this.#arrivals.retry(spent);
+        for (const tried of await this.#arrivals.retry(spent)) this.#retried(tried);
       });
     }
     return { ...this.#did, open: this.#tasks.all().length };
+  }
+
+  /**
+   * Notes what became of a packet the outbox tried again. One that every
+   * recipient it still owed has taken has brought what it carried: the
+   * answer or the task it was sent for is done with. One that expired is sent
+   * anew by the next pass.
+   */
+  #retried(tried: Retried): void {
+    const brought = !tried.expired && tried.waiting === 0;
+    if (!brought && !tried.expired) return;
+    for (const { key, value } of this.#answers.all()) {
+      if (value.sent?.packet !== tried.id) continue;
+      if (brought) this.#answers.delete(key);
+      else this.#answers.put(key, withoutSent(value));
+    }
+    for (const { key, value } of this.#tasks.all()) {
+      if (value.sent?.packet !== tried.id || value.settled === undefined) continue;
+      if (brought) this.#done(key, value, value.settled);
+      else this.#tasks.put(key, withoutSent(value));
+    }
+  }
+
+  /**
+   * Whether what was sent before, and not taken, is left alone for now: the
+   * outbox holds the packet and tries it, or it was sent within the hour.
+   */
+  async #waits(sent: Untaken | undefined): Promise<boolean> {
+    if (sent === undefined) return false;
+    this.#queued ??= new Set((await this.#mind.outbox()).map(({ id }) => id));
+    if (this.#queued.has(sent.packet)) return true;
+    return this.#since(sent.at) < BigInt(RESEND_SECONDS) * SECOND;
   }
 
   /** Does one piece of a pass. What stops it is noted, and the pass goes on: the next tries it again. */
@@ -292,7 +364,7 @@ export class Relay {
     about: Pick<Followed, "requester" | "request" | "session">,
     verb: string,
     content: readonly Content[],
-  ): Promise<string> {
+  ): Promise<Posted> {
     const { requester, request, session } = about;
     const [first = { mediaType: "text/plain", body: "" }, ...more] = content;
     let message: Message = {
@@ -312,7 +384,9 @@ export class Relay {
     }
     const sent = await this.#mind.send(message);
     this.#did.sent.push({ id: sent.id, verb, to: requester });
-    return sent.id;
+    // `Mind.send` does not throw where no endpoint took the packet: it says so of each recipient.
+    const taken = sent.deliveries.some(({ to, stored }) => to === requester && stored);
+    return { id: sent.id, taken };
   }
 
   /** Tells a requester, in the gateway's own words, what the agent cannot be asked or will not say. */
@@ -335,7 +409,7 @@ export class Relay {
     verb: string,
     content: readonly Content[],
     own: readonly Content[] = [],
-  ): Promise<string> {
+  ): Promise<Posted> {
     try {
       return await this.#send(about, verb, [...content, ...own]);
     } catch (error) {
@@ -363,7 +437,16 @@ export class Relay {
     // The agent has answered: the packet is not sent to it again, whatever stopped an earlier pass.
     this.#arrivals.done(request);
     if (this.#since(answer.since) <= BigInt(MAX_FOLLOWED_SECONDS) * SECOND) {
-      await this.#carry(answer, "inform", answer.content);
+      if (await this.#waits(answer.sent)) return;
+      const { id, taken } = await this.#carry(answer, "inform", answer.content);
+      if (!taken) {
+        // No endpoint of the requester took it. It is kept, and brought again: by the outbox
+        // while the outbox holds the packet, and by a later pass after that.
+        const at = formatTimestamp(this.#edges.clock.now());
+        this.#answers.put(request, { ...answer, sent: { packet: id, at } });
+        this.#did.untaken.push({ request, to: answer.requester });
+        return;
+      }
     }
     // What could not be brought in thirty days is brought no more.
     this.#answers.delete(request);
@@ -576,7 +659,7 @@ export class Relay {
         said.verb === "decline"
           ? "The agent declined the request."
           : "The agent needs more before it can go on.";
-      const sent = await this.#carry(
+      const { id: sent } = await this.#carry(
         followed,
         said.verb,
         content.length === 0
@@ -667,9 +750,25 @@ export class Relay {
     const { receipt } = settled;
     // After a stop the mind holds its Receipt again, to judge by.
     this.#mind.hold(receipt);
-    await this.#carry(followed, settled.verb, settled.content, [carried(receipt)]);
+    if (await this.#waits(followed.sent)) return;
+    const { id, taken } = await this.#carry(followed, settled.verb, settled.content, [
+      carried(receipt),
+    ]);
+    if (!taken) {
+      // No endpoint of the requester took it: the task is kept with its Receipt, and its end
+      // is brought again. The Receipt is the one that was signed, each time.
+      const at = formatTimestamp(this.#edges.clock.now());
+      this.#tasks.put(taskId, { ...followed, settled, sent: { packet: id, at } });
+      this.#did.untaken.push({ request: followed.request, to: followed.requester });
+      return;
+    }
+    this.#done(taskId, followed, settled);
+  }
+
+  /** A task whose end reached its requester: its Receipt is counted as brought, and it is followed no more. */
+  #done(taskId: string, followed: Followed, settled: Settled): void {
     this.#did.receipts.push({
-      id: contentId(receipt),
+      id: contentId(settled.receipt),
       outcome: settled.outcome,
       about: followed.request,
     });

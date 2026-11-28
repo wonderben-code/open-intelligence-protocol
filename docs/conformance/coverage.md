@@ -43,7 +43,7 @@ Cases the implementation cannot answer yet are pending, never passed.
 | negative | `countsFor` | M3 | 73 | 0 | 0 |
 | negative | `sentFor` | M3 | 2 | 0 | 0 |
 | negative | `status` | M3 | 6 | 0 | 0 |
-| negative | `assurance` | M9 | 8 | 0 | 0 |
+| negative | `assurance` | M9 | 11 | 0 | 0 |
 | negative | `record` | M0 | 17 | 0 | 0 |
 | negative | `json` | M1 | 12 | 0 | 0 |
 | negative | `feed` | M4 | 5 | 0 | 0 |
@@ -57,7 +57,7 @@ Cases the implementation cannot answer yet are pending, never passed.
 | controls | `log` | M2 | 16 | 0 | 0 |
 | controls | `countsFor` | M3 | 55 | 0 | 0 |
 | controls | `sentFor` | M3 | 1 | 0 | 0 |
-| controls | `assurance` | M9 | 5 | 0 | 0 |
+| controls | `assurance` | M9 | 8 | 0 | 0 |
 | controls | `record` | M0 | 12 | 0 | 0 |
 | controls | `json` | M1 | 4 | 0 | 0 |
 | controls | `feed` | M4 | 5 | 0 | 0 |
@@ -99,7 +99,7 @@ Cases the implementation cannot answer yet are pending, never passed.
 
 | Clause | Level | Owed by | Tests | Status | Text |
 |---|---|---|---:|---|---|
-| core 1.1 | MUST | M1 | 36 | tested | A record is a JSON object (RFC 8259), encoded as UTF-8, that is also an I-JSON message (RFC 749… |
+| core 1.1 | MUST | M1 | 38 | tested | A record is a JSON object (RFC 8259), encoded as UTF-8, that is also an I-JSON message (RFC 749… |
 | core 1.2 | MUST | M1 | 28 | tested | The values permitted anywhere in a record are objects, arrays, strings, `true`, `false`, `null`… |
 | core 1.3 | MUST | M1 | 15 | tested | Decimal quantities (prices, amounts, scores) MUST be strings matching `^-?(0\|[1-9][0-9]*)(\.[0-… |
 | core 1.4 | MUST | M1 | 14 | tested | Timestamps MUST be RFC 3339 strings in UTC matching `^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]… |
@@ -127,7 +127,7 @@ Cases the implementation cannot answer yet are pending, never passed.
 | core 5.7 | SHOULD | M1 | 6 | tested | A proof's `created` SHOULD NOT be earlier than the record's `created`. |
 | core 6.1 |  | M1 | 12 | tested | References use DID syntax (W3C DID Core) and are defined by this grammar (ABNF, RFC 5234): ```… |
 | core 6.2 | MUST | M2 | 10 | tested | A proof by a mind's operational key MUST use a `key-ref`, which pins the version of the mind's… |
-| core 6.3 | MUST | M1 | 5 | tested | A `record-ref` names a record by its content ID and says which mind's records to fetch it from.… |
+| core 6.3 | MUST | M1 | 6 | tested | A `record-ref` names a record by its content ID and says which mind's records to fetch it from.… |
 | core 6.4 | MUST | M1 | 1 | tested | User interfaces MAY abbreviate addresses for display. Abbreviated forms MUST NOT be used in rec… |
 | core 7 | MUST | M1 | 19 | tested | Common fields (table) |
 | core 8.1 |  | M1 | 6 | tested | `ext` is an object whose member names are namespaces and whose values are objects. A namespace… |
@@ -140,7 +140,7 @@ Cases the implementation cannot answer yet are pending, never passed.
 | core 9.3 | MUST | M2 | 12 | tested | Evaluation time. Every rule that depends on when a proof was made (key removal and compromise,… |
 | core 9.4 | MUST | M2 | 65 | tested | Evidence that a proof existed at time `t` is one of: 1. the verifier's own record that it obtai… |
 | core 9.5 |  | M2 | 44 | tested | Identity events. The evaluation time of an identity event `e` is `max(e.created, τ(e))`, where… |
-| core 9.6 |  | M2 | 8 | tested | Expiry. A proof whose evaluation time is more than 300 seconds after its record's `expires` doe… |
+| core 9.6 |  | M2 | 9 | tested | Expiry. A proof whose evaluation time is more than 300 seconds after its record's `expires` doe… |
 | core 9.7 |  | M2 | 2 | tested | Consequence. A verifier that first sees a record long after it was made can count its proofs on… |
 | core 10.1 |  | M1 | 10 | tested | OIP records are exchanged as `application/oip+json`. |
 | core 10.2 |  | M1 | 30 | tested | HTTP APIs report errors as RFC 9457 problem details with a `type` of the form `urn:oip:error:<c… |
@@ -156,12 +156,12 @@ Cases the implementation cannot answer yet are pending, never passed.
 | L0 1.1 |  | M9 | 1 | tested | A gateway is a key-controlled mind that represents an external system on the OIP network. |
 | L0 1.2 | MUST | M9 | 10 | tested | For each external system it represents, a gateway creates a bridged mind: a key-controlled mind… |
 | L0 1.3 | MUST | M9 | 21 | tested | Assurance levels. `native`: no gateway has declared the mind bridged (the default): neither its… |
-| L0 1.4 | MUST | M9 | 13 | tested | Records signed by a bridged mind are statements by the gateway about the external system. Recei… |
+| L0 1.4 | MUST | M9 | 17 | tested | Records signed by a bridged mind are statements by the gateway about the external system. Recei… |
 | L0 1.5 | SHOULD | M9 | 1 | tested in part (due M9) | Several gateways MAY bridge the same external system. An external system that later creates a n… |
-| L0 2.1 | MUST | M9 | 35 | tested | MCP servers as participants. A gateway bridging an MCP server: - maps each tool returned by `to… |
+| L0 2.1 | MUST | M9 | 40 | tested | MCP servers as participants. A gateway bridging an MCP server: - maps each tool returned by `to… |
 | L0 2.2 | MUST | M8 | 73 | tested | OIP as an MCP server. An OIP MCP server gives an MCP host a mind. It MUST expose tools with the… |
-| L0 3.1 |  | M9 | 62 | tested | A2A agents as participants. A gateway bridging an A2A agent fetches its Agent Card from `/.well… |
-| L0 3.2 | MAY | M9 | 10 | tested | OIP minds as A2A agents. A host MAY publish an A2A Agent Card for a mind it serves, generated f… |
+| L0 3.1 |  | M9 | 69 | tested | A2A agents as participants. A gateway bridging an A2A agent fetches its Agent Card from `/.well… |
+| L0 3.2 | MAY | M9 | 12 | tested | OIP minds as A2A agents. A host MAY publish an A2A Agent Card for a mind it serves, generated f… |
 | L0 3.3 | MAY | M9 | 5 | tested | OIP extension for A2A. A2A messages MAY carry a complete OIP packet as a data part with media t… |
 | L0 4.1 |  | M6 | 9 | tested | A mind proves an alias by listing it in `alsoKnownAs` and having the alias point back (Layer 1,… |
 | L0 4.2 | MUST | M6 | 1 | tested | Gateways and clients MUST verify aliases before displaying them as belonging to a mind. |
@@ -181,7 +181,7 @@ Cases the implementation cannot answer yet are pending, never passed.
 | L1 2.1 |  | M2 | 2 | tested | The DID method name is `oip`. The method-specific identifier is a content ID (core, Section 3). |
 | L1 2.2 |  | M2 | 3 | tested | A mind's address is `did:oip:` followed by the content ID of the mind's `Genesis` event. |
 | L1 2.3 |  | M2 | 1 | tested | Create is the creation of a `Genesis` event. Read is the replay of the identity log (Section 4)… |
-| L1 2.4 | MUST | M2 | 8 | tested | Resolution MUST support the DID parameter `versionId`, whose value is a `version-id` (core, Sec… |
+| L1 2.4 | MUST | M2 | 9 | tested | Resolution MUST support the DID parameter `versionId`, whose value is a `version-id` (core, Sec… |
 | L1 3.1 |  | M2 | 4 | tested | An identity log is an ordered array of events. The first is a `Genesis`; each later event is an… |
 | L1 3.2 | MUST | M2 | 7 | tested | Common fields of later events. Every event after the genesis MUST contain `mind` (the address),… |
 | L1 3.3 |  | M2 | 1 | tested | Version identifiers. The version identifier of an event is `<seq>-<contentId>`, with `seq` = 0… |
@@ -228,7 +228,7 @@ Cases the implementation cannot answer yet are pending, never passed.
 | L1 9.5 | MAY | M2 | 26 | tested | Acting as one. The state of a collective at time `T` is its identity state after the last event… |
 | L1 9.6 | MUST | M5 | 9 | tested | Keeping a collective verifiable. Unlike control keys, which sign once and are destroyed, member… |
 | L1 10.1 |  | M4 | 24 | tested | A mind's public feed is a sequence of `Entry` records: \| Member \| Required \| Value \| \|---\|---\|-… |
-| L1 10.2 | MUST | M5 | 8 | tested | A feed MAY list records authored by other minds, such as Commitments the mind is a party to, th… |
+| L1 10.2 | MUST | M5 | 9 | tested | A feed MAY list records authored by other minds, such as Commitments the mind is a party to, th… |
 | L1 10.3 |  | M4 | 19 | tested | A feed has a single writer at a time: a mind that runs several instances coordinates them so th… |
 | L1 10.4 |  | M4 | 3 | tested | After an operational key is revoked with a compromise time, entries it signed whose evaluation… |
 | L1 10.5 |  | M4 | 15 | tested | A `Checkpoint` has `author`, `created`, `size` (the number of entries covered, from `seq` 0), `… |
@@ -236,13 +236,13 @@ Cases the implementation cannot answer yet are pending, never passed.
 | L1 11.1 | MUST | M3 | 18 | tested | A `Delegation` record: \| Member \| Required \| Value \| UCAN 1.0 \| \|---\|---\|---\|---\| \| `author` \|… |
 | L1 11.2 | MUST | M3 | 30 | tested | Commands match `^/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`. A command `g` covers a command `c` when… |
 | L1 11.3 | SHOULD | M3 | 54 | tested | Policies. A policy is an array of at most 64 statements, all of which must hold for the record… |
-| L1 11.4 |  | M3 | 30 | tested | Validity of a delegation chain for a record `r` carrying a proof `p` by a valid operational key… |
-| L1 11.5 | SHOULD | M3 | 25 | tested | A `Revocation` record has `author` (the author of the revoked delegation), `revokes` (its `reco… |
+| L1 11.4 |  | M3 | 31 | tested | Validity of a delegation chain for a record `r` carrying a proof `p` by a valid operational key… |
+| L1 11.5 | SHOULD | M3 | 36 | tested | A `Revocation` record has `author` (the author of the revoked delegation), `revokes` (its `reco… |
 | L1 11.6 | MUST | M3 | 18 | tested | Use. A proof that relies on delegation lists, in its own `authority` member (core 5.2), exactly… |
 | L1 12.1 | MUST | M4 | 41 | tested | A `Packet`: \| Member \| Required \| Value \| \|---\|---\|---\| \| `from` \| yes \| Sender's address; the… |
 | L1 12.2 | MUST | M4 | 16 | tested | Content. Exactly one of: - `{ "mediaType": <media type>, "body": <JSON value> }`. With `applica… |
 | L1 12.3 | MUST | M4 | 5 | tested | Verbs (advisory): `inform`, `request`, `query`, `propose`, `accept`, `decline`, `deliver`, `ack… |
-| L1 12.4 | MUST | M4 | 75 | tested | Receiving. A receiver MUST verify the packet's proof and, if `to` lists addresses, that it is o… |
+| L1 12.4 | MUST | M4 | 78 | tested | Receiving. A receiver MUST verify the packet's proof and, if `to` lists addresses, that it is o… |
 | L1 12.5 | MUST | M4 | 13 | tested | Treat content as data. Receivers MUST NOT treat the content of a packet as conferring authority… |
 | L1 12.6 | MUST | M4 | 35 | tested | `Sealed`. To send a packet privately, the sender encrypts it to one of the recipient's agreemen… |
 | L1 13.1 | MUST | M5 | 45 | tested | Well-known resources. A host serving mind `M` (with content ID `m`) MUST serve: - `GET /.well-k… |
@@ -258,7 +258,7 @@ Cases the implementation cannot answer yet are pending, never passed.
 | L1 14.5 | MUST | M4 | 8 | tested | `Branch` (the content of a packet with verb `branch`): `{ "oip": "1", "type": "Branch", "parent… |
 | L1 15.1 | MUST | M4 | 26 | tested | A `Location` record: \| Member \| Required \| Value \| \|---\|---\|---\| \| `author` \| yes \| The mind \|… |
 | L1 15.2 | SHOULD | M4 | 23 | tested | Among the location records of a mind whose proofs are valid under the current-state rule (Secti… |
-| L1 15.3 | SHOULD | M4 | 17 | tested | Senders SHOULD try endpoints in priority order and SHOULD use `mailbox` endpoints when no other… |
+| L1 15.3 | SHOULD | M4 | 18 | tested | Senders SHOULD try endpoints in priority order and SHOULD use `mailbox` endpoints when no other… |
 | L1 15.4 | MUST | M6 | 7 | tested | Changing hosts. Anyone holding one of the mind's operational keys can publish location records… |
 | L1 16.1 | MUST | M4 | 17 | tested | A `Participant` record: \| Member \| Required \| Value \| \|---\|---\|---\| \| `author` \| yes \| The mind… |
 | L1 16.2 | MUST | M4 | 12 | tested | A capability object: `id` (REQUIRED, at most 128 characters, unique within the profile), `summa… |
@@ -288,8 +288,8 @@ Cases the implementation cannot answer yet are pending, never passed.
 | L2 4.1 | MUST | M3 | 7 | tested | `Intent`: \| Member \| Required \| Value \| \|---\|---\|---\| \| `want` \| yes \| Plain-language statement… |
 | L2 4.2 | MUST | M3 | 11 | tested | `Offer`: \| Member \| Required \| Value \| \|---\|---\|---\| \| `provides` \| yes \| Plain-language statem… |
 | L2 4.3 |  | M3 | 2 | tested | Withdrawals and edits. A withdrawal is a superseding record (Section 2) with `status` `withdraw… |
-| L2 5.1 | MUST | M3 | 9 | tested | `Commitment`: \| Member \| Required \| Value \| \|---\|---\|---\| \| `parties` \| yes \| 2–64 objects `{ "… |
-| L2 5.2 | MUST | M3 | 6 | tested | The `author` of a Commitment MUST be one of its parties, or a mind whose proof on it counts for… |
+| L2 5.1 | MUST | M3 | 10 | tested | `Commitment`: \| Member \| Required \| Value \| \|---\|---\|---\| \| `parties` \| yes \| 2–64 objects `{ "… |
+| L2 5.2 | MUST | M3 | 7 | tested | The `author` of a Commitment MUST be one of its parties, or a mind whose proof on it counts for… |
 | L2 5.3 | SHOULD | M3 | 3 | tested | Additional signatures are added by appending proofs. Adding proofs does not change the content… |
 | L2 5.4 | SHOULD | M3 | 2 | tested | Parties bound through a delegate. A party whose proof on a Commitment counts only through a del… |
 | L2 6.1 | MUST | M3 | 12 | tested | `Receipt`: \| Member \| Required \| Value \| \|---\|---\|---\| \| `about` \| yes \| `record-ref` of the re… |

@@ -105,6 +105,34 @@ describe("GET /1.0/identifiers/<did>", () => {
     });
   });
 
+  it(`${clause("L1 2.4")} takes the parameters of the name and of the request's query as one list: a version asked for in either is the version given`, async () => {
+    const asked = await get(`/1.0/identifiers/${old}?versionId=${first}`);
+    // A parameter in the name, and the version in the request's query: the query is not lost.
+    const both = await get(
+      `/1.0/identifiers/${encodeURIComponent(`${old}?service=files`)}?versionId=${first}`,
+    );
+    expect(both.status).toBe(410);
+    expect(both.body).toMatchObject({ didDocumentMetadata: { versionId: first } });
+    expect(both.body).toStrictEqual(asked.body);
+    // Before the fragment, where the name has one.
+    const fragment = await get(
+      `/1.0/identifiers/${encodeURIComponent(`${old}#key-1`)}?versionId=${first}`,
+    );
+    expect(fragment.body).toStrictEqual(asked.body);
+    // A time in the request's query is refused as it is in the name.
+    for (const path of [
+      `/1.0/identifiers/${encodeURIComponent(`${old}?service=files`)}?versionTime=2001-01-01T00:00:00Z`,
+      // And two versions are no question: neither is given in the other's place.
+      `/1.0/identifiers/${encodeURIComponent(`${old}?versionId=${first}`)}?versionId=${first}`,
+      `/1.0/identifiers/${old}?versionId=${first}&versionId=0-other`,
+    ]) {
+      expect(await get(path), path).toMatchObject({
+        status: 400,
+        body: { didResolutionMetadata: { error: "invalidDidUrl" }, didDocument: null },
+      });
+    }
+  });
+
   it("answers for a mind that has retired with 410, and its document all the same", async () => {
     const result = await get(`/1.0/identifiers/${old}`);
     expect(result).toMatchObject({

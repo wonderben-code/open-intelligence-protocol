@@ -18,15 +18,16 @@ import {
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 
 /** How many tools the server lists, and in how many pages. */
-export const TOOLS = 4;
+export const TOOLS = 5;
 
-/** How often `ask` was called, in this process. */
-export const asked = { times: 0 };
+/** How often `ask` was called, in this process, and how often `again`. */
+export const asked = { times: 0, again: 0 };
 
 /**
  * The server: `echo` says what it is told, `environment` says what a
- * variable holds, `boom` throws, and `ask` wants an answer of a person
- * before it does anything.
+ * variable holds, `boom` throws, `ask` wants an answer of a person before
+ * it does anything, and `again` wants to be called once more with what it
+ * gave, every time it is called.
  */
 export const factory: McpServerFactory = () => {
   const server = new McpServer(
@@ -80,6 +81,18 @@ export const factory: McpServerFactory = () => {
           }),
         },
       });
+    },
+  );
+  server.registerTool(
+    "again",
+    {
+      description: "Wants to be called once more.",
+      inputSchema: fromJsonSchema<object>({ type: "object" }),
+    },
+    () => {
+      asked.again += 1;
+      // It asks nothing of a person or a model: only to be called again, with this.
+      return inputRequired({ requestState: `round ${String(asked.again)}` });
     },
   );
   return server;

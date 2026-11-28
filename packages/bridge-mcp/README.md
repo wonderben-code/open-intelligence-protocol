@@ -6,7 +6,7 @@ An MCP server has tools and no keys. The gateway makes a mind for it, a **bridge
 
 Everything a bridged mind signs is the gateway's word about the server. A verifier sees that from the mind's assurance level, `bridged` (Layer 0, 1.3).
 
-The other direction, a mind for an MCP host such as an assistant, is [`@oip/mcp-server`](../mcp-server).
+The other direction, a mind for an MCP host such as an assistant, is [`@oip/mcp-server`](../mcp-server/README.md).
 
 ## Run it
 
@@ -135,7 +135,9 @@ The gateway holds the server's credentials, so whoever it calls a tool for uses 
 - A tool's own entry decides for it. `*` decides for every tool that has none.
 - `"anyone"` opens a tool to every mind. A list opens it to the minds it names.
 - A request has the authority of its sender. A request sent for another mind has that mind's authority too, where the sender's proof carries a chain of delegations that lets it send for that mind (Layer 1, 11.2).
-- A delegation must stand when the gateway acts. Before it calls a tool for such a request, the gateway reads the feeds of the delegations' authors for Revocations (Layer 1, 11.5). A delegation that was taken back, or has run out, gives no authority, even to a request that arrived before. Where such a feed cannot be read, the request waits.
+- A delegation must stand when the gateway acts. Before it calls a tool for such a request, the gateway reads the feeds of the delegations' authors for Revocations (Layer 1, 11.5), and asks the rule of Layer 1, 11.4 of that moment. A delegation that was taken back, has run out, or is of a mind that has retired gives no authority, even to a request that arrived before. Whose feed is read, the delegation itself says: the address a reference to it begins with is whoever wrote the reference.
+- The policy is asked before anything is read. Where a tool is open neither to a request's sender nor to the mind it was sent for, the request is declined at once, and no feed is read for it.
+- The reading keeps to the pass's time, and fetches 64 Revocations of one feed at most. Only a Revocation of a delegation the request rests on is kept. Where a feed cannot be read in that time, the request waits, behind those that were tried less often. A feed of more entries than a client reads (10,000) is another matter: it will be as long at the next pass. A request that rests on a delegation of such a mind is declined at once, and told why.
 
 `bridge` writes the file with nobody in it. Until the operator names a mind, the gateway calls no tool for anybody. A policy that cannot be read stops the relay for that server: the requests wait, and no tool is called on a guess.
 
@@ -149,24 +151,39 @@ What the server asks of whoever calls it is in `credentials.json`, in the bridge
 
 for a server at a URL, or `{ "env": { "API_KEY": "…" } }` for a command. `bridge --credentials <file>` takes a copy of a file into place. The gateway refuses a file that others on the machine can read. An error about the file names a member by its place, and quotes nothing of the file.
 
+Every value in the file is taken for a secret, and searched for in what a server says. What a server needs and is no secret, a version or a region, goes under `notSecret`, which has `headers`, `query` and `env` as the file itself has:
+
+```json
+{
+  "query": { "api_key": "…" },
+  "notSecret": { "query": { "api-version": "2024-10-01" }, "env": { "NODE_ENV": "production" } }
+}
+```
+
+It is sent the same way, and is not searched for. A name stands in one of the two places. Without `notSecret`, a result that holds the word `production` would be refused where `NODE_ENV` is `production`.
+
 Headers and the query go with each request to the server's own origin, and nowhere else: a redirect is an error. A command is started with the operator's variables and without the gateway's own environment, where the passphrase is.
 
 The gateway writes no value of a credential anywhere: not in a log, an error or a packet. A server may say a credential back, so the gateway searches what a server said before it passes any of it on:
 
 - in the words of a server's error, each credential is replaced by `[a credential of the gateway's operator]`;
 - a result that repeats a credential is not passed on. The requester is told that the tool ran;
-- the search covers each value, each word of a value (the token after `Bearer`), what `Basic` hides, and each of these in base64 and as a URL writes it. A text shorter than 8 characters is not searched for.
+- a tool that repeats a credential where the server lists it, in its description or its schema, is left out of the bridged mind's profile, and `bridge` says that it was. A profile is published, and for good. A server's name for itself that repeats one is not used: the mind is named by where the server is;
+- the search covers each value, and each part of a value: the token after `Bearer`, the value after `sid=` or within quotation marks, and what `Basic` hides. Each of these is searched for as it is, as base64 writes it, wherever it falls within what base64 writes of something longer, as a URL writes it in a path and in a query with its escapes in either case, as JSON text writes it, and in hexadecimal. A text shorter than 8 characters is not searched for.
 
-The search is a second line of defence. A server that transforms a credential before it repeats it is not caught. Bridge only servers you trust with the credentials you give them.
+The search is a second line of defence. A server that transforms a credential in another way before it repeats it is not caught: one that gives only a part of it, or changes its case. Bridge only servers you trust with the credentials you give them.
 
 ### A tool is called at most once
 
 A tool may do something in the world. The gateway writes down that it is about to call before it calls, and what came of the call before it answers.
 
 - One pass at a time relays for a bridged mind. A pass holds the mind's directory while it runs (`relay.hold`), and `serve` holds the gateway's (`serve.hold`). A hold that nobody has touched for 30 seconds was left by a process that ended, and is taken over.
-- A request that waits because the server cannot be reached is tried again by the next pass: nothing was called. A server that is away is asked once in a pass.
+- A request that waits because the server cannot be reached is tried again by the next pass: nothing was called. A server that is away is asked once in a pass. A request that a pass could not deal with stands behind those that were tried less often.
+- Where something is written of a request and cannot be read, no tool is called for it: it may be that the tool was being called. The requester gets the same `error`.
 - A request does not wait for ever. Past its own `expires`, or after a day where it names none, no tool is called for it, and the requester gets an `error`.
 - A pass that stops in the middle of a call is not made good by calling again. The requester gets an `error` that says the gateway does not know whether the tool ran.
+- A process that stood still while its call was out, and finds on waking that another has taken its hold, writes and sends nothing more. The pass that took over has told the requester what it found, and a request has one answer.
+- A pass that stops once the tool has returned loses nothing. What the tool returned is written down before anything is signed of it, and the next pass makes the answer of that, with the one Receipt of the call.
 - A request has one answer. A pass that stops after the answer was written down sends that answer.
 
 "At most once" is of the gateway's own calls. The MCP client library sends `tools/call` a second time by itself in one case: the server answered the first with a header-mismatch error, which a server that keeps to MCP sends before it runs a tool.
@@ -196,7 +213,7 @@ The Receipt has outcome `progress`, and a statement of what the gateway saw: tha
 
 The Receipt's evidence is one item of kind `hash`, whose `ref` is the request and whose `digest` is of the body that was returned: of the body's canonical form, or of its bytes where it is JSON text. The requester holds that body, so it can check the digest.
 
-The Receipt is published in the bridged mind's feed, once. With a Receipt, the content of the `deliver` packet has two parts: the result, and the Receipt.
+The Receipt is published in the bridged mind's feed, once. (After a stop, the feed is asked whether it has the Receipt. A bridged mind whose feed has more entries than a client reads cannot be asked: its Receipt is published again, and may have a second entry there, as Layer 1, 10.2 lets a record have.) With a Receipt, the content of the `deliver` packet has two parts: the result, and the Receipt.
 
 ## What it does not do
 
@@ -208,22 +225,25 @@ The Receipt is published in the bridged mind's feed, once. With a Receipt, the c
 
 ## Limits
 
-| Limit                                                | Value  |
-| ---------------------------------------------------- | ------ |
-| Capabilities of one profile                          | 256    |
-| Characters of a tool's name                          | 128    |
-| Characters of a capability's summary                 | 1024   |
-| Bytes of one input schema                            | 16384  |
-| Bytes of all the schemas of a profile                | 131072 |
-| Bytes of all a server wrote, in a profile            | 229376 |
-| Pages of a list of tools                             | 32     |
-| Tools of a list that are looked at                   | 4096   |
-| Bytes of a result a packet carries                   | 196608 |
-| Depth of JSON text in a request                      | 64     |
-| References of a request that are looked at           | 8      |
-| Seconds a request with no `expires` waits            | 86400  |
-| Seconds one pass for one server takes, under `serve` | 30     |
-| Servers relayed for side by side, under `serve`      | 8      |
+| Limit                                                                                                                               | Value  |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| Capabilities of one profile                                                                                                         | 256    |
+| Characters of a tool's name                                                                                                         | 128    |
+| Characters of a capability's summary                                                                                                | 1024   |
+| Bytes of one input schema                                                                                                           | 16384  |
+| Bytes of all the schemas of a profile                                                                                               | 131072 |
+| Bytes of all a server wrote, in a profile                                                                                           | 229376 |
+| Pages of a list of tools                                                                                                            | 32     |
+| Tools of a list that are looked at                                                                                                  | 4096   |
+| Bytes of a result a packet carries                                                                                                  | 196608 |
+| Depth of JSON text in a request                                                                                                     | 64     |
+| References of a request that are looked at                                                                                          | 8      |
+| Seconds a request with no `expires` waits                                                                                           | 86400  |
+| Seconds after which a pass for one server begins nothing more, under `serve`. A call or a request that is under way ends as it ends | 30     |
+| Revocations of one feed that one reading fetches                                                                                    | 64     |
+| Endpoints of a requester that an answer is brought to                                                                               | 3      |
+| Seconds after which no further endpoint of a requester is tried                                                                     | 12     |
+| Servers relayed for side by side, under `serve`                                                                                     | 8      |
 
 ## Conformance
 
@@ -247,14 +267,14 @@ const did = await gateway.relay(bridged.endpoint);
 | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `main`, `Host`, `Reach`, `Serving`, `VERSION`                                                                    | The program, and what it has of the process it runs in                                                                                 |
 | `mindsFetch`, `ALLOW_VARIABLE`, `HOLD_FILE`                                                                      | How the gateway's minds ask under the guard, the variable that widens it, and the file that says a process serves                      |
-| `Gateway`, `GatewayEdges`, `Bridged`, `BridgedNow`, `BridgeError`, `PROTOCOL`, `RELAY_HOLD_FILE`                 | The gateway: bridges a server, lists what it bridges, and relays once, one pass at a time                                              |
+| `Gateway`, `GatewayEdges`, `Bridged`, `BridgedNow`, `BridgeError`, `PROTOCOL`, `RELAY_HOLD_FILE`, `DELIVERY`     | The gateway: bridges a server, lists what it bridges, and relays once, one pass at a time                                              |
 | `Relay`, `Relayed`, `RelayEdges`, `readCall`, `MAX_RESULT_BYTES`, `MAX_REFS`, `MAX_WAITING_SECONDS`              | One pass of relaying for one bridged mind, what it did, how a request is read as a call, and its bounds                                |
 | `connector`, `Connect`, `Server`, `Target`, `endpointOf`, `Refused`                                              | The connection to an MCP server, with the MCP project's client, and how a mind names its server                                        |
 | `capabilitiesOf`, `Mapped`, `ToolCapability`, `MCP_NAMESPACE`                                                    | The tools a server lists, as capabilities                                                                                              |
 | `MAX_CAPABILITIES`, `MAX_CAPABILITIES_BYTES`, `MAX_NAME`, `MAX_SUMMARY`, `MAX_SCHEMA_BYTES`, `MAX_SCHEMAS_BYTES` | The limits of that mapping                                                                                                             |
 | `holds`, `carriedJson`, `jsonText`, `readJsonText`, `digestOf`                                                   | JSON as MCP has it, in a record: as it is or as its text, and the digest a Receipt gives of a body                                     |
 | `readPolicy`, `allows`, `Policy`, `POLICY_FILE`, `ANYONE`, `EVERY_TOOL`, `NOBODY`                                | The operator's checks: who may call which tool                                                                                         |
-| `readCredentials`, `credentialsIn`, `Credentials`, `CREDENTIALS_FILE`, `NONE`, `WITHHELD`                        | What the server asks of whoever calls it, from a file that is its owner's alone, and what stands where a server said a credential back |
+| `readCredentials`, `credentialsIn`, `Credentials`, `CREDENTIALS_FILE`, `NONE`, `NOT_SECRET`, `WITHHELD`          | What the server asks of whoever calls it, from a file that is its owner's alone, and what stands where a server said a credential back |
 
 ## Notes
 

@@ -45,7 +45,9 @@ import { type Connect, endpointOf, type Server, type Target } from "./connect.ts
 import {
   CREDENTIALS_FILE,
   credentialsIn,
+  holdsSecret,
   readCredentials,
+  repeatsSecret,
   secretsOf,
   withoutSecrets,
 } from "./credentials.ts";
@@ -109,6 +111,14 @@ const MAX_NAME = 128;
 /** Whether a text names something: it has a character that is no space. */
 const names = (text: string | undefined): text is string =>
   text !== undefined && text.trim() !== "";
+
+/**
+ * How far a bridged mind goes to bring an answer to a requester: the first
+ * three endpoints the requester names, and no further one once twelve
+ * seconds have passed. A requester that names many endpoints at which
+ * nobody is costs a pass this, and no more.
+ */
+export const DELIVERY = { endpoints: 3, ms: 12_000 } as const;
 
 /** A gateway, in the directory of its own mind. */
 export class Gateway {
@@ -228,7 +238,12 @@ export class Gateway {
     } finally {
       await server.close().catch(() => undefined);
     }
-    const mapped = capabilitiesOf(listed);
+    // A profile is published, and for good. A server may say back what it was sent where it
+    // lists its tools, as anywhere: a tool that repeats a credential is left out of it.
+    const secrets = secretsOf(credentials);
+    const sayable = listed.filter((tool) => !repeatsSecret(tool, secrets));
+    const repeating = listed.length - sayable.length;
+    const mapped = capabilitiesOf(sayable);
     if (mapped.capabilities.length === 0) {
       throw new BridgeError(
         "no-tools",
@@ -239,7 +254,7 @@ export class Gateway {
     // reader shows of it, the reader makes safe to show, as of every profile.
     const name = recordText(
       options.name ??
-        (names(server.name)
+        (names(server.name) && !holdsSecret(server.name, secrets)
           ? server.name
           : target.kind === "http"
             ? new URL(target.url).host
@@ -281,7 +296,14 @@ export class Gateway {
       // There for the operator to find, and saying what holds until they say more: nobody.
       writeFileSync(policy, `${JSON.stringify({ allow: {} }, undefined, 2)}\n`, { mode: 0o600 });
     }
-    return { ...bridged, left: mapped.left, withoutSchema: mapped.withoutSchema, directory };
+    const left = [
+      ...mapped.left,
+      // Which of them is not said: a tool's name is the server's word too.
+      ...Array.from({ length: repeating }, () => ({
+        why: "it repeats a credential of the operator's, and a profile is published for good",
+      })),
+    ];
+    return { ...bridged, left, withoutSchema: mapped.withoutSchema, directory };
   }
 
   /**
@@ -312,7 +334,11 @@ export class Gateway {
     const directory = this.directoryOf(endpoint);
     const held = hold(directory, RELAY_HOLD_FILE, "relays for this bridged mind");
     try {
-      const opened = await openMind({ edges: this.#where.edges, dir: directory });
+      const opened = await openMind({
+        // A requester wrote the list of its endpoints: a few of them are tried, and not for long.
+        edges: { delivery: DELIVERY, ...this.#where.edges },
+        dir: directory,
+      });
       try {
         return await new Relay(opened, bridged, {
           connect: this.#edges.connect,
@@ -322,6 +348,10 @@ export class Gateway {
             // still for half a minute has lost its hold to another, and calls nothing more.
             held.beat();
             return !held.held || spent?.() === true;
+          },
+          lost: () => {
+            held.beat();
+            return !held.held;
           },
         }).pass();
       } finally {

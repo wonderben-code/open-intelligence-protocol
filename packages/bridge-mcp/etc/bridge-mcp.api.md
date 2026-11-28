@@ -66,6 +66,11 @@ export function connector(options: {
 export interface Credentials {
     readonly env: Readonly<Record<string, string>>;
     readonly headers: Readonly<Record<string, string>>;
+    readonly open?: {
+        readonly headers: readonly string[];
+        readonly query: readonly string[];
+        readonly env: readonly string[];
+    };
     readonly query: Readonly<Record<string, string>>;
 }
 
@@ -74,6 +79,12 @@ export const CREDENTIALS_FILE = "credentials.json";
 
 // @public
 export function credentialsIn(file: string): Credentials;
+
+// @public
+export const DELIVERY: {
+    readonly endpoints: 3;
+    readonly ms: 12000;
+};
 
 // @public
 export function digestOf(body: JsonValue): string;
@@ -177,6 +188,9 @@ export const NOBODY: Policy;
 export const NONE: Credentials;
 
 // @public
+export const NOT_SECRET = "notSecret";
+
+// @public
 export interface Policy {
     // (undocumented)
     readonly allow: Readonly<Record<string, typeof ANYONE | readonly string[]>>;
@@ -192,6 +206,7 @@ export const PROTOCOL = "mcp";
 export interface Reach {
     readonly connect: Connect;
     readonly machine: Machine;
+    readonly passMs?: number;
 }
 
 // @public
@@ -257,6 +272,7 @@ export interface Relayed {
 export interface RelayEdges {
     readonly clock: Clock;
     readonly connect: Connect;
+    readonly lost?: () => boolean;
     readonly spent?: () => boolean;
 }
 

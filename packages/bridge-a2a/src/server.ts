@@ -163,7 +163,10 @@ export class A2aServer {
     const url = new URL(asked.path, "http://gateway.invalid");
     if (!url.pathname.startsWith(`${this.#prefix}/`)) return plain(404, "Not found.\n");
     const [id = "", ...rest] = url.pathname.slice(this.#prefix.length + 1).split("/");
-    const under = rest.length === 0 ? "" : `/${rest.join("/")}`;
+    // A client that joins a path to the mind's URL asks at that URL with a slash after it, as
+    // the A2A TCK does. It is the same interface.
+    const joined = rest.join("/");
+    const under = joined === "" ? "" : `/${joined}`;
     if (under !== "" && under !== CARD_PATH) return plain(404, "Not found.\n");
     const mind = await this.#front.served(id);
     // A mind that did not ask to be served here is none this gateway speaks for.

@@ -7,15 +7,16 @@
  * the cipher, and says in a header, which is stored in the clear, how that
  * key is found again.
  *
- * Key derivation is scrypt (RFC 7914) from `@noble/hashes` (ADR-0002,
- * ADR-0017). Nothing here implements it.
+ * Key derivation is scrypt (RFC 7914): Node's own on Node, and that of
+ * `@noble/hashes` elsewhere (ADR-0002, ADR-0017, ADR-0040). Nothing here
+ * implements it.
  */
 
-import { scryptAsync } from "@noble/hashes/scrypt.js";
 import { base64urlToBytes, bytesToBase64url, utf8 } from "@oip/core";
 
 import { KeystoreError } from "./errors.ts";
 import { draw, type Randomness } from "./randomness.ts";
+import { stretch } from "./stretch.ts";
 
 /** The length of the cipher's key, in bytes. */
 export const KEY_LENGTH = 32;
@@ -136,11 +137,11 @@ export function passphrase(text: string, options: PassphraseOptions = {}): Lock 
   const derive = async (header: ScryptHeader): Promise<Uint8Array> => {
     const salt = base64urlToBytes(header.salt);
     if (salt === undefined) throw new KeystoreError("damaged");
-    return scryptAsync(secret, salt, {
-      N: header.n,
+    return stretch(secret, salt, {
+      n: header.n,
       r: header.r,
       p: header.p,
-      dkLen: KEY_LENGTH,
+      length: KEY_LENGTH,
       // What the greatest work factor accepted takes, and a little: 128 * N * r bytes.
       maxmem: 128 * SCRYPT_MAX_N * SCRYPT_R + 2 ** 20,
     });

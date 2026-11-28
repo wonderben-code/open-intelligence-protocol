@@ -530,8 +530,12 @@ export class Messaging {
   }
 
   /** Tries again the packets of the outbox: see `Mind.retry`. */
-  retry(all: boolean): Promise<Retried[]> {
-    return this.#outbox.retry((packet, to, sealed) => this.#deliver(packet, to, sealed), all);
+  retry(all: boolean, spent?: () => boolean): Promise<Retried[]> {
+    return this.#outbox.retry(
+      (packet, to, sealed) => this.#deliver(packet, to, sealed),
+      all,
+      spent,
+    );
   }
 
   /** Sends a packet: see `Mind.send`. */
@@ -723,9 +727,16 @@ export class Messaging {
         },
       );
       let tried = false;
+      // How far this goes is the sender's to say: the recipient wrote the list of endpoints,
+      // and one that takes a connection and says nothing costs the transport's whole time.
+      const { endpoints: most = Number.POSITIVE_INFINITY, ms } = own.delivery ?? {};
+      const until = ms === undefined ? undefined : own.clock.now() + BigInt(ms) * 1_000_000n;
+      let tries = 0;
       for (const endpoint of endpointsToTry(location.record)) {
         const url = postUrl(endpoint);
         if (url === undefined) continue;
+        if (tries >= most || (until !== undefined && tried && own.clock.now() >= until)) break;
+        tries += 1;
         try {
           const answer = await exchange({ method: "POST", url, body }, own.transport);
           if (answer.status !== 202) throw refusalOf(answer);
@@ -794,12 +805,16 @@ export class Messaging {
    *
    * @param keep - Given what each mailbox served and was accepted, before
    *   the client notes that it has it.
+   * @param retry - Whether what waits in the outbox and is due is tried again in this reading.
    */
-  receive(keep?: (accepted: readonly Received[]) => Promise<void>): Promise<Inbox> {
-    return this.#inTurn(() => this.#receive(keep));
+  receive(keep?: (accepted: readonly Received[]) => Promise<void>, retry = true): Promise<Inbox> {
+    return this.#inTurn(() => this.#receive(keep, retry));
   }
 
-  async #receive(keep?: (accepted: readonly Received[]) => Promise<void>): Promise<Inbox> {
+  async #receive(
+    keep: ((accepted: readonly Received[]) => Promise<void>) | undefined,
+    retry: boolean,
+  ): Promise<Inbox> {
     const own = this.#own;
     const resolved = await own.refresh();
     const endpoints =
@@ -846,7 +861,8 @@ export class Messaging {
     }
     await this.#tend(inbox, following);
     // The network was there to read by: what waits to be sent is tried again, if it is due.
-    inbox.retried.push(...(await this.retry(false)));
+    // A caller with a time to keep to tries it itself, when it has time left.
+    if (retry) inbox.retried.push(...(await this.retry(false)));
     return inbox;
   }
 

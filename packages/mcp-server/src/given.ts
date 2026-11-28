@@ -83,7 +83,7 @@ export function part(given: Given, name: string): Given | undefined {
 export function addressOf(value: string, name: string): string {
   if (!isAddress(value)) {
     throw new UsageError(
-      `\`${name}\` names a mind by its address, which begins did:oip: and is 67 characters long. ${JSON.stringify(value.slice(0, 80))} is none`,
+      `\`${name}\` names a mind by its address, which begins did:oip: and is 64 characters long. ${JSON.stringify(value.slice(0, 80))} is none`,
     );
   }
   return value;

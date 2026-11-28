@@ -5,7 +5,7 @@
 
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, createServer as createTcpServer } from "node:net";
 import { join } from "node:path";
 
 import { canonicalBytes } from "@oip/core";
@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { type Host, main, type Reach, type Serving } from "../src/index.ts";
 import { ALLOW_VARIABLE, guarded, HOLD_FILE, machineOf } from "../src/main.ts";
-import { cardOf, Place, served } from "./harness.ts";
+import { cardOf, PASSPHRASE, Place, served } from "./harness.ts";
 
 const LEXIS = "https://lexis.example";
 const SIGNED = "https://signed.example";
@@ -270,6 +270,22 @@ describe("oip-bridge-a2a, where nobody says otherwise", () => {
     expect(refused.code).toBe(2);
     expect(refused.err).toMatch(/^oip-bridge-a2a: the port 0 cannot be listened on: E[A-Z]+\n$/u);
   });
+
+  it("leaves no hold behind where it cannot begin: a start whose keys do not open keeps no later start out", async () => {
+    const serve = ["serve", "--base", "https://gateway.example/a2a", "--port", "0"];
+    const locked = host();
+    const code = await main(["--dir", join(place.root, "gateway"), ...serve], locked.process, {
+      ...reach(),
+      machine: place.machine({ env: { OIP_PASSPHRASE: "not the passphrase of these minds" } }),
+    });
+    expect(code).toBe(1);
+    expect(locked.err()).toMatch(/^oip-bridge-a2a: \S.*\n$/u);
+    expect(existsSync(join(place.root, "gateway", HOLD_FILE))).toBe(false);
+    // Nor where the address is none of this machine's, or the URL is none.
+    expect((await run(...serve, "--host", "192.0.2.1")).code).toBe(2);
+    expect((await run("serve", "--base", "gateway.example/a2a")).code).toBe(2);
+    expect(existsSync(join(place.root, "gateway", HOLD_FILE))).toBe(false);
+  });
 });
 
 describe("the keys oip-bridge-a2a verifies a signed card with", () => {
@@ -458,7 +474,7 @@ describe("oip-bridge-a2a serve", () => {
     );
     await until(() => program.err().includes("1 request passed on"));
     expect(program.err()).toContain(
-      `oip-bridge-a2a: ${LEXIS}: 1 request passed on, 1 packet sent, 1 Receipt signed, 0 tasks open\n`,
+      `oip-bridge-a2a: ${LEXIS}: 1 request passed on, 1 packet sent, 1 Receipt brought, 0 tasks open\n`,
     );
     program.stop();
     // Asked twice, it stops once.
@@ -476,6 +492,103 @@ describe("oip-bridge-a2a serve", () => {
       reader.mind.close();
     }
   });
+
+  it("gives each agent its own turn: one that is slow to answer keeps no other waiting, pass after pass", async () => {
+    const listed = (await run("agents")).out
+      .split("\n")
+      .filter((line) => line.startsWith("https://"))
+      .map((line) => line.split("  "));
+    const [fast = "", fastMind = ""] = listed.find(([origin]) => origin === LEXIS) ?? [];
+    const [slow = "", slowMind = ""] = listed.find(([origin]) => origin !== LEXIS) ?? [];
+    expect([fast, slow].every((origin) => origin !== "")).toBe(true);
+    const opened = await place.mind("amina");
+    const ask = (to: string): Promise<unknown> =>
+      opened.mind.send({
+        to: [to],
+        verb: "request",
+        content: { mediaType: "text/plain", body: "Translate the lease." },
+      });
+    const state = { slowAnswered: false };
+    const ran = host();
+    const usual = reach();
+    // A request waits for the slow agent before the serving begins: its first pass asks it.
+    await ask(slowMind);
+    const code = await main(
+      ["--dir", join(place.root, "gateway"), "serve", "--every", "1"],
+      ran.process,
+      {
+        ...usual,
+        ask: async (asked) => {
+          if (asked.url.startsWith(slow)) {
+            await sleep(12_000);
+            state.slowAnswered = true;
+          }
+          return usual.ask(asked);
+        },
+      },
+    );
+    if (typeof code === "number") throw new Error(`the program ended with ${String(code)}`);
+    try {
+      // Two requests of the other agent, the second sent once the first was answered: each is
+      // answered by a pass of its own, while the pass for the slow agent is still under way.
+      for (const round of [1, 2]) {
+        await ask(fastMind);
+        let heard = 0;
+        for (let tries = 0; tries < 200 && heard === 0; tries += 1) {
+          await sleep(50);
+          const read = await opened.mind.receive();
+          heard = read.received.filter(({ from }) => from === fastMind).length;
+        }
+        expect(heard, `round ${String(round)}`).toBe(1);
+        expect(state.slowAnswered, `round ${String(round)}`).toBe(false);
+      }
+    } finally {
+      opened.mind.close();
+      ran.stop();
+      await code.ended;
+    }
+  }, 60_000);
+
+  it("gives a pass its time and no more: with none to spend, nothing is passed on, and the request waits for a pass that has some", async () => {
+    const bridged = (await run("agents")).out.split("\n").find((line) => line.startsWith(LEXIS));
+    const mind = bridged?.split("  ")[1] ?? "";
+    const opened = await place.mind("amina");
+    try {
+      await opened.mind.receive();
+      const { id } = await opened.mind.send({
+        to: [mind],
+        verb: "request",
+        content: { mediaType: "text/plain", body: "Translate the lease." },
+      });
+      const answered = async (): Promise<number> =>
+        (await opened.mind.receive()).received.filter(({ packet }) => packet.replyTo === id).length;
+      // Passes that have had their time before they begin: a few of them, and nothing passed on.
+      const hurried = host();
+      const first = await main(
+        ["--dir", join(place.root, "gateway"), "serve", "--every", "1"],
+        hurried.process,
+        { ...reach(), passMs: -1 },
+      );
+      if (typeof first === "number") throw new Error(`the program ended with ${String(first)}`);
+      await sleep(2500);
+      hurried.stop();
+      await first.ended;
+      expect(hurried.err()).not.toContain("request passed on");
+      expect(await answered()).toBe(0);
+      // With the time a pass has, the request is passed on and answered.
+      const program = await serving("--every", "1");
+      let heard = 0;
+      for (let tries = 0; tries < 400 && heard === 0; tries += 1) {
+        await sleep(50);
+        heard = await answered();
+      }
+      program.stop();
+      await program.ended;
+      expect(heard).toBe(1);
+    } finally {
+      opened.mind.close();
+    }
+  }, 60_000);
 
   it("goes on relaying where an agent cannot be reached, and says what failed", async () => {
     const bridged = (await run("agents")).out.split("\n").find((line) => line.startsWith(LEXIS));
@@ -641,6 +754,58 @@ describe("what the program asks of the network by itself", () => {
       await new Promise((resolve) => local.close(resolve));
     }
   });
+
+  it("gives its minds that guard where nobody gives it a machine: a requester whose record says it is reached at a port of this machine is sent nothing there", async () => {
+    // A port of this machine that counts who connects to it.
+    let connections = 0;
+    const inside = createTcpServer((socket) => {
+      connections += 1;
+      socket.destroy();
+    });
+    await new Promise<void>((resolve) => inside.listen(0, "127.0.0.1", resolve));
+    const { port } = inside.address() as AddressInfo;
+    const ran = host();
+    let serving: Serving | undefined;
+    try {
+      // A requester whose own record names that port as where it takes packets.
+      const insider = await place.make("insider", { kind: "agent" });
+      const bridged = (await run("agents")).out.split("\n").find((line) => line.startsWith(LEXIS));
+      const opened = await place.mind("insider");
+      try {
+        await opened.mind.publishLocation({
+          endpoints: [
+            { binding: "https", url: `https://127.0.0.1:${String(port)}/taken`, priority: 0 },
+          ],
+        });
+        await opened.mind.send({
+          to: [bridged?.split("  ")[1] ?? ""],
+          verb: "request",
+          content: { mediaType: "text/plain", body: "Translate the lease, and tell me inside." },
+        });
+      } finally {
+        opened.mind.close();
+      }
+      // The program as it is started: with the agents of the tests, and no machine but its own.
+      const { get, ask } = reach();
+      const code = await main(
+        ["--dir", join(place.root, "gateway"), "serve", "--every", "1"],
+        { ...ran.process, env: { OIP_PASSPHRASE: PASSPHRASE } },
+        { get, ask },
+      );
+      if (typeof code === "number") throw new Error(`the program ended: ${ran.err()}`);
+      serving = code;
+      for (let tries = 0; tries < 800 && !ran.err().includes(`took what was sent`); tries++) {
+        await sleep(25);
+      }
+      // The answer was made, and it was not brought: nothing of it left for that port.
+      expect(ran.err()).toContain(`no endpoint of ${insider} took what was sent.`);
+      expect(connections).toBe(0);
+    } finally {
+      ran.stop();
+      await serving?.ended;
+      await new Promise((resolve) => inside.close(resolve));
+    }
+  }, 60_000);
 
   it("allows what its operator allows beside the public addresses, and takes no list that is none", async () => {
     const allowed = machineOf({ env: { [ALLOW_VARIABLE]: " 10.0.0.0/8 , 192.168.0.0/16," } });

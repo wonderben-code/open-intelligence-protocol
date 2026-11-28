@@ -253,11 +253,14 @@ async function call(
   const { error, result } = answer;
   if (isObject(error)) {
     const { code, message } = error;
-    // The agent's own words, cut short and with nothing in them that is not printable.
+    // The agent's own words, cut short and with nothing in them that is not printable. They
+    // are quoted, as a string of JSON: this message is set in sentences of the gateway's own,
+    // and words that end a sentence and begin another would read as the gateway's.
     const said = typeof message === "string" ? message.replace(/[^\x20-\x7e]/gu, " ") : "";
+    const quoted = JSON.stringify(said.slice(0, MAX_ERROR_TEXT));
     throw new A2aError(
       typeof code === "number" && Number.isSafeInteger(code) ? code : undefined,
-      `the agent refused ${method}${said === "" ? "" : `: ${said.slice(0, MAX_ERROR_TEXT)}`}`,
+      `the agent refused ${method}${said === "" ? "" : `: ${quoted}`}`,
     );
   }
   if (answer["id"] !== callId) throw invalid("it answers another request");

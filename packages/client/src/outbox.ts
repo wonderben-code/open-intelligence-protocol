@@ -185,13 +185,15 @@ export class Outbox {
    *
    * @param deliver - Brings a packet to one recipient: `Messaging`'s own.
    * @param all - Whether those whose next try is not yet due are tried as well.
+   * @param spent - Asked before each packet: `true` leaves the rest for another time.
    * @returns What came of each packet that was tried, or dropped.
    */
   retry<D extends Outcome>(
     deliver: (packet: Packet, to: string, sealed: boolean) => Promise<D>,
     all: boolean,
+    spent?: () => boolean,
   ): Promise<Tried<D>[]> {
-    const next = this.#trying.then(() => this.#retry(deliver, all));
+    const next = this.#trying.then(() => this.#retry(deliver, all, spent));
     this.#trying = next.catch(() => undefined);
     return next;
   }
@@ -199,10 +201,12 @@ export class Outbox {
   async #retry<D extends Outcome>(
     deliver: (packet: Packet, to: string, sealed: boolean) => Promise<D>,
     all: boolean,
+    spent?: () => boolean,
   ): Promise<Tried<D>[]> {
     const { memory, clock } = this.#own;
     const retried: Tried<D>[] = [];
     for (const name of await memory.names(NAME)) {
+      if (spent?.() === true) break;
       const held = await memory.get(name, read);
       if (held.value === undefined) continue;
       const { packet, to, sealed, tries } = held.value;

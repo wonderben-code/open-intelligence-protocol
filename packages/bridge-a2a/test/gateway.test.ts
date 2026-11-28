@@ -184,6 +184,21 @@ describe("a gateway bridging an A2A agent", () => {
     expect(profile).not.toHaveProperty("capabilities");
   });
 
+  it(`${clause("core 1.1")} makes a profile of a card whose texts no record holds: half a pair is mended, and a name too long is cut between characters`, async () => {
+    const ORIGIN = "https://unsound.example";
+    // Written so that this file holds no half of a pair.
+    const half = String.fromCharCode(0xd83d);
+    const pair = String.fromCodePoint(0x1f600);
+    // A name of 131 units, with a pair where a cut at 128 would fall through it.
+    const name = `Le${half}xis ${"n".repeat(120)}${pair}nn`;
+    const description = `Translates${half} leases.`;
+    cards.set(ORIGIN, served(cardOf(ORIGIN, { name, description, skills: [] })));
+    const made = await gateway().bridge(ORIGIN);
+    const profile = (await place.reader().resolve(made.mind)).participant?.record;
+    expect(profile?.name).toBe(`Le\uFFFDxis ${"n".repeat(120)}…`);
+    expect(profile?.summary).toBe("Translates\uFFFD leases.");
+  });
+
   it(`${clause("L0 3.3")} notes that an agent declares the OIP extension`, async () => {
     const ORIGIN = "https://extended.example";
     const uri =

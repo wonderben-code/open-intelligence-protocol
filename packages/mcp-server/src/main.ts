@@ -17,7 +17,7 @@ import { parseArgs } from "node:util";
 import type { McpServerFactory } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { systemKeychain } from "@oip/keystore/node";
-import { directoryOf, type Machine, UsageError } from "@oip/local";
+import { directoryOf, type Machine, printable, UsageError } from "@oip/local";
 
 import { readPolicy } from "./policy.ts";
 import { serverFactory, VERSION } from "./server.ts";
@@ -55,10 +55,18 @@ const HELP = [
   "The mind is made first, with `oip init`. Its keys are opened by OIP_PASSPHRASE, or by the",
   "machine's keychain if the mind was made with `oip init --keychain`.",
   "",
-  "Before a Commitment or a Receipt is signed the person is asked to confirm it. A file",
-  "policy.json in the mind's directory says which need not be asked about:",
-  '  { "commit": [["==", ".terms.price.currency", "USD"], ["<=", ".terms.price.amount", "50"]],',
-  '    "receipt": [["==", ".outcome", "progress"]] }',
+  "Before a Commitment or a Receipt is signed the person is shown all of it, and asked to",
+  "confirm it. A file policy.json in the mind's directory says which need not be asked",
+  "about. A policy lets through only what it speaks of, member by member: a price limit",
+  "alone permits nothing, since it says nothing of what is promised or to whom.",
+  '  { "commit": [["==", ".promise", "One page translated."],',
+  '               ["==", ".parties", [{ "mind": "<them>", "role": "debtor", "required": true },',
+  '                                   { "mind": "<you>", "role": "creditor", "required": true }]],',
+  '               ["==", ".terms.price.currency", "USD"], ["<=", ".terms.price.amount", "50"],',
+  '               ["==", ".terms.price.payer", "<you>"],',
+  '               ["==", ".terms.price.payee", "<them>"]] }',
+  "where <you> and <them> are addresses (did:oip:...). The parties are given whole: who owes",
+  "and who is owed is part of what the policy permits.",
   "",
 ].join("\n");
 
@@ -106,7 +114,7 @@ export function main(
     const policy = readPolicy(dir);
     const handle = serve(serverFactory(new Work({ edges, dir }, policy), { log }), {
       onerror: (error) => {
-        log(`oip-mcp: ${error.name}: ${error.message}`);
+        log(printable(`oip-mcp: ${error.name}: ${error.message}`));
       },
     });
     const stop = (): void => {
@@ -115,16 +123,19 @@ export function main(
     host.once("SIGINT", stop);
     host.once("SIGTERM", stop);
     log(
-      `oip-mcp ${VERSION}: serving the mind of ${dir}. ${
-        policy.commit === undefined && policy.receipt === undefined
-          ? "Every Commitment and every Receipt is confirmed by the person."
-          : "A Commitment or a Receipt is confirmed by the person unless policy.json permits it."
-      }`,
+      // The directory is the person's own word, and a line of a log is printed as any other.
+      printable(
+        `oip-mcp ${VERSION}: serving the mind of ${dir}. ${
+          policy.commit === undefined && policy.receipt === undefined
+            ? "Every Commitment and every Receipt is confirmed by the person."
+            : "A Commitment or a Receipt is confirmed by the person unless policy.json permits it."
+        }`,
+      ),
     );
     return undefined;
   } catch (error) {
     if (error instanceof UsageError) {
-      log(`oip-mcp: ${error.message}`);
+      log(printable(`oip-mcp: ${error.message}`));
       return 2;
     }
     if (error instanceof TypeError && "code" in error) {

@@ -87,13 +87,49 @@ export interface Page {
 export const MAX_KEPT_SECONDS = 2_592_000;
 /** The most tasks of one mind that are kept. */
 export const MAX_TASKS = 4096;
+/** The most messages one task holds: what a client said and what the mind said. */
+export const MAX_TASK_MESSAGES = 128;
+/**
+ * The most a task holds of what was said and delivered in it, in characters
+ * of its JSON text: 2 MiB. A task is one file, written whole each time it
+ * changes, and given whole to whoever asks for it.
+ */
+export const MAX_TASK_SIZE = 2 * 1024 * 1024;
+
+/** How much a task holds of what was said and delivered in it, in characters of its JSON text. */
+export function sizeOf(task: Pick<Held, "history" | "artifacts">): number {
+  return JSON.stringify(task.history).length + JSON.stringify(task.artifacts).length;
+}
+
+/**
+ * Whether a task has room for one thing more: a message, or what a mind
+ * delivered.
+ */
+export function hasRoom(task: Pick<Held, "history" | "artifacts">, more: unknown): boolean {
+  return (
+    task.history.length < MAX_TASK_MESSAGES &&
+    sizeOf(task) + JSON.stringify(more).length <= MAX_TASK_SIZE
+  );
+}
+
+/** What a listing asks of a task, kept in memory for each task of a mind. */
+type Listed = Pick<Held, "id" | "mind" | "contextId" | "state" | "at" | "announced">;
+
+const listedOf = ({ id, mind, contextId, state, at, announced }: Held): Listed => ({
+  id,
+  mind,
+  contextId,
+  state,
+  at,
+  announced,
+});
 /** How long the session of a context is kept after the context was last used, where no task of it is kept: a day. */
 export const MAX_IDLE_CONTEXT_SECONDS = 86_400;
 /** How long a task is kept that no client was told of: a day. */
 export const MAX_UNANNOUNCED_SECONDS = 86_400;
 
 /** Where a task stands among the tasks of a listing: the newest state first, and one order for equal times. */
-const place = ({ at, id }: Held): string => `${at} ${id}`;
+const place = ({ at, id }: Pick<Held, "at" | "id">): string => `${at} ${id}`;
 
 const encoded = (text: string): string => Buffer.from(text, "utf8").toString("base64url");
 
@@ -110,6 +146,13 @@ export class Book {
   readonly #dir: string;
   /** The tasks of each mind, in a directory of the mind's own: a listing reads one mind's tasks. */
   readonly #tasks = new Map<string, Store<Held>>();
+  /**
+   * What a listing asks of each task of a mind, by the file the task is
+   * kept in, with when that file was last written. A file is read again
+   * only when it has changed: a request then reads the tasks it gives, and
+   * not every task of the mind.
+   */
+  readonly #listed = new Map<string, Map<string, { stamp: string; listed: Listed }>>();
   readonly #packets: Store<string>;
   readonly #contexts: Store<Context>;
   readonly #passed: Store<string>;
@@ -151,9 +194,29 @@ export class Book {
     return task?.mind === mind && task.id === id ? task : undefined;
   }
 
+  /** What a listing asks of each task of a mind, as the directory has them now. */
+  #index(mind: string): Listed[] {
+    const store = this.#of(mind);
+    const known = this.#listed.get(mind) ?? new Map<string, { stamp: string; listed: Listed }>();
+    this.#listed.set(mind, known);
+    const there = new Set<string>();
+    for (const { file, stamp } of store.stamps()) {
+      there.add(file);
+      if (known.get(file)?.stamp === stamp) continue;
+      const read = store.read(file);
+      if (read === undefined) known.delete(file);
+      else known.set(file, { stamp, listed: listedOf(read.value) });
+    }
+    for (const file of [...known.keys()]) if (!there.has(file)) known.delete(file);
+    return [...known.values()].map(({ listed }) => listed);
+  }
+
   /** Keeps a task as it is now. */
   put(task: Held): void {
-    this.#of(task.mind).put(task.id, task);
+    const store = this.#of(task.mind);
+    store.put(task.id, task);
+    // Read again by the next listing, whatever the clock of the file system says of it.
+    this.#listed.get(task.mind)?.delete(store.nameOf(task.id));
   }
 
   /** Forgets a task that no client was told of. */
@@ -161,9 +224,9 @@ export class Book {
     this.#of(mind).delete(id);
   }
 
-  /** How many tasks of a mind are kept. */
+  /** How many tasks of a mind are kept. No task is read for it. */
   count(mind: string): number {
-    return this.#of(mind).all().length;
+    return this.#of(mind).count();
   }
 
   /** Notes that a packet the gateway sent is of a task: an answer to it is an answer in that task. */
@@ -197,9 +260,7 @@ export class Book {
    * @returns `undefined` if the page token is none this book gave.
    */
   list(asked: Asked): Page | undefined {
-    const all = this.#of(asked.mind)
-      .all()
-      .map(({ value }) => value)
+    const all = this.#index(asked.mind)
       .filter(
         (task) =>
           task.announced &&
@@ -218,9 +279,11 @@ export class Book {
       from = all.findIndex((task) => place(task) < before);
       if (from === -1) from = all.length;
     }
-    const tasks = all.slice(from, from + asked.pageSize);
-    const last = tasks.at(-1);
-    const more = from + tasks.length < all.length;
+    const page = all.slice(from, from + asked.pageSize);
+    const last = page.at(-1);
+    const more = from + page.length < all.length;
+    // The tasks of the page are read, and no others.
+    const tasks = page.flatMap(({ id }) => this.get(asked.mind, id) ?? []);
     return {
       tasks,
       next: more && last !== undefined ? encoded(place(last)) : "",

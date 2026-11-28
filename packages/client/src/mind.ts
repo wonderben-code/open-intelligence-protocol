@@ -78,7 +78,14 @@ import type { Status } from "@oip/web";
 
 import { type Clock, Lookup, type LookupOptions, type Resolved, systemClock } from "./lookup.ts";
 import { Memory } from "./memory.ts";
-import { type Acting, Dealings, type Fields, type Grant, type Sightings } from "./dealings.ts";
+import {
+  type Acting,
+  Dealings,
+  type Fields,
+  type Grant,
+  type RevocationReading,
+  type Sightings,
+} from "./dealings.ts";
 import {
   type Delivery,
   type Inbox,
@@ -99,6 +106,7 @@ import {
   platformSocket,
 } from "./socket.ts";
 import {
+  type DeliveryLimits,
   homeEndpoints,
   type LocationFields,
   type Own,
@@ -145,6 +153,14 @@ export interface MindOptions extends LookupOptions {
   readonly webSocket?: OpenSocket;
   /** Waits a number of milliseconds, between one connection and the next. Default: the platform's timer. */
   readonly sleep?: (ms: number) => Promise<void>;
+  /**
+   * How far the delivery of one packet to one recipient goes: how many of
+   * the recipient's endpoints are tried, and for how long. Default: every
+   * endpoint, each for as long as the transport waits. A program that
+   * answers strangers, and has a time to keep to, sets both: the recipient
+   * wrote the list, and may name 32 endpoints that say nothing.
+   */
+  readonly delivery?: DeliveryLimits;
 }
 
 /** What a new mind is made with. */
@@ -253,6 +269,21 @@ export interface ReceiveOptions {
    * What it throws ends the reading. Nothing of that mailbox is removed.
    */
   readonly keep?: (accepted: readonly Received[]) => void | Promise<void>;
+  /**
+   * Whether what waits in the outbox and is due is tried again in this
+   * reading. Default: it is. A program with a time to keep to says `false`,
+   * and calls `retry` itself when it has time left: a try waits for each
+   * endpoint a recipient names.
+   */
+  readonly retry?: boolean;
+}
+
+/** Which of the packets that wait `Mind.retry` tries, and for how long. */
+export interface RetryOptions {
+  /** `due`: only those whose next try is due, as `receive` tries them. Default: all that wait. */
+  readonly only?: "due";
+  /** Asked before each packet: `true` leaves the rest for another time. */
+  readonly spent?: () => boolean;
 }
 
 /** The keys of everyday work, unlocked. */
@@ -294,6 +325,7 @@ export class Mind {
       resolvers: options.resolvers,
       indexers: options.indexers ?? [],
       clock: this.#clock,
+      ...(options.delivery === undefined ? {} : { delivery: options.delivery }),
       randomness: this.#randomness,
       lookup,
       memory: new Memory(options.memory ?? memoryStorage(), resolved.mind),
@@ -750,6 +782,7 @@ export class Mind {
             for (const arrived of accepted) kept.push(await finished(arrived));
             await keep(kept);
           },
+      options.retry ?? true,
     );
     const received = [];
     for (const arrived of inbox.received) received.push(await finished(arrived));
@@ -773,10 +806,11 @@ export class Mind {
    * A packet is given up for a recipient that now refuses it for what it
    * is, and dropped once it has expired: nobody would accept it then.
    *
+   * @param how - Which are tried, and for how long. Default: all, to the end.
    * @returns What came of each packet.
    */
-  retry(): Promise<Retried[]> {
-    return this.#messaging.retry(true);
+  retry(how: RetryOptions = {}): Promise<Retried[]> {
+    return this.#messaging.retry(how.only !== "due", how.spent);
   }
 
   /**
@@ -1249,26 +1283,42 @@ export class Mind {
    * value at stake warrants it": a program that is about to act for a
    * delegate calls this first, and asks `countsFor` or `sentFor` after.
    *
-   * The delegations are those the record's proofs carry or name in
-   * `authority`. The feed of each of their authors is read, and every
-   * `Revocation` it lists is fetched and held, unless this mind holds a
-   * copy that counts for its author. A copy that does not count is no
-   * reason to leave the author's own unread: anyone can give out a record
-   * they have read under a signature that is nobody's. A mind with no home
-   * has no feed.
+   * The delegations are those the record's proofs carry, or name in
+   * `authority` and this mind holds. Whose a delegation is, the delegation
+   * says: the mind a reference to it begins with is a hint of where to
+   * look (core 6.3), which whoever wrote the reference chose. A delegation
+   * that is named and not held says nothing, and no feed is read for it.
    *
+   * The feed of each author is read, and every `Revocation` it lists is
+   * fetched and held, unless this mind holds a copy that is its author's
+   * own. A copy that is not is no reason to leave the author's unread:
+   * anyone can give out a record they have read under a signature that is
+   * nobody's. A mind with no home has no feed.
+   *
+   * Only a `Revocation` of a delegation that was asked about is held. What
+   * else a feed lists as one is fetched once, and not kept.
+   *
+   * @param reading - How far the reading goes: a time to keep to, and how
+   *   many Revocations of one feed are fetched. Default: 64 of a feed.
    * @returns How many Revocations were fetched and held.
    * @throws What `Lookup.feed` and `Lookup.record` throw, where a feed or
-   *   a record it lists cannot be had: nothing was shown either way.
+   *   a record it lists cannot be had. TransportError `timeout` where the
+   *   reading was given up, and OipError `too-large` where a feed lists
+   *   more than was to be fetched: read again for the rest. In each case
+   *   nothing was shown either way.
    */
-  holdRevocations(record: unknown): Promise<number> {
-    return this.#dealings.holdRevocations(record);
+  holdRevocations(record: unknown, reading?: RevocationReading): Promise<number> {
+    return this.#dealings.holdRevocations(record, reading);
   }
 
   /**
-   * Whether the delegations a record's proofs rest on stand now: none has
-   * expired, and none is revoked by a `Revocation` this mind holds that
-   * counts for its author.
+   * Whether the delegations a record's proofs rest on stand now: whether
+   * each proof that names an authority would count for the mind its chain
+   * begins with, or whose charter it names, if the proof were made now.
+   * The rule is that of Layer 1, 11.4, asked of this moment: a delegation
+   * that has run out, that a `Revocation` this mind holds takes back, or
+   * whose author has retired, carries nothing. The logs are fetched afresh
+   * first.
    *
    * `countsFor` and `sentFor` judge a proof as of when it was made, by the
    * evidence of time (core 9): a record that was signed before a
@@ -1279,9 +1329,22 @@ export class Mind {
    * and then this.
    *
    * @returns `false` too where a proof names a delegation this mind does not hold.
+   * @throws OipError `invalid-record` for what is no record.
    */
   delegationsStand(record: unknown): Promise<boolean> {
     return this.#dealings.delegationsStand(record);
+  }
+
+  /**
+   * For each of several minds, whether a record counts for it, as
+   * `countsFor` says of one. The logs of the minds the record names are
+   * fetched once for all of them: asking of each party of a Commitment in
+   * turn would fetch every log once for each party.
+   *
+   * @returns An answer for each mind, in the order given.
+   */
+  countsForEach(record: unknown, minds: readonly string[]): Promise<boolean[]> {
+    return this.#dealings.countsForEach(record, minds);
   }
 
   /**

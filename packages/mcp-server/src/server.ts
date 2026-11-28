@@ -13,7 +13,9 @@
 import { TransportError } from "@oip/client";
 import { type JsonObject, OipError } from "@oip/core";
 import { KeystoreError } from "@oip/keystore";
-import { printableJson, UsageError } from "@oip/local";
+import { isAbsolute, resolve } from "node:path";
+
+import { Home, printable, printableJson, UsageError } from "@oip/local";
 import {
   type CallToolResult,
   CLIENT_CAPABILITIES_META_KEY,
@@ -67,13 +69,41 @@ function resultOf(said: JsonObject, failed = false): CallToolResult {
  * What a call that failed comes back with.
  *
  * What this package and the mind's directory say is passed on: it is
- * written for whoever made the call. What a service or a record may have
+ * written for whoever made the call. A path of the machine is not: where
+ * the mind's directory is names the person's account, and the model has
+ * no use for it. The log has the path. What a service or a record may have
  * put into an error is another's word, and goes under `untrusted`. What a
  * keystore says is given by its code alone. What nobody expected is said
  * to have failed, and is written to the log, not to the model.
+ *
+ * @param places - Paths that are not said to the model: the mind's
+ *   directory first, then the person's home and the directory of a network
+ *   of this machine.
  */
-export function failureOf(error: unknown, log: (line: string) => void): CallToolResult {
-  if (error instanceof UsageError) return resultOf({ error: error.message }, true);
+export function failureOf(
+  error: unknown,
+  log: (line: string) => void,
+  places: readonly string[] = [],
+): CallToolResult {
+  if (error instanceof UsageError) {
+    // The longest first: a directory under the home is named whole before the home is.
+    const paths = [...new Set(places.filter((place) => place.length > 1))].sort(
+      (one, other) => other.length - one.length,
+    );
+    // The first of the places is the mind's directory, however it is written.
+    const [first] = places;
+    const mine = (place: string): boolean =>
+      first !== undefined && resolve(place) === resolve(first);
+    const said = paths.reduce(
+      (text, place) =>
+        text
+          .split(place)
+          .join(mine(place) ? "the mind's directory" : "a directory of this machine"),
+      error.message,
+    );
+    if (said !== error.message) log(printable(`oip-mcp: ${error.message}`));
+    return resultOf({ error: said }, true);
+  }
   if (error instanceof KeystoreError) {
     return resultOf(
       {
@@ -108,8 +138,11 @@ export function failureOf(error: unknown, log: (line: string) => void): CallTool
       true,
     );
   }
+  // What failed may quote what a stranger sent: a line of the log has nothing a terminal acts on.
   log(
-    `oip-mcp: a tool failed unexpectedly: ${error instanceof Error ? `${error.name}: ${error.message}` : "something that is no error was thrown"}`,
+    printable(
+      `oip-mcp: a tool failed unexpectedly: ${error instanceof Error ? `${error.name}: ${error.message}` : "something that is no error was thrown"}`,
+    ),
   );
   return resultOf(
     {
@@ -161,6 +194,21 @@ export function serverFactory(work: Work, options: ServerOptions = {}): McpServe
       process.stderr.write(`${line}\n`);
     });
   const tools = options.tools ?? TOOLS;
+  // Where the mind is, as it was given and as the system names it: neither is said to a model.
+  // A directory that was given by a name of its own, as `oip`, is a word and no path: only
+  // the path it stands for is taken out of what is said.
+  const { dir, edges } = work.where;
+  const places = [resolve(dir), dir, resolve(edges.home), edges.home].filter(isAbsolute);
+  /** The directory of a network of this machine that the mind is made for, if it is: a path as much as the others. */
+  const network = (): string[] => {
+    try {
+      const at = new Home(dir).read().network;
+      return at === undefined ? [] : [resolve(at), at].filter(isAbsolute);
+    } catch {
+      // A directory that holds no mind names no network.
+      return [];
+    }
+  };
   return () => {
     const server = new McpServer(
       { name: NAME, title: "Open Intelligence Protocol", version: VERSION },
@@ -196,7 +244,7 @@ export function serverFactory(work: Work, options: ServerOptions = {}): McpServe
               ? inputRequired(await confirmations.asking(said.ask))
               : resultOf(said.result);
           } catch (error) {
-            return failureOf(error, log);
+            return failureOf(error, log, [...places, ...network()]);
           }
         },
       );

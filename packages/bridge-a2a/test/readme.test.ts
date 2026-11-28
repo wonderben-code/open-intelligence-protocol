@@ -93,9 +93,20 @@ describe("the README", () => {
       "Files of one task fetched for their digest": String(bridge.MAX_FETCHED),
       "Tasks of one agent followed at a time": String(bridge.MAX_OPEN_TASKS),
       "How long a task that does not end is followed": days(bridge.MAX_FOLLOWED_SECONDS),
+      "How long what no endpoint took is kept, to be brought again": days(
+        bridge.MAX_FOLLOWED_SECONDS,
+      ),
+      "Before what an endpoint refused is sent again": `${String(bridge.RESEND_SECONDS / 3600)} hour`,
       "A request of an A2A client": `${String(bridge.MAX_REQUEST_BYTES / 1_048_576)} MiB`,
       "How long a client waits for a mind": "1 minute",
       "How long a task that has ended is kept": days(bridge.MAX_KEPT_SECONDS),
+      "Messages one task of a served mind holds": String(bridge.MAX_TASK_MESSAGES),
+      "What was said and delivered in one such task": `${String(bridge.MAX_TASK_SIZE / 1_048_576)} MiB`,
+      "Endpoints of a requester that an answer is brought to": String(bridge.DELIVERY.endpoints),
+      "After how long no further endpoint of a requester is tried": `${String(bridge.DELIVERY.ms / 1000)} seconds`,
+      "How long an A2A client has to send the head of a request": `${String(bridge.LISTENING.headersMs / 1000)} seconds`,
+      "How long an A2A client has to send a whole request": `${String(bridge.LISTENING.requestMs / 1000)} seconds`,
+      "Connections of A2A clients open at a time": String(bridge.LISTENING.connections),
     });
   });
 

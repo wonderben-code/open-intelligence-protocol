@@ -1,6 +1,6 @@
 # ADR-0028: The MCP server
 
-**Status:** Accepted, 20 November 2026 (M8).
+**Status:** Accepted, 20 November 2026 (M8). Parts of decisions 7, 10 and 12 are superseded by [ADR-0035](0035-what-the-mcp-server-review-changed.md), which also adds to this one.
 
 ## Context
 

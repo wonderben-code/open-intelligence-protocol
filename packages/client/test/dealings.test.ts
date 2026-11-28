@@ -681,6 +681,45 @@ describe(`${clause("L1 11.5")} a verifier that looks before it acts`, () => {
     expect(await agent.holdRevocations(arrived?.packet)).toBe(0);
   });
 
+  it(`${clause("L1 11.5")} takes a delegation as taken back by its author alone: a Revocation that another mind signed ends nothing, whoever it says wrote it`, async () => {
+    const { amina, assistant, agent } = await cast();
+    const other = (await mindOf("agent")).mind;
+    world.clock.at = at(1020);
+    const sending = await amina.delegate({
+      delegate: assistant.address,
+      command: "/oip/send",
+      expires: FAR,
+    });
+    await assistant.send({
+      to: [agent.address],
+      verb: "request",
+      content: { mediaType: "text/plain", body: "For Amina, as before." },
+      onBehalfOf: { mind: amina.address, chain: [sending] },
+    });
+    const [got] = (await agent.receive()).received;
+    expect(await agent.delegationsStand(got?.packet)).toBe(true);
+    world.clock.at = at(2000);
+    const revocation = (author: Mind) => ({
+      oip: "1",
+      type: "Revocation",
+      author: author.address,
+      created: T(2000),
+      revokes: ref(amina, sending),
+    });
+    // Another mind's own Revocation of her delegation, and one that names her and is signed by
+    // the other: anyone can write either, and send it to whoever acts for her delegate.
+    agent.hold(await other.sign(revocation(other)));
+    agent.hold(await other.sign(revocation(amina)));
+    // The agent knows the other mind, and its signature verifies: that is not what is missing.
+    await agent.lookup.resolve(other.address);
+    world.clock.at = at(2100);
+    expect(await agent.delegationsStand(got?.packet)).toBe(true);
+    expect(await agent.sentFor(got?.packet)).toBe(amina.address);
+    // Her own ends it.
+    agent.hold(await amina.revoke(sending));
+    expect(await agent.delegationsStand(got?.packet)).toBe(false);
+  });
+
   it("judges a delegation that a proof names by the copy it holds, and acts for none it was not shown", async () => {
     const { amina, assistant, agent } = await cast();
     const grant = await amina.delegate({

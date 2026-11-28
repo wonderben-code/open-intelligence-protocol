@@ -7,12 +7,12 @@ import { carried, type Inbox, type Message } from "@oip/client";
 import { contentId, type JsonObject, type JsonValue } from "@oip/core";
 import { join } from "node:path";
 
-import { Kept, keptFrom, keptOf, type KeptPacket, UsageError } from "@oip/local";
+import { Kept, keptFrom, keptOf, type KeptPacket, printableJson, UsageError } from "@oip/local";
 import { type InlineContent, type ReferencedContent, validateRecord } from "@oip/schema";
 
 import { addresses, count, flag, only, part, recordId, recordIds, text } from "../given.ts";
 import { ADDRESS, countOf, flagOf, listOf, objectOf, RECORD, textOf, type Tool } from "../tool.ts";
-import { NOTICE, type Room, room, untrusted } from "../untrusted.ts";
+import { type Limits, NOTICE, type Room, room, untrusted, WHOLE } from "../untrusted.ts";
 import { QUERY, queryOf } from "./reading.ts";
 import { delivered, held, saying } from "./shared.ts";
 
@@ -169,8 +169,9 @@ function partSays(content: InlineContent | ReferencedContent): JsonObject {
  * apart from it what the sender said.
  *
  * @param within - The room that is left in the result for senders' words.
+ * @param limits - How much of the packet is given, where that is not the usual.
  */
-function packetSays(kept: KeptPacket, within: Room): JsonObject {
+function packetSays(kept: KeptPacket, within: Room, limits?: Limits): JsonObject {
   const { packet } = kept;
   const { purpose, content } = packet;
   const parts = "parts" in content ? content.parts : [content];
@@ -191,6 +192,7 @@ function packetSays(kept: KeptPacket, within: Room): JsonObject {
         content: parts.map((one) => partSays(one)),
       },
       within,
+      limits,
     ),
   };
 }
@@ -238,6 +240,8 @@ export function besides(inbox: Inbox, within: Room): JsonObject {
 export const SHOWN_DIRECTORY = "inbox-shown";
 /** The most characters of senders' words in the result of reading one packet whole. */
 export const MAX_ONE_PACKET = 240_000;
+/** The furthest into a packet's text that a reading begins: a record is a megabyte at most, and each of its characters is seven as it is shown. */
+export const MAX_AT = 16_000_000;
 /** The least of a result's room that a sender has while others wait: enough to say who writes, and of what. */
 export const MIN_SHARE = 400;
 
@@ -282,7 +286,8 @@ export const inbox: Tool = {
     "if the user wants to accept. A call returns packets you have not been shown yet, the " +
     "oldest of each sender in turn. If the result says `notShown`, call again for the next: " +
     "a result has room for so much, and a long packet may be cut, with a note. `packet` " +
-    "reads one packet whole. `all` lists kept packets again, newest first, and `before` goes " +
+    "reads one packet whole, and where it is too long for one result, `at` reads its text " +
+    "on, a piece at a time. `all` lists kept packets again, newest first, and `before` goes " +
     "further back.",
   input: objectOf({
     all: flagOf(
@@ -292,18 +297,32 @@ export const inbox: Tool = {
       "With `all`: list the packets received before this one. A packet ID, as a result gave it.",
       128,
     ),
-    packet: textOf("Read one kept packet whole: its ID. With it, give no other argument.", 128),
+    packet: textOf(
+      "Read one kept packet whole: its ID. With it, give no other argument but `at`.",
+      128,
+    ),
+    at: countOf(
+      "With `packet`, for a packet too long for one result: read its text from this character on. The result says where the next piece begins.",
+      0,
+      MAX_AT,
+    ),
     limit: countOf("The most packets to return. Default: 20.", 1, 100),
   }),
   reads: false,
   run: (work, given) => {
-    only(given, ["all", "before", "packet", "limit"]);
+    only(given, ["all", "before", "packet", "at", "limit"]);
     const all = flag(given, "all");
     const before = recordId(given, "before");
     const one = recordId(given, "packet");
+    const at = count(given, "at", 0, MAX_AT);
     const limit = count(given, "limit", 1, 100) ?? 20;
     if (one !== undefined && (all || before !== undefined || given["limit"] !== undefined)) {
-      throw new UsageError("one packet is read by its ID alone: give `packet`, and nothing else");
+      throw new UsageError(
+        "one packet is read by its ID alone: give `packet`, and nothing else but `at`",
+      );
+    }
+    if (at !== undefined && one === undefined) {
+      throw new UsageError("`at` says where in one packet to read on: give it with `packet`");
     }
     if (before !== undefined && !all) {
       throw new UsageError("`before` goes back through the kept packets: give it with `all`");
@@ -319,11 +338,57 @@ export const inbox: Tool = {
           throw new UsageError(`the mind keeps no packet ${one}: oip_inbox lists those it keeps`);
         }
         shown.put(kept.id, {});
+        if (at !== undefined) {
+          // A packet too long for one result, as its text: what `untrusted` would hold if a
+          // result had room for all of it, a piece at a time. The pieces, one after another,
+          // are that text.
+          const { untrusted: whole, ...verified } = packetSays(
+            kept,
+            room(Number.POSITIVE_INFINITY),
+            WHOLE,
+          );
+          const text = printableJson(whole);
+          if (at > text.length) {
+            throw new UsageError(
+              `the text of packet ${one} is ${String(text.length)} characters long: there is nothing from ${String(at)} on`,
+            );
+          }
+          const piece = text.slice(at, at + MAX_ONE_PACKET);
+          const next = at + piece.length;
+          return {
+            result: {
+              notice: NOTICE,
+              mind: opened.mind.address,
+              ...verified,
+              text: {
+                at,
+                of: text.length,
+                ...(next < text.length
+                  ? {
+                      next: `oip_inbox { "packet": "${kept.id}", "at": ${String(next)} } reads on`,
+                    }
+                  : {}),
+              },
+              untrusted: piece,
+            },
+          };
+        }
+        // Read by its ID, a packet is given whole where a result has room for it: each text
+        // as long as it is.
+        const within = room(MAX_ONE_PACKET);
+        const said = packetSays(kept, within, WHOLE);
         return {
           result: {
             notice: NOTICE,
             mind: opened.mind.address,
-            packets: [packetSays(kept, room(MAX_ONE_PACKET))],
+            packets: [
+              within.characters > 0
+                ? said
+                : {
+                    ...said,
+                    cut: `not all of it is here: oip_inbox { "packet": "${kept.id}", "at": 0 } reads its text from the start, a piece at a time`,
+                  },
+            ],
           },
         };
       }

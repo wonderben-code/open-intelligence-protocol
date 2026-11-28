@@ -50,6 +50,27 @@ const placeAt = (depth: number): number => 2 * (depth + NESTED) + 2;
 /** What a text takes written as JSON: its quotation marks, and two characters for each that JSON escapes. */
 const written = (text: string): number => JSON.stringify(text).length;
 
+/** How much of one piece of another mind's data a copy gives: the length of a text, the number of values, and how deep. */
+export interface Limits {
+  readonly text: number;
+  readonly values: number;
+  readonly depth: number;
+}
+
+/** What a copy gives where nothing else is said. */
+const USUAL: Limits = { text: MAX_TEXT, values: MAX_VALUES, depth: MAX_DEPTH };
+
+/**
+ * What a copy gives of one packet that is read by its ID: every text as
+ * long as it is, every value, as deep as a record goes (core 1.9). The
+ * room of the result is what bounds it.
+ */
+export const WHOLE: Limits = {
+  text: Number.POSITIVE_INFINITY,
+  values: Number.POSITIVE_INFINITY,
+  depth: 64,
+};
+
 /** What is left of a result's room for other minds' data. A tool makes one for a result, and shares it. */
 export interface Room {
   /** The characters that may still be given. */
@@ -85,12 +106,15 @@ export function shown(text: string, most = MAX_TEXT): string {
  * @param value - Anything that was read from JSON.
  * @param within - The room that is left for it in its result. Default:
  *   the room of a result of its own.
+ * @param limits - How long a text of it may be, how many values it may
+ *   have and how deep it is followed. Default: `MAX_TEXT`, `MAX_VALUES`
+ *   and `MAX_DEPTH`.
  * @returns The copy: texts and names escaped and cut, no more than
  *   `MAX_VALUES` values, `MAX_DEPTH` deep, and no more characters than
  *   there was room for.
  */
-export function safe(value: unknown, within: Room = room()): JsonValue {
-  return copy(value, 0, { values: MAX_VALUES, room: within });
+export function safe(value: unknown, within: Room = room(), limits: Limits = USUAL): JsonValue {
+  return copy(value, 0, { values: limits.values, room: within, limits });
 }
 
 const LEFT_OUT = "[more, not shown]";
@@ -123,10 +147,14 @@ function fitted(text: string, most: number, left: { room: Room }, depth: number)
   return `${whole.slice(0, kept).replace(/\\u?[0-9a-f]{0,3}$/u, "")}${note}`;
 }
 
-function copy(value: unknown, depth: number, left: { values: number; room: Room }): JsonValue {
+function copy(
+  value: unknown,
+  depth: number,
+  left: { values: number; room: Room; readonly limits: Limits },
+): JsonValue {
   left.values--;
   if (typeof value === "string") {
-    return left.room.characters <= 0 ? LEFT_OUT : fitted(value, MAX_TEXT, left, depth);
+    return left.room.characters <= 0 ? LEFT_OUT : fitted(value, left.limits.text, left, depth);
   }
   // What is no text is written too: a number by its digits, and each on a line of its own.
   const plain = <T extends number | boolean | string | null>(given: T): T => {
@@ -138,7 +166,7 @@ function copy(value: unknown, depth: number, left: { values: number; room: Room 
   if (typeof value === "boolean" || value === null) return plain(value);
   if (typeof value === "bigint") return plain(String(value));
   if (typeof value !== "object") return plain(null);
-  if (depth >= MAX_DEPTH) return LEFT_OUT;
+  if (depth >= left.limits.depth) return LEFT_OUT;
   // Its brackets, and the line the second of them is on.
   left.room.characters -= 2 + placeAt(depth);
   if (Array.isArray(value)) {
@@ -184,7 +212,8 @@ export interface Untrusted {
  * Marks another mind's data as such.
  *
  * @param within - The room that is left for it in its result: see `safe`.
+ * @param limits - How much of it is given: see `safe`.
  */
-export function untrusted(value: unknown, within?: Room): Untrusted {
-  return { untrusted: safe(value, within) };
+export function untrusted(value: unknown, within?: Room, limits?: Limits): Untrusted {
+  return { untrusted: safe(value, within, limits) };
 }

@@ -661,6 +661,74 @@ describe("a mailbox that a stranger fills", () => {
     expect(await call(adas, "oip_inbox")).toMatchObject({ packets: [] });
   }, 60_000);
 
+  it(`${clause("L0 2.2")} reads one packet whole by its ID: a text as long as it is, and a packet too long for one result a piece at a time`, async () => {
+    await call(adas, "oip_inbox", { limit: 100 });
+    const last = "THE-LAST-LINE: it is on Thursday at 9.";
+    const letter = `${"A line of the letter. ".repeat(291)}${last}`;
+    // Seventy-one long texts, and the last line after them.
+    const many = [
+      ...Array.from({ length: 71 }, (_, n) => `${String(n)}: `.padEnd(4000, "w")),
+      last,
+    ];
+    const [short, long] = await as("bob", async ({ mind }) => {
+      const one = await mind.send({
+        to: [ada],
+        verb: "inform",
+        content: { mediaType: "text/plain", body: letter },
+      });
+      const other = await mind.send({
+        to: [ada],
+        verb: "inform",
+        content: { mediaType: "application/json", body: { rows: many } },
+      });
+      return [one.id, other.id];
+    });
+    // In the listing a long text is cut, and said to be.
+    const listed = JSON.stringify(await call(adas, "oip_inbox"));
+    expect(letter.length).toBeGreaterThan(6000);
+    expect(listed).toContain("more characters, not shown]");
+    expect(listed).not.toContain(last);
+    // Read by its ID, it is all there.
+    const whole = JSON.stringify(await call(adas, "oip_inbox", { packet: short ?? "" }));
+    expect(whole).toContain(last);
+    expect(whole).not.toContain("not shown]");
+    // A packet with more than one result has room for is cut there too, and says how to read on.
+    const first = await call(adas, "oip_inbox", { packet: long ?? "" });
+    const [cut] = list(first["packets"]);
+    expect(cut?.["cut"]).toBe(
+      `not all of it is here: oip_inbox { "packet": "${long ?? ""}", "at": 0 } reads its text from the start, a piece at a time`,
+    );
+    expect(JSON.stringify(first)).not.toContain(last);
+    // Its text, a piece at a time: the pieces, one after another, are all the sender wrote.
+    let text = "";
+    let at = 0;
+    for (let pieces = 0; pieces < 10; pieces += 1) {
+      const piece = await call(adas, "oip_inbox", { packet: long ?? "", at });
+      expect(piece).toMatchObject({ packet: long, from: bob, text: { at } });
+      const part = piece["untrusted"];
+      if (typeof part !== "string") throw new Error("a piece of a packet's text is a text");
+      expect(part.length).toBeLessThanOrEqual(MAX_ONE_PACKET);
+      text += part;
+      const more = (piece["text"] as { next?: string; of: number }).next;
+      if (more === undefined) {
+        expect(text).toHaveLength((piece["text"] as { of: number }).of);
+        break;
+      }
+      at += part.length;
+      expect(more).toBe(`oip_inbox { "packet": "${long ?? ""}", "at": ${String(at)} } reads on`);
+    }
+    expect(at).toBeGreaterThan(0);
+    const read = JSON.parse(text) as { content: { body: { rows: string[] } }[] };
+    expect(read.content[0]?.body.rows).toStrictEqual(many);
+    // There is nothing past its end, and `at` is of one packet.
+    await expect(
+      call(adas, "oip_inbox", { packet: long ?? "", at: text.length + 1 }),
+    ).rejects.toThrow(`there is nothing from ${String(text.length + 1)} on`);
+    await expect(call(adas, "oip_inbox", { at: 0 })).rejects.toThrow(
+      "`at` says where in one packet to read on: give it with `packet`",
+    );
+  }, 120_000);
+
   it("takes the turns of senders, the oldest of each first", () => {
     const packet = (from: string, time: string, id: string) =>
       ({ from, time, id, packet: { created: time } }) as unknown as Parameters<

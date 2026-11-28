@@ -9,8 +9,9 @@
  * The site is built as it is shipped and served to a page of Chromium. The
  * page's requests to the three services leave it by its own `fetch`, are
  * caught on their way out, and are carried to the services as a network
- * would carry them. Every request the page makes is written down: the last
- * test reads the list.
+ * would carry them. Every request the page makes is written down whole,
+ * with its address, its method and what it says of where it comes from: the
+ * last test reads the list.
  *
  * It needs a browser, and is skipped without one. Set `OIP_CHROMIUM` to the
  * path of a Chromium, or to `installed` for the one Playwright installed.
@@ -30,6 +31,17 @@ import { buildSite, serveTo, SITE } from "../demo/window.ts";
 
 const CHROMIUM = process.env["OIP_CHROMIUM"];
 
+/** The address of a mind that nobody knows of. */
+const UNKNOWN = `did:oip:bciq${"a".repeat(52)}`;
+
+/** Every kind of request the walk makes of a service, with the minds, records and numbers left out. */
+const SHAPES: readonly string[] = [
+  "GET https://host.oip.localhost/.well-known/oip/mind/<mind>/feed?limit=<n>",
+  "GET https://host.oip.localhost/.well-known/oip/mind/<mind>/obj/<record>",
+  "GET https://resolver.oip.localhost/oip/v1/resolve/<mind>",
+  "POST https://indexer.oip.localhost/oip/v1/query",
+];
+
 describe.skipIf(CHROMIUM === undefined)("the Explorer in a browser", () => {
   let root: string;
   let network: Network;
@@ -37,8 +49,14 @@ describe.skipIf(CHROMIUM === undefined)("the Explorer in a browser", () => {
   let told: Told;
   let browser: Browser;
   let page: Page;
+  /** The site's files, by path. */
+  let files: Map<string, string>;
   /** The origin of every request the page made, in order. */
   const asked: string[] = [];
+  /** Every request the page made, whole. */
+  const made: { url: URL; method: string; referer: string | undefined }[] = [];
+  /** The minds that signed what the indexer answered: an indexer signs its results (Layer 1, 18.3). */
+  const indexers = new Set<string>();
   /** What the page wrote to its console as an error, and what it threw. */
   const errors: string[] = [];
 
@@ -55,18 +73,33 @@ describe.skipIf(CHROMIUM === undefined)("the Explorer in a browser", () => {
     told = await tell(stage, () => undefined);
 
     // The site, built as it is shipped.
-    const files = await buildSite();
+    files = await buildSite();
     expect([...files.keys()]).toContain("/index.html");
 
     browser = await chromium.launch(
       CHROMIUM === undefined || CHROMIUM === "installed" ? {} : { executablePath: CHROMIUM },
     );
-    page = await browser.newPage();
+    // A context that can hold a second tab: the test of the page's policy opens one.
+    const context = await browser.newContext();
+    page = await context.newPage();
     page.on("console", (message) => {
       if (message.type() === "error") errors.push(message.text());
     });
     page.on("pageerror", (error) => errors.push(error.message));
-    page.on("request", (request) => asked.push(new URL(request.url()).origin));
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      asked.push(url.origin);
+      made.push({ url, method: request.method(), referer: request.headers()["referer"] });
+    });
+    page.on("response", (response) => {
+      if (response.url() !== `${LOCAL.indexer}/oip/v1/query`) return;
+      void response.json().then(
+        (result: { author?: unknown }) => {
+          if (typeof result.author === "string") indexers.add(result.author);
+        },
+        () => undefined,
+      );
+    });
     // The site's own files, and the three services, each reached where the network says it is.
     await serveTo(page.context(), files, { ...LOCAL, routes: network.routes });
   });
@@ -84,6 +117,91 @@ describe.skipIf(CHROMIUM === undefined)("the Explorer in a browser", () => {
     );
     expect(await page.textContent("main")).toContain("No resolver is chosen yet.");
     expect(new Set(asked)).toStrictEqual(new Set([SITE]));
+  });
+
+  it("is held by its own policy: nothing of anywhere else is run, shown or asked, and no request says where it comes from", async () => {
+    // Another tab of the same site, so that what is tried here is not in the list of what the
+    // walk asked.
+    const tab = await page.context().newPage();
+    await tab.goto(`${SITE}/`);
+    const policy = await tab
+      .locator('meta[http-equiv="Content-Security-Policy"]')
+      .getAttribute("content");
+    expect(
+      Object.fromEntries(
+        (policy ?? "").split(";").map((directive) => {
+          const [name = "", ...sources] = directive.trim().split(/\s+/u);
+          return [name, sources];
+        }),
+      ),
+    ).toStrictEqual({
+      "default-src": ["'none'"],
+      "script-src": ["'self'"],
+      "style-src": ["'self'"],
+      "img-src": ["'self'", "data:"],
+      "connect-src": ["https:"],
+      "base-uri": ["'none'"],
+      "form-action": ["'none'"],
+    });
+    expect(await tab.locator('meta[name="referrer"]').getAttribute("content")).toBe("no-referrer");
+    // The words of the policy are one thing, and a browser that applies them another: each of
+    // these is tried, and the browser says which of the policy's rules refused it.
+    const refused = await tab.evaluate(async () => {
+      const seen: string[] = [];
+      document.addEventListener("securitypolicyviolation", (event) => {
+        seen.push(event.effectiveDirective);
+      });
+      const script = document.createElement("script");
+      script.textContent = "document.title = 'a script of no file ran'";
+      const style = document.createElement("style");
+      style.textContent = "main { display: none }";
+      const styled = document.createElement("p");
+      styled.setAttribute("style", "position: fixed");
+      const image = document.createElement("img");
+      image.src = "https://elsewhere.example/mark.png";
+      const frame = document.createElement("iframe");
+      frame.src = "https://elsewhere.example/";
+      const base = document.createElement("base");
+      base.href = "https://elsewhere.example/";
+      document.head.append(script, style, base);
+      document.body.append(styled, image, frame);
+      // A request that is not over HTTPS, though it would leave no machine.
+      const fetched = await fetch("data:text/plain,nothing").then(
+        () => "fetched",
+        () => "not fetched",
+      );
+      // In a turn of the page's own: what a test runs in a page is let through by the browser.
+      const made = await new Promise<string>((resolve) => {
+        setTimeout(() => {
+          try {
+            // eslint-disable-next-line @typescript-eslint/no-implied-eval -- that the page refuses it is what is tested
+            const code = new Function("return 'code made of a string ran'") as () => string;
+            resolve(code());
+          } catch {
+            resolve("no code is made of a string");
+          }
+        }, 0);
+      });
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      for (const added of [script, style, base, styled, image, frame]) added.remove();
+      return { seen: [...new Set(seen)].sort(), fetched, made, title: document.title };
+    });
+    expect(refused).toStrictEqual({
+      seen: [
+        "base-uri",
+        "connect-src",
+        "frame-src",
+        "img-src",
+        "script-src",
+        "script-src-elem",
+        "style-src-attr",
+        "style-src-elem",
+      ],
+      fetched: "not fetched",
+      made: "no code is made of a string",
+      title: "OIP Explorer",
+    });
+    await tab.close();
   });
 
   it("keeps the services its reader names, and refuses what is no HTTPS origin", async () => {
@@ -237,7 +355,7 @@ describe.skipIf(CHROMIUM === undefined)("the Explorer in a browser", () => {
     // Up to here nothing the page did failed, or was refused by its own policy.
     expect(errors).toStrictEqual([]);
     // A mind nobody knows of is said to be unknown, and nothing else is shown.
-    await page.goto(`${SITE}/#/mind/did:oip:bciq${"a".repeat(52)}`);
+    await page.goto(`${SITE}/#/mind/${UNKNOWN}`);
     await page.locator("div.failed").waitFor();
     expect(await page.textContent("main")).toContain("This mind could not be shown");
     await page.goto(`${SITE}/#/elsewhere`);
@@ -248,6 +366,36 @@ describe.skipIf(CHROMIUM === undefined)("the Explorer in a browser", () => {
     expect(new Set(asked)).toStrictEqual(
       new Set([SITE, LOCAL.resolver, LOCAL.indexer, LOCAL.host]),
     );
+    // Each request whole, and not its origin only: a page that told its own host which mind was
+    // looked at, or a service more than the protocol asks, would be seen here.
+    const own = made.filter(({ url }) => url.origin === SITE);
+    for (const { url, method } of own) {
+      expect(method, url.href).toBe("GET");
+      expect(files.has(url.pathname === "/" ? "/index.html" : url.pathname), url.href).toBe(true);
+      expect(url.search, url.href).toBe("");
+    }
+    // What the services were asked is what Layer 1, 13.2, 17.1 and 18.3 name, of the minds this
+    // walk looked at and of the records they published, and nothing besides.
+    // The minds this walk looked at, and the indexer's own: a page verifies what an indexer
+    // signed, and so looks its mind up at the resolvers.
+    expect(indexers.size).toBe(1);
+    const known = new Set(
+      [...Object.values(told.cast), told.collective, UNKNOWN, ...indexers].map((mind) =>
+        mind.slice("did:oip:".length),
+      ),
+    );
+    const shapes = new Set<string>();
+    for (const { url, method } of made.filter(({ url }) => url.origin !== SITE)) {
+      const mind = /\/(?:resolve|duplicity|mind)\/(?<id>[^/]+)/u.exec(url.pathname)?.groups?.["id"];
+      if (mind !== undefined) expect(known.has(mind), url.href).toBe(true);
+      const path = url.pathname
+        .replace(/\/(?<kind>resolve|duplicity|mind)\/[^/]+/u, "/$<kind>/<mind>")
+        .replace(/\/obj\/bciq[a-z2-7]{52}$/u, "/obj/<record>");
+      shapes.add(`${method} ${url.origin}${path}${url.search.replace(/(?<==)\d+/gu, "<n>")}`);
+    }
+    expect([...shapes].sort()).toStrictEqual(SHAPES);
+    // And no request said where it came from: the address of the page has the mind's in it.
+    expect(made.filter(({ referer }) => referer !== undefined)).toStrictEqual([]);
     // The one thing that failed is the one that was asked to: a resolver that knows of no such
     // mind says so, and the browser notes the answer.
     expect(errors.length).toBeGreaterThan(0);

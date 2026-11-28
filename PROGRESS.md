@@ -6,7 +6,7 @@ This file is the live status of the Open Intelligence Protocol project, so that 
 
 ## Where the build stands on this branch (28 November)
 
-This branch is `m11-explorer`. It is stacked on `m10-demo`, `m9-bridge`, `m8-mcp-server`, `m7-cli`, `m6-client`, `m5-servers`, `m4-network`, `m3-delegation-web` and `m2-identity`, which are each ahead of `main`. The table below this section is the one on `main`, and is rewritten milestone by milestone as each closes; this section says where the work really is.
+This branch is `m12-hardening`. It is stacked on `m11-explorer`, `m10-demo`, `m9-bridge`, `m8-mcp-server`, `m7-cli`, `m6-client`, `m5-servers`, `m4-network`, `m3-delegation-web` and `m2-identity`, which are each ahead of `main`. The table below this section is the one on `main`, and is rewritten milestone by milestone as each closes; this section says where the work really is.
 
 | Milestone | Branch | Built | `pnpm run ci` | Still owed before its pull request |
 |---|---|---|---|---|
@@ -20,6 +20,7 @@ This branch is `m11-explorer`. It is stacked on `m10-demo`, `m9-bridge`, `m8-mcp
 | M9. The A2A bridge | `m9-bridge`, pushed | The A2A gateway, the gateway for MCP servers and the DID resolver, see below | Green here; GitHub runs no job for now (see below) | The A2A TCK and the two new images, which run on GitHub and not here. A fourth review, of the fixes to what the third found ([the record](reviews/build/M9-bridge.md)), and the mutation score |
 | M10. The demo network | `m10-demo` | The demo, its recording and its option to play on a running network, see below | To run again, with M8 and M9 merged in | A review of the fixes to what the first review found ([the record](reviews/build/M10-demo.md)). Nothing for the mutation score: the demo is an example, and has no package of the stack |
 | M11. OIP Explorer | `m11-explorer` | The Explorer, its window on the demo network, its tests in Chromium and under Lighthouse, see below | To run again, with M8 to M10 merged in | A review of the fixes to what the first review found ([the record](reviews/build/M11-explorer.md)). Nothing for the mutation score beyond `src/oip/`, which is a layout of what the client found |
+| M12. Hardening and release candidate | `m12-hardening` | Begun: the guides, see below | To run | The rest of M12 ([BUILD.md](BUILD.md), M12): the last recipe, the `did:oip` method specification, the security reviews, the campaigns, the new revision of the specification, the API freeze |
 
 Reviews are made by fresh agents, which were not to be had between 19 and 21 November (a usage limit). The build went on with what does not need them.
 
@@ -57,6 +58,17 @@ Reviews are made by fresh agents, which were not to be had between 19 and 21 Nov
 - **It runs in a browser too** ([ADR-0022](docs/adr/0022-the-client-in-a-browser.md)): a page of Chromium runs the README's examples against the same services, with its keys sealed in IndexedDB, and the test checks that each service would have let a browser make every request the page made (`packages/client/test/browser.real.test.ts`, the `browser` job of CI).
 
 **Everything on M6's build list is built**, and every public method of `Mind` and of `Lookup` is called in a runnable example the README shows, which a test holds. The API report was read through and is frozen for 0.x: the reading found that closing a mind left its sockets open, which it no longer does. What remains before the milestone closes: the independent reviews and the mutation run.
+
+**What M12 has so far** (begun while the reviews of M8 to M11 run, since it needs no review to start):
+
+- **Guides** ([docs/guides](docs/guides/README.md)): a [Quickstart](docs/guides/quickstart.md), [Concepts](docs/guides/concepts.md), three recipes ([make a Commitment](docs/guides/recipes/make-a-commitment.md), [delegate to an agent](docs/guides/recipes/delegate-to-an-agent.md), [form a collective](docs/guides/recipes/form-a-collective.md)), [Operating the services](docs/guides/operating.md) and [The security model](docs/guides/security-model.md).
+- **A guide's commands are run as they stand.** A guide marks the blocks it wants run and what they print. [`scripts/check-guides.ts`](scripts/check-guides.ts) runs them in a home directory that holds nothing, against the network of `oip demo`, and asks of every link that it leads to a file. `pnpm run ci` runs it, and it first checks itself on guides that do not hold. Four guides are run so: 37 blocks of commands, 25 things they are said to print.
+- **Still to write:** the recipe for bridging MCP and A2A, which needs a small server to bridge, and the `did:oip` method specification for the W3C registry.
+
+**What M12 found so far:**
+
+- **No command changes an indexer's key.** `oip-indexer init` makes the indexer's mind, and nothing replaces its signing key if that key is at risk. The operating guide says so, and says what to do by hand. A command for it belongs to this milestone.
+
 
 **What M11 has:**
 

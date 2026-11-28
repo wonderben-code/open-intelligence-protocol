@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Ekram Alam and the Open Intelligence Protocol contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { contentId, formatRecordRef, proofDigest } from "@oip/core";
+import { contentId, formatRecordRef, MEDIA_TYPE, proofDigest } from "@oip/core";
 import type { Delegation } from "@oip/schema";
 import { clause } from "@oip/testkit";
 import { at, T } from "@oip/testkit/minds";
@@ -892,6 +892,67 @@ describe(`${clause("L1 11.5")} a verifier that looks before it acts`, () => {
       amina.close();
     },
   );
+
+  it(`${clause("L1 11.5", "L1 10.3")} reads a Revocation that is listed at a place of the feed where its author signed two entries`, async () => {
+    const { amina, assistant, agent } = await cast();
+    const made = await freshKeystore(world, [A]);
+    const principal = await Mind.create(made.options, { kind: "human", homes: [HOME] });
+    world.clock.at = at(1100);
+    const grant = await principal.delegate({
+      delegate: assistant.address,
+      command: "/oip/sign/Intent",
+      expires: FAR,
+    });
+    world.clock.at = at(1200);
+    const wanted = await assistant.intent(
+      { author: principal.address, want: "A room." },
+      { chain: [grant] },
+    );
+    world.clock.at = at(2000);
+    await principal.revoke(grant);
+    // Her feed as her home serves it, read by another, and a second entry that she signs for
+    // the place of the Revocation's: it lists something else.
+    const honest = (await amina.lookup.feed(principal.address)).feed.entries.map(
+      ({ entry }) => entry,
+    );
+    const listed = honest.at(-1);
+    expect(listed?.objectType).toBe("Revocation");
+    const { proof: _, ...unsigned } = listed as typeof listed & { proof: unknown };
+    const twin = await principal.sign({
+      ...unsigned,
+      object: contentId(grant),
+      objectType: "Delegation",
+    });
+    const real = world.at(HOME);
+    world.put(HOME, (request) => {
+      const { pathname } = new URL(request.url);
+      const hers = pathname.includes(principal.address.slice("did:oip:".length));
+      return request.method === "GET" && hers && pathname.endsWith("/feed")
+        ? new Response(
+            JSON.stringify({
+              oip: "1",
+              type: "FeedPage",
+              mind: principal.address,
+              entries: [...honest, twin],
+            }),
+            { status: 200, headers: { "content-type": MEDIA_TYPE } },
+          )
+        : real(request);
+    });
+    world.clock.at = at(2100);
+    // The agent's reading verifies the feed up to the entry before, and has the two apart.
+    const { feed } = await agent.lookup.feed(principal.address);
+    expect(feed.entries.map(({ entry }) => entry.objectType)).not.toContain("Revocation");
+    expect(feed.equivocation.map(({ entry }) => entry.objectType).sort()).toStrictEqual([
+      "Delegation",
+      "Revocation",
+    ]);
+    // A Revocation is its author's by its own signature, wherever it is listed: it is read,
+    // and the assistant is acted for no more.
+    expect(await agent.holdRevocations(wanted)).toBe(1);
+    expect(await agent.delegationsStand(wanted)).toBe(false);
+    amina.close();
+  });
 
   it(`${clause("L1 11.5")} finds a Revocation that its author's present key signed, though the feed before it is one a key since given up signed`, async () => {
     const { amina, assistant, agent } = await cast();

@@ -101,13 +101,19 @@ export interface Relayed {
   /** Packets the bridged mind sent back, by content ID, with their verb. */
   readonly sent: readonly { readonly id: string; readonly verb: string; readonly to: string }[];
   /**
-   * Answers that no endpoint of their requester took, and that are not kept
-   * to be tried again: the requester is not reached, and will not be. Each
-   * is in `sent` too. With why, as the client says it.
+   * Answers that no endpoint of their requester took, and that are not, or
+   * are no more, kept to be tried again: the requester is not reached, and
+   * will not be. One that was sent in this pass is in `sent` too. One that
+   * the outbox kept from an earlier pass, and has now given up, is here
+   * alone. With why, as the client says it.
    */
   readonly lost: readonly { readonly id: string; readonly to: string; readonly why: string }[];
-  /** Packets that could not be dealt with in this pass, with why. Each is tried again by the next. */
-  readonly failed: readonly { readonly packet: string; readonly message: string }[];
+  /**
+   * What could not be dealt with in this pass, with why: a packet, by its
+   * content ID, which is tried again by the next pass, or the outbox, where
+   * no packet is named.
+   */
+  readonly failed: readonly { readonly packet?: string; readonly message: string }[];
 }
 
 /** One part of what the bridged mind sends. */
@@ -282,6 +288,12 @@ export class Relay {
   readonly #edges: RelayEdges;
   readonly #arrivals: Arrivals;
   readonly #calls: Store<Call>;
+  /**
+   * The Revocations that a pass fetched and had no use for, by content ID,
+   * each with the content ID of the delegation it takes back: what a reading
+   * of a principal's feed need not fetch again.
+   */
+  readonly #passedOver: Store<string>;
   #server: Server | undefined;
   /** Whether the server could not be connected to in this pass: it is not tried again in it. */
   #down = false;
@@ -296,7 +308,7 @@ export class Relay {
     receipts: [] as { id: string; about: string }[],
     sent: [] as { id: string; verb: string; to: string }[],
     lost: [] as { id: string; to: string; why: string }[],
-    failed: [] as { packet: string; message: string }[],
+    failed: [] as { packet?: string; message: string }[],
   };
 
   /**
@@ -311,6 +323,7 @@ export class Relay {
     this.#edges = edges;
     this.#arrivals = new Arrivals(opened, this.#dir);
     this.#calls = new Store(join(this.#dir, "calls"));
+    this.#passedOver = new Store(join(this.#dir, "revocations"));
   }
 
   /**
@@ -357,13 +370,48 @@ export class Relay {
       }
       // Last, and with what time is left: what no endpoint of a requester took before is tried
       // again. It is the requester's own endpoints that are waited for, and no server's work.
-      if (this.#edges.spent?.() !== true) {
-        await this.#arrivals.retry(this.#edges.spent).catch(() => undefined);
-      }
+      if (this.#edges.spent?.() !== true) await this.#retry();
     } finally {
       await this.#server?.close().catch(() => undefined);
     }
     return this.#did;
+  }
+
+  /**
+   * Has the outbox try again what no endpoint of a requester took, and
+   * says what it gave up. An answer the outbox holds no more for a requester
+   * that did not take it will not arrive: it expired, or the requester's
+   * endpoint now refuses it for what it is. The tool ran, and its Receipt is
+   * on the bridged mind's feed. The answer is said to be lost, and is not
+   * counted as if it had arrived.
+   */
+  async #retry(): Promise<void> {
+    try {
+      const owed = (packets: Awaited<ReturnType<Mind["outbox"]>>): Map<string, string[]> =>
+        new Map(packets.map(({ id, to }) => [id, to.map(({ mind }) => mind)]));
+      const before = owed(await this.#mind.outbox());
+      const tried = await this.#arrivals.retry(this.#edges.spent);
+      const after = owed(await this.#mind.outbox());
+      for (const { id, deliveries, expired } of tried) {
+        const still = new Set(after.get(id) ?? []);
+        for (const to of before.get(id) ?? []) {
+          if (still.has(to)) continue;
+          const { stored, failure } = deliveries.find((delivery) => delivery.to === to) ?? {};
+          if (stored === true) continue;
+          this.#did.lost.push({
+            id,
+            to,
+            why: expired
+              ? "no endpoint took it before it expired"
+              : (failure ?? "no endpoint took it"),
+          });
+        }
+      }
+    } catch (error) {
+      // The outbox could not be read or tried. What it holds is there for the next pass.
+      const said = error instanceof Error ? error.message : String(error);
+      this.#did.failed.push({ message: withoutSecrets(said, this.#secrets) });
+    }
   }
 
   /** The server, connected to when the first call of the pass needs it. */
@@ -396,6 +444,15 @@ export class Relay {
     // the pass's time.
     await this.#mind.holdRevocations(packet, {
       ...(this.#edges.spent === undefined ? {} : { spent: this.#edges.spent }),
+      // The mind is opened anew for each pass. What a pass fetched and had no use for is
+      // written down, so that the next goes on where it stopped: of a feed that lists more
+      // Revocations than one reading fetches, the passes read all in turn.
+      passedOver: {
+        get: (revocation) => this.#passedOver.get(revocation),
+        set: (revocation, delegation) => {
+          this.#passedOver.put(revocation, delegation);
+        },
+      },
     });
     return (
       (await this.#mind.delegationsStand(packet)) && (await this.#mind.sentFor(packet)) === sentFor

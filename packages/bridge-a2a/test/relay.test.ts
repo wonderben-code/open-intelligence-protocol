@@ -480,7 +480,16 @@ async function published(): Promise<string[]> {
   return feed.entries.map(({ entry }) => entry.objectType);
 }
 
-const NOTHING = { passed: [], ignored: [], receipts: [], sent: [], failed: [], untaken: [] };
+const NOTHING = {
+  passed: [],
+  ignored: [],
+  receipts: [],
+  sent: [],
+  failed: [],
+  untaken: [],
+  lost: [],
+  kept: 0,
+};
 /** What a packet says of parts it does not carry, where no Receipt comes with it. */
 const left = (parts: string): string =>
   `The gateway left ${parts} of the agent's answer out of this packet: bytes, and what ` +
@@ -1212,20 +1221,23 @@ describe("a pass that cannot do all of its work", () => {
       receipts: [],
       sent: [{ verb: "deliver", to: amina }],
       untaken: [{ request, to: amina }],
+      lost: [],
       failed: [],
-      open: 1,
+      // The agent has ended the task: it is open no more, and its end waits to be brought.
+      open: 0,
+      kept: 1,
     });
     const kept = tasksOf(LEXIS).get(lexis.last.id) as {
       settled?: { receipt: JsonObject };
-      sent?: { packet: string };
+      sent?: { packet: string; times: number };
     };
-    expect(kept.sent?.packet).toBe(first.sent[0]?.id);
+    expect(kept.sent).toMatchObject({ packet: first.sent[0]?.id, times: 1 });
     expect(await inbox()).toStrictEqual([]);
     const asked = lexis.asked.length;
 
     // While the outbox holds the packet, the outbox tries it: nothing is sent beside it.
     const second = await relay(LEXIS, aminaAway("unreachable"));
-    expect(second).toStrictEqual({ ...NOTHING, open: 1 });
+    expect(second).toStrictEqual({ ...NOTHING, open: 0, kept: 1 });
 
     // The requester's endpoint is back, and the packet is due: it arrives, and the task is done with.
     const later = { now: () => BigInt(Date.now() + 600_000) * 1_000_000n };
@@ -1235,6 +1247,7 @@ describe("a pass that cannot do all of its work", () => {
       receipts: [{ outcome: "fulfilled", about: request }],
       untaken: [],
       open: 0,
+      kept: 0,
     });
     expect(tasksOf(LEXIS).get(lexis.last.id)).toBeUndefined();
     const brought = await inbox();
@@ -1258,23 +1271,38 @@ describe("a pass that cannot do all of its work", () => {
       sent: [{ verb: "inform" }],
       untaken: [{ request, to: amina }],
     });
-    // The outbox does not keep what was refused. The gateway keeps the answer.
-    const kept = answers.get(request) as { sent?: { packet: string; at: string } } | undefined;
-    expect(kept?.sent?.packet).toBe(first.sent[0]?.id);
+    // The outbox does not keep what was refused: no packet waits there. The gateway keeps the answer.
+    const kept = answers.get(request) as
+      { verb?: string; sent?: { packet?: string; at: string; times: number } } | undefined;
+    expect(kept?.verb).toBe("inform");
+    expect(kept?.sent).toStrictEqual({ at: kept?.sent?.at, times: 1 });
     // An endpoint that refuses is not asked again at every pass.
-    expect(await relay()).toStrictEqual({ ...NOTHING, open: 0 });
+    expect(await relay()).toStrictEqual({ ...NOTHING, open: 0, kept: 1 });
     expect(await inbox()).toStrictEqual([]);
 
     // As far as the gateway's directory says, that was more than an hour ago.
-    answers.put(request, {
-      ...answers.get(request),
-      sent: {
-        packet: kept?.sent?.packet ?? "",
-        at: new Date(Date.now() - 3_601_000).toISOString().replace("Z", "000000Z"),
-      },
+    const ago = (ms: number): string =>
+      new Date(Date.now() - ms).toISOString().replace("Z", "000000Z");
+    answers.put(request, { ...answers.get(request), sent: { at: ago(3_601_000), times: 1 } });
+    // The endpoint refuses still: the answer is sent, kept, and counted as sent twice.
+    expect(await relay(LEXIS, aminaAway("refusing"))).toMatchObject({
+      sent: [{ verb: "inform", to: amina }],
+      untaken: [{ request, to: amina }],
+      kept: 1,
     });
+    expect((answers.get(request) as typeof kept)?.sent?.times).toBe(2);
+    // After a second sending that was not taken it waits two hours, and not one: a requester
+    // whose endpoints take nothing is given a pass's time less and less often.
+    answers.put(request, { ...answers.get(request), sent: { at: ago(3_601_000), times: 2 } });
+    expect(await relay()).toStrictEqual({ ...NOTHING, open: 0, kept: 1 });
+    answers.put(request, { ...answers.get(request), sent: { at: ago(7_201_000), times: 2 } });
     const again = await relay();
-    expect(again).toMatchObject({ passed: [], sent: [{ verb: "inform", to: amina }], untaken: [] });
+    expect(again).toMatchObject({
+      passed: [],
+      sent: [{ verb: "inform", to: amina }],
+      untaken: [],
+      kept: 0,
+    });
     expect(answers.get(request)).toBeUndefined();
     expect((await inbox()).map(({ verb, replyTo }) => [verb, replyTo])).toStrictEqual([
       ["inform", request],
@@ -1304,7 +1332,8 @@ describe("a pass that cannot do all of its work", () => {
     // once the agent was asked: what the task ended with is written down, and not brought.
     task.status = { state: "TASK_STATE_COMPLETED" };
     const cut = await relay(LEXIS, cutOffOnceAsked(lexis));
-    expect(cut).toMatchObject({ receipts: [], sent: [], open: 1 });
+    // The agent has ended the task: it is open no more, and its end waits to be brought.
+    expect(cut).toMatchObject({ receipts: [], sent: [], open: 0, kept: 1 });
     const kept = tasksOf(LEXIS).get(task.id) as {
       ended?: object;
       settled?: { receipt: JsonObject };
@@ -1334,7 +1363,13 @@ describe("a pass that cannot do all of its work", () => {
     const urls = [0, 1, 2].map((n) => `${LEASE}?sly=${String(n)}`);
     const first = await relay(LEXIS, cutOffOnceAsked(lexis));
     // The agent was asked, the task had ended, and nothing could be sent.
-    expect(first).toMatchObject({ passed: [request], receipts: [], sent: [], open: 1 });
+    expect(first).toMatchObject({
+      passed: [request],
+      receipts: [],
+      sent: [],
+      open: 0,
+      kept: 1,
+    });
     expect(first.failed).toMatchObject([{ task: lexis.last.id }]);
     expect(await inbox()).toStrictEqual([]);
     expect(urls.map((url) => fetched.get(url))).toStrictEqual([1, 1, 1]);
@@ -1871,7 +1906,7 @@ describe("a gateway asked to relay", () => {
     expect(await relay()).toMatchObject({ passed: [], receipts: [] });
   });
 
-  it("passes nothing more on once another process has its hold: a pass asks before each piece of its work", async () => {
+  it(`${clause("L0 1.4")} writes, signs and sends nothing once another process has its hold: a pass asks when it comes back from the agent, and before each piece of its work`, async () => {
     await inbox();
     const first = await send(bridged, "translate");
     const second = await send(bridged, "translate");
@@ -1885,19 +1920,40 @@ describe("a gateway asked to relay", () => {
       },
     });
     agents[LEXIS] = taken;
+    const asked = lexis.asked.length;
     let did: Relayed;
     try {
       did = await relay();
     } finally {
       agents[LEXIS] = lexis;
     }
-    // What was under way ended as it would. The second request was not begun.
-    expect(did.passed).toStrictEqual([first]);
+    // What was under way when the hold was lost is the other's now. A process that stood still
+    // while the agent was asked would else sign a second Receipt for one request: nothing is
+    // written of what the agent answered, nothing is signed and nothing is sent. The second
+    // request was not begun.
+    expect(did).toStrictEqual({
+      ...NOTHING,
+      failed: [
+        {
+          packet: first,
+          message:
+            "the pass lost its hold of the mind's directory while it waited: it writes, signs and sends nothing more, and what the pass that took over does stands",
+        },
+      ],
+      open: 0,
+    });
+    expect(lexis.asked).toHaveLength(asked + 1);
+    expect(tasksOf(LEXIS).all()).toStrictEqual([]);
+    expect(await inbox()).toStrictEqual([]);
     // What is the other's is left to it.
     expect(readFileSync(file, "utf8")).toBe("1 0123456789abcdef01234567\n");
     rmSync(file);
-    // The next pass has the second.
-    expect((await relay()).passed).toStrictEqual([second]);
-    await inbox();
+    // The next pass has both, and each has its one Receipt.
+    const next = await relay();
+    expect(next.passed).toStrictEqual([first, second]);
+    expect(next.receipts.map(({ about }) => about).sort()).toStrictEqual([first, second].sort());
+    expect((await inbox()).map(({ verb, replyTo }) => [verb, replyTo]).sort()).toStrictEqual(
+      [first, second].map((request) => ["deliver", request]).sort(),
+    );
   });
 });

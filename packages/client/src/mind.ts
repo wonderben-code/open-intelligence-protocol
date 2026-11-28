@@ -1327,6 +1327,12 @@ export class Mind {
    * whose author has retired, carries nothing. The logs are fetched afresh
    * first.
    *
+   * A delegation's time is judged by this mind's own clock, with nothing
+   * allowed for another. The rule of 11.4 allows a proof 300 seconds either
+   * side of `notBefore` and `expires`, for the clock of whoever made the
+   * proof. Whoever asks whether a delegation stands as it acts has one
+   * clock, and by it a delegation that ran out a second ago has run out.
+   *
    * `countsFor` and `sentFor` judge a proof as of when it was made, by the
    * evidence of time (core 9): a record that was signed before a
    * revocation was first seen counts still, and that is right for what a

@@ -88,10 +88,10 @@ const MAX_NAME = 128;
 const MAX_SUMMARY = 1024;
 
 /**
- * How far a bridged mind goes to bring an answer to a requester: the first
- * three endpoints the requester names, and no further one once twelve
- * seconds have passed. A requester that names many endpoints at which
- * nobody is costs a pass this, and no more.
+ * How far a mind of the gateway goes to bring a packet to a mind that a
+ * stranger named: the first three endpoints that mind names, for twelve
+ * seconds in all. No try goes on past that. A mind that names endpoints at
+ * which nobody is costs a pass this, and no more.
  */
 export const DELIVERY = { endpoints: 3, ms: 12_000 } as const;
 
@@ -287,6 +287,10 @@ export class Gateway {
             // still for half a minute has lost its hold to another, and passes nothing more on.
             held.beat();
             return !held.held || spent?.() === true;
+          },
+          lost: () => {
+            held.beat();
+            return !held.held;
           },
         }).pass();
       } finally {

@@ -103,11 +103,18 @@ export function sizeOf(task: Pick<Held, "history" | "artifacts">): number {
 
 /**
  * Whether a task has room for one thing more: a message, or what a mind
- * delivered.
+ * delivered. A message is one of so many, and a delivery is not a message:
+ * a task that has had its last message can still be delivered to.
+ *
+ * @param as - What the thing is added as. Default: a message.
  */
-export function hasRoom(task: Pick<Held, "history" | "artifacts">, more: unknown): boolean {
+export function hasRoom(
+  task: Pick<Held, "history" | "artifacts">,
+  more: unknown,
+  as: "message" | "delivery" = "message",
+): boolean {
   return (
-    task.history.length < MAX_TASK_MESSAGES &&
+    (as === "delivery" || task.history.length < MAX_TASK_MESSAGES) &&
     sizeOf(task) + JSON.stringify(more).length <= MAX_TASK_SIZE
   );
 }

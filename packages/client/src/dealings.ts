@@ -26,6 +26,7 @@ import {
   OipError,
   type OipRecord,
   parseRecordRef,
+  parseTimestamp,
 } from "@oip/core";
 import {
   authorityOf,
@@ -133,6 +134,23 @@ export interface RevocationReading {
   readonly spent?: () => boolean;
   /** The most Revocations of one feed that are fetched in this reading. Default 64. */
   readonly most?: number;
+  /**
+   * What readings before this one fetched and did not keep, for a caller
+   * that opens the mind anew for each reading: by the content ID of each
+   * Revocation, the content ID of the delegation it takes back, or `""` for
+   * what a feed lists as a Revocation and is none. A reading asks it before
+   * it fetches, and tells it what it fetched and passed over. A content ID
+   * names one record, so what is said of it once holds.
+   *
+   * Without it a mind remembers for as long as it is open, and a program
+   * that opens it for each reading fetches the same Revocations each time:
+   * of a feed that lists more than one reading fetches, it never reads the
+   * rest.
+   */
+  readonly passedOver?: {
+    get(revocation: string): string | undefined;
+    set(revocation: string, delegation: string): void;
+  };
 }
 /** An address of a mind, wherever it stands in a string: alone, or at the head of a reference. */
 const ADDRESS = /did:oip:[a-z2-7]{20,}/gu;
@@ -492,8 +510,21 @@ export class Dealings {
       if (!isMindAddress(author)) return false;
       principals.add(author);
     }
-    // The rule is that of a proof made now (Layer 1, 11.4): a delegation that has run out, that
-    // its author took back, or whose author has retired carries nothing.
+    // Each delegation is in its time by this mind's own clock, with nothing allowed for another.
+    // The rule of 11.4, item 5, allows a proof 300 seconds either side of a delegation's time,
+    // for the clock of whoever made the proof. Whoever asks whether a delegation stands as it
+    // acts has one clock, its own: by that clock, a delegation that has run out has run out.
+    for (const item of this.#authorityOf(judged.record)) {
+      const { expires, notBefore } = (this.#authority(item) ?? {}) as {
+        expires?: unknown;
+        notBefore?: unknown;
+      };
+      const until = typeof expires === "string" ? parseTimestamp(expires) : undefined;
+      const from = typeof notBefore === "string" ? parseTimestamp(notBefore) : undefined;
+      if ((until !== undefined && now > until) || (from !== undefined && now < from)) return false;
+    }
+    // For the rest the rule is that of a proof made now (Layer 1, 11.4): a delegation that its
+    // author took back, or whose author has retired, carries nothing.
     const context = this.#asOf(judged, now);
     for (const principal of principals) {
       const stands =
@@ -546,7 +577,7 @@ export class Dealings {
       for (const { entry } of [...entries, ...equivocation, ...unplaced]) {
         if (entry.objectType !== "Revocation" || this.#revoked.has(entry.object)) continue;
         // One that was fetched before, and takes back a delegation that is not asked about.
-        const other = this.#passedOver.get(entry.object);
+        const other = this.#passedOver.get(entry.object) ?? reading.passedOver?.get(entry.object);
         if (other !== undefined && !delegations.has(other)) continue;
         // A copy that is held shows nothing unless it is its author's own. Anyone who has
         // read a Revocation can give out the same record, by its content ID, under a
@@ -579,6 +610,7 @@ export class Dealings {
         const revoked = type === "Revocation" ? parseRecordRef(revokes)?.contentId : undefined;
         if (revoked === undefined || !delegations.has(revoked)) {
           this.#passedOver.set(entry.object, revoked ?? "");
+          reading.passedOver?.set(entry.object, revoked ?? "");
           continue;
         }
         this.#passedOver.delete(entry.object);

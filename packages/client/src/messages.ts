@@ -59,7 +59,14 @@ import { accepted } from "./accepted.ts";
 import type { Outbox } from "./outbox.ts";
 import { homeEndpoints, type Own } from "./publish.ts";
 import type { Following, Place, SessionBook } from "./sessions.ts";
-import { askJson, exchange, recordBody, refusalOf, TransportError } from "./transport.ts";
+import {
+  askJson,
+  DEFAULT_TIMEOUT_MS,
+  exchange,
+  recordBody,
+  refusalOf,
+  TransportError,
+} from "./transport.ts";
 
 /** What a mind says to others: the members of a packet that are the sender's to choose (Layer 1, 12.1). */
 export interface Message {
@@ -735,10 +742,25 @@ export class Messaging {
       for (const endpoint of endpointsToTry(location.record)) {
         const url = postUrl(endpoint);
         if (url === undefined) continue;
-        if (tries >= most || (until !== undefined && tried && own.clock.now() >= until)) break;
+        // What is left of the time, in milliseconds. The first endpoint is tried whatever is left.
+        const left =
+          until === undefined ? undefined : Number((until - own.clock.now()) / 1_000_000n);
+        if (tries >= most || (left !== undefined && tried && left <= 0)) break;
         tries += 1;
         try {
-          const answer = await exchange({ method: "POST", url, body }, own.transport);
+          // No try goes on past the time: an endpoint that takes a connection and says nothing
+          // is given what is left, and not the transport's whole time anew.
+          const transport =
+            left === undefined
+              ? own.transport
+              : {
+                  ...own.transport,
+                  timeoutMs: Math.max(
+                    1,
+                    Math.min(own.transport.timeoutMs ?? DEFAULT_TIMEOUT_MS, left),
+                  ),
+                };
+          const answer = await exchange({ method: "POST", url, body }, transport);
           if (answer.status !== 202) throw refusalOf(answer);
           const ack = await this.#acknowledged(
             answer.body,

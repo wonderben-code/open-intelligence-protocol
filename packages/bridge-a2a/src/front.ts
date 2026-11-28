@@ -656,7 +656,11 @@ export class Front {
     };
     const rest = without(task, "question", "said");
     const at = this.#now();
-    if (!hasRoom(task, parts)) {
+    const ended = this.#ended(packet, task);
+    // What a mind delivers is added to what the task delivered, and is none of its messages.
+    const delivers =
+      ended === undefined ? packet.purpose.verb === "deliver" : ended === "TASK_STATE_COMPLETED";
+    if (!hasRoom(task, parts, delivers ? "delivery" : "message")) {
       // The mind has said or delivered more than is kept of one task. What it sent now is not
       // added, and the task ends: its client is told why, in the gateway's own words.
       const full: A2aMessage = {
@@ -675,7 +679,6 @@ export class Front {
     const told = { ...rest, at, said: words, history: [...task.history, words] };
     const delivered = { ...rest, at, artifacts: [...task.artifacts, { artifactId: id, parts }] };
     let next: Held;
-    const ended = this.#ended(packet, task);
     if (ended !== undefined) {
       // A Receipt says how the request went (Layer 0, 3.1), whatever the packet's verb.
       next =

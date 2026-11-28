@@ -1178,6 +1178,33 @@ describe("the edges of sending and receiving", () => {
     await limited.send(hello([bob.mind.address]));
     world.before = undefined;
     expect(posts(before)).toStrictEqual(silent.slice(0, 2).map((url) => `POST ${url}/inbox`));
+    // No try goes on past the time. An endpoint that takes a connection and says nothing is
+    // given what is left of it, and not the transport's whole wait anew: with 1.3 seconds for
+    // the delivery and a second for a try, the second try has 0.3.
+    ada.mind.close();
+    ada.mind = await Mind.open({ ...ada.options, delivery: { ms: 1300 }, timeoutMs: 1000 });
+    const waited: number[] = [];
+    world.before = async (request) => {
+      if (request.method !== "POST") return;
+      const began = performance.now();
+      // Nobody answers: the try ends when its sender gives it up.
+      await new Promise((resolve) => {
+        request.signal.addEventListener("abort", resolve, { once: true });
+      });
+      const took = Math.round(performance.now() - began);
+      waited.push(took);
+      world.clock.at += BigInt(took) * 1_000_000n;
+    };
+    before = world.asked.length;
+    expect((await ada.mind.send(hello([bob.mind.address]))).deliveries[0]).toMatchObject({
+      stored: false,
+      queued: true,
+    });
+    world.before = undefined;
+    expect(posts(before)).toStrictEqual(silent.slice(0, 2).map((url) => `POST ${url}/inbox`));
+    expect(waited).toHaveLength(2);
+    expect(waited[0]).toBeGreaterThanOrEqual(950);
+    expect(waited[1]).toBeLessThan(700);
     // An endpoint that takes the packet ends it, as ever: the limits are of what fails.
     const inbox = inboxOf(TWO, bob.mind).replace(/\/inbox$/u, "");
     await bob.mind.publishLocation({ endpoints: [{ binding: "https", url: inbox, priority: 0 }] });

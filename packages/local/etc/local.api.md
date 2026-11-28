@@ -56,6 +56,9 @@ export class Home {
 }
 
 // @public
+export function inOrderOfArrival(packets: readonly KeptPacket[]): KeptPacket[];
+
+// @public
 export function isLocal(place: unknown): place is string;
 
 // @public
@@ -81,7 +84,7 @@ export class Kept {
 export function keptFrom(value: JsonObject): KeptPacket | undefined;
 
 // @public
-export function keptOf(received: Received, nth?: number): KeptPacket;
+export function keptOf(received: Received, nth?: number, read?: Instant): KeptPacket;
 
 // @public
 export interface KeptPacket {
@@ -90,6 +93,7 @@ export interface KeptPacket {
     readonly id: string;
     readonly nth?: number;
     readonly packet: Packet;
+    readonly read?: string;
     readonly sealed: boolean;
     readonly sentFor?: string;
     readonly time: string;

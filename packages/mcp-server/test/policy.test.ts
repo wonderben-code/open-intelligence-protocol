@@ -198,6 +198,25 @@ describe("what a policy speaks of", () => {
     expect(unspoken(nested, record)).toStrictEqual([]);
     // What a quantifier's own statement selects is in an element, not in the record.
     expect(unspoken([["any", ".parties", ["==", ".promise", "x"]]], record)).toContain(".promise");
+    // A member with nothing in it is a member the record has. A statement about what would
+    // be in it selects nothing there, and has not spoken of it: empty terms, an empty list of
+    // parties, and a party that is an empty object are each said to be unspoken of.
+    expect(unspoken([["==", ".terms.price.amount", "5"]], { ...record, terms: {} })).toStrictEqual([
+      ".parties",
+      ".promise",
+      ".terms",
+    ]);
+    expect(unspoken([["==", ".parties[0].mind", THEM]], { ...record, parties: [] })).toStrictEqual([
+      ".parties",
+      ".promise",
+      ".terms",
+    ]);
+    expect(
+      unspoken([["all", ".parties", ["==", ".mind", THEM]]], { ...record, parties: [{}] }),
+    ).toContain(".parties[0]");
+    expect(
+      unspoken([["==", ".terms.price.amount", "5"]], { ...record, terms: { price: [] } }),
+    ).toContain(".terms.price");
     // What is the record's form and its signatures is not what it says.
     expect(unspoken(whole, { ...record, proof: [{}], oip: "1" })).toStrictEqual([]);
     expect(unspoken(whole, null)).toStrictEqual([]);
@@ -441,7 +460,7 @@ describe("what a policy speaks of", () => {
     expect(permits(each as never, long as never)).toBe(true);
     expect(unspoken(whole as never, long as never)).toStrictEqual([".terms.conditions"]);
     // A statement about the first of them speaks of that one, and of none of the others.
-    const first = unspoken([...whole, ["==", ".terms.conditions[0]", "A"]] as never, long as never);
+    const first = unspoken([...whole, ["==", ".terms.conditions[0]", "A"]] as never, long);
     expect(first).toHaveLength(29_999);
     expect([first[0], first.at(-1)]).toStrictEqual([
       ".terms.conditions[1]",

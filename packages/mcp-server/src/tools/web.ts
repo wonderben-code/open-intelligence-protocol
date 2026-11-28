@@ -12,7 +12,7 @@
 
 import { systemClock } from "@oip/client";
 import { contentId, type JsonObject, type JsonValue, parseTimestamp } from "@oip/core";
-import { type Opened, refOf, statusOf, UsageError } from "@oip/local";
+import { asciiJson, type Opened, refOf, statusOf, UsageError } from "@oip/local";
 import { validateRecordOfType } from "@oip/schema";
 
 import {
@@ -300,6 +300,7 @@ function planOf(opened: Opened, given: Given): Plan {
   const offered = taking === undefined ? undefined : validateRecordOfType("Offer", taking);
   if (offered !== undefined && !offered.ok) throw new UsageError(`${String(taken)} is no Offer`);
   const terms = offered?.value.terms;
+  const further = terms === undefined ? {} : furtherOf(String(taken), terms);
   const debtors = addresses(given, "debtors", self);
   const creditors = addresses(given, "creditors", self);
   if (offered !== undefined) {
@@ -316,7 +317,12 @@ function planOf(opened: Opened, given: Given): Plan {
     );
   }
   const asked = part(given, "price");
-  const price = priceOf(given, "price") ?? terms?.price;
+  const own = priceOf(given, "price");
+  // A price the caller names is the caller's whole price. The Offer's is taken with every
+  // member it has: "0.05 USD" is not what "0.05 USD a word, 4,000 at the least" offered.
+  const price = own ?? terms?.price;
+  const ofPrice =
+    own !== undefined || terms?.price === undefined ? {} : ofPriceOf(String(taken), terms.price);
   const payer = asked === undefined ? undefined : text(asked, "payer", 128);
   const payee = asked === undefined ? undefined : text(asked, "payee", 128);
   const who = (value: string, name: string): string =>
@@ -368,11 +374,15 @@ function planOf(opened: Opened, given: Given): Plan {
               currency: price.currency,
               payer: paying,
               payee: paid,
+              ...ofPrice,
             },
           }),
-      // An Offer is taken up on its terms: its conditions are the Commitment's, and the
-      // person is shown them before they say yes.
+      // An Offer is taken up on its terms: its conditions are the Commitment's, and so is
+      // every member of its terms that no schema names. The person is shown them all before
+      // they say yes.
       ...(terms?.conditions === undefined ? {} : { conditions: [...terms.conditions] }),
+      ...(terms === undefined || terms.summary === promise ? {} : { summary: terms.summary }),
+      ...further,
     },
     ...(resolves.length === 0 ? {} : { resolves }),
     ...(flag(given, "closesIntent") ? { closesIntent: true } : {}),
@@ -386,6 +396,71 @@ function planOf(opened: Opened, given: Given): Plan {
       : { offer: { id: taken, record: taking, author: offered.value.author } }),
     answers,
   };
+}
+
+/**
+ * The members of an Offer's terms that a Commitment has a place for (Layer 2,
+ * Section 4): `deliveryBy` is its `deadline`, and `quantity` is how often the
+ * Offer may be taken up, which is the Offer's and no term of any one taking.
+ */
+const OFFERED = new Set(["summary", "price", "deliveryBy", "quantity", "conditions"]);
+
+/** How a refusal names a member of another mind's record: quoted, and no longer than a label. */
+const memberName = (name: string): string => asciiJson(name.slice(0, 64));
+
+/** What to do with an Offer that this server does not take up as it stands. */
+const WRITE_IT_OUT =
+  "Write the Commitment out instead, with `debtors`, `creditors`, `promise` and what else it should say, and name the Offer under `resolves`";
+
+/**
+ * The members of an Offer's terms that no schema names, which a Commitment
+ * that takes the Offer up carries as they are. An Offer "by the word, 4,000
+ * at the least, and a fee for paying late" is not taken up for its price
+ * alone.
+ *
+ * One named as a member a Commitment's terms define and an Offer's do not
+ * is refused: carried, `deadline` would be a time and `selfReport` would let
+ * any party call the Commitment fulfilled, and what its writer meant by
+ * either in an Offer is not for this server to guess.
+ *
+ * @param id - The ID of the Offer, for a refusal.
+ * @param terms - The terms of the Offer.
+ */
+function furtherOf(id: string, terms: object): JsonObject {
+  const further: Record<string, JsonValue> = {};
+  for (const [name, member] of Object.entries(terms as Readonly<Record<string, JsonValue>>)) {
+    if (OFFERED.has(name)) continue;
+    if (name === "deadline" || name === "selfReport") {
+      throw new UsageError(
+        `the terms of the Offer ${id} have a member ${memberName(name)}, which means something in a Commitment and nothing in an Offer: this server does not take it up as if it knew what was meant. ${WRITE_IT_OUT}`,
+      );
+    }
+    further[name] = member;
+  }
+  return further;
+}
+
+/**
+ * The members of an Offer's price besides the amount and the currency,
+ * which the Commitment's price carries as they are. An Offer's price names
+ * nobody (Layer 2, Section 4): one that says who pays or who is paid is
+ * refused, since the Commitment says that itself.
+ *
+ * @param id - The ID of the Offer, for a refusal.
+ * @param price - The price of the Offer.
+ */
+function ofPriceOf(id: string, price: object): JsonObject {
+  const more: Record<string, JsonValue> = {};
+  for (const [name, member] of Object.entries(price as Readonly<Record<string, JsonValue>>)) {
+    if (name === "amount" || name === "currency") continue;
+    if (name === "payer" || name === "payee") {
+      throw new UsageError(
+        `the price of the Offer ${id} has a member ${memberName(name)}, and the price of an Offer names nobody: who pays whom is said by the Commitment. ${WRITE_IT_OUT}`,
+      );
+    }
+    more[name] = member;
+  }
+  return more;
 }
 
 /**
@@ -558,12 +633,13 @@ export const commit: Tool = {
             `the Commitment ${plan.id} is not its author's: no signature on it counts for the mind it names as its author. There is nothing to sign beside`,
           );
         }
-        // Layer 2, 5.2: its author is a party, or signs for one. One whose author is neither
-        // is never accepted, whoever signs it after.
-        const others = parties.map((party) => party.mind).filter((party) => party !== self);
+        // Layer 2, 5.2: its author is a party, or its author's own proof counts for one through
+        // a delegation or a role. One whose author is neither is never accepted, whoever signs
+        // it after: a party's own signature beside the author's does not make the author one.
+        const named = parties.map((party) => party.mind);
         const forOne =
-          others.includes(author) ||
-          (await Promise.all(others.map((party) => mind.countsFor(plan.record, party)))).some(
+          named.includes(author) ||
+          (await Promise.all(named.map((party) => mind.actsFor(plan.record, author, party)))).some(
             Boolean,
           );
         if (!forOne) {
@@ -571,11 +647,12 @@ export const commit: Tool = {
             `the Commitment ${plan.id} was written by a mind that is no party to it, and signs for none: it can never be accepted (Layer 2, 5.2)`,
           );
         }
-        // core 9.6: a signature made after a record's `expires` counts for nothing.
+        // core 9.6: a signature made after a record's `expires` counts for nothing once the
+        // allowance for clocks is past. The server signs none from the moment it has passed.
         const until = expires === undefined ? undefined : parseTimestamp(expires);
         if (until !== undefined && (work.where.edges.clock ?? systemClock).now() > until) {
           throw new UsageError(
-            `the Commitment ${plan.id} could be signed until ${String(expires)}, and that has passed: a signature made now would count for nothing`,
+            `the Commitment ${plan.id} could be signed until ${String(expires)}, and that has passed: this server signs none after the time its writer set`,
           );
         }
       }
@@ -671,6 +748,11 @@ export const receipt: Tool = {
       const sendTo = addresses(given, "sendTo", self);
       const subject = held(opened, about, "the Receipt");
       const stands = await statusOf(mind, subject);
+      // "Written by" is said of a record that counts for the mind it names as its author. A
+      // name in `author` is not a signature: of a record nobody of that name signed, the
+      // question says so, and no policy answers for the person.
+      const { author } = subject as { author?: unknown };
+      const authored = typeof author === "string" && (await mind.countsFor(subject, author));
       const fields = {
         about: refOf(subject),
         outcome,
@@ -679,12 +761,12 @@ export const receipt: Tool = {
       };
       const draft: JsonObject = { type: "Receipt", author: self, ...fields };
       const decided = decide(
-        permits(work.policy.receipt, draft),
+        authored && permits(work.policy.receipt, draft),
         {
           digest: contentId({ doing: "receipt", by: self, receipt: draft }),
           action: "Publish this Receipt",
         },
-        () => receiptQuestion(draft, subject, self, stands),
+        () => receiptQuestion(draft, subject, self, stands, authored),
         confirming,
         "They can write it themselves with the `oip receipt` command, or permit such Receipts in the mind's policy.json",
       );

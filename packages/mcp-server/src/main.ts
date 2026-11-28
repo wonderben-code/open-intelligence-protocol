@@ -17,10 +17,11 @@ import { parseArgs } from "node:util";
 import type { McpServerFactory } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { systemKeychain } from "@oip/keystore/node";
-import { directoryOf, type Machine, printable, UsageError } from "@oip/local";
+import { directoryOf, type Machine, UsageError } from "@oip/local";
 
 import { readPolicy } from "./policy.ts";
 import { serverFactory, VERSION } from "./server.ts";
+import { printable } from "./text.ts";
 import { Work } from "./work.ts";
 
 /** What the program has of the process it runs in: `process` is one. */

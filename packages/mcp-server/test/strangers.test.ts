@@ -10,6 +10,9 @@
  * the reviewer reproduced it.
  */
 
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { carried, type Fetch } from "@oip/client";
 import { contentId, type JsonObject, type JsonValue } from "@oip/core";
 import { UsageError } from "@oip/local";
@@ -18,7 +21,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { NOTICE, type Work } from "../src/index.ts";
 import { MAX_CHARACTERS } from "../src/untrusted.ts";
-import { inTurn, MAX_ONE_PACKET } from "../src/tools/packets.ts";
+import { READINGS_FILE } from "../src/readings.ts";
+import { printableJson } from "../src/text.ts";
+import { inTurn, MAX_AT, MAX_ONE_PACKET, pieceEnd } from "../src/tools/packets.ts";
 import { answering, asked, ASKING, call, Place, SILENT, toolOf } from "./harness.ts";
 
 let place: Place;
@@ -376,6 +381,119 @@ describe("an Offer that a stranger wrote", () => {
     expect(at).toBeGreaterThan(0);
     expect(lines[at + 1]).toBe(`  1. "${condition}"`);
   });
+
+  it(`${clause("L2 5.1")} is taken up on all of its terms: a price by the word, with a least, is not taken up as a price, and a term no schema names is not dropped`, async () => {
+    const lateFee = "The taker pays 9 USD for each day the price is late.";
+    type Offered = Parameters<Opened["mind"]["offer"]>[0];
+    const offers = (terms: JsonObject, provides = "A thesis proofread"): Promise<string> =>
+      as("bob", async ({ mind }) => {
+        const record = await mind.offer({ provides, terms } as unknown as Offered);
+        await mind.send({ to: [ada], verb: "propose", content: carried(record) });
+        return contentId(record);
+      });
+    const price = { amount: "0.05", currency: "USD", per: "word", minimum: "4000" };
+    const summary = "0.05 USD a word, 4,000 words at the least";
+    const offer = await offers({
+      summary,
+      price,
+      deliveryBy: "2031-03-01T00:00:00Z",
+      quantity: 3,
+      conditions: ["Paid on delivery."],
+      lateFee,
+      rounds: { revisions: 2 },
+    });
+    await call(adas, "oip_inbox", { limit: 100 });
+    const question = await asked(adas, "oip_commit", { offer });
+    // Every member of the Offer's price and of its terms is in the question.
+    expect(question.text).toContain(
+      `\nPrice: 0.05 USD\n  paid by: ${ada} (YOU)\n  paid to: ${bob}\n  and of the price, "minimum": "4000"\n  and of the price, "per": "word"\n`,
+    );
+    expect(question.text).toContain(
+      `\nIts terms in plain words, as the record has them:\n  ${summary}\n`,
+    );
+    expect(question.text).toContain(
+      `\nFurther terms, which this server does not know. As the record has them:\n  "lateFee": "${lateFee}"\n  "rounds": {"revisions":2}\n`,
+    );
+    // And in what is signed: the Commitment says what the Offer said, and how often the Offer
+    // may be taken up is the Offer's to say.
+    const signed = await call(adas, "oip_commit", { offer }, answering(question.digest, "yes"));
+    expect(signed).toMatchObject({ signed: true, confirmedBy: "the user" });
+    const record = await as("ada", ({ records }) =>
+      Promise.resolve(records.get(signed["commitment"] as string)),
+    );
+    expect(record?.["terms"]).toStrictEqual({
+      deadline: "2031-03-01T00:00:00Z",
+      price: {
+        amount: "0.05",
+        currency: "USD",
+        payer: ada,
+        payee: bob,
+        per: "word",
+        minimum: "4000",
+      },
+      conditions: ["Paid on delivery."],
+      summary,
+      lateFee,
+      rounds: { revisions: 2 },
+    });
+    // A price the caller names is the caller's whole price: the Offer's "by the word" is not
+    // put beside another amount. The rest of the Offer's terms stand.
+    const dearer = await asked(adas, "oip_commit", {
+      offer,
+      price: { amount: "300", currency: "USD" },
+    });
+    expect(dearer.text).toContain(
+      `\nPrice: 300 USD\n  paid by: ${ada} (YOU)\n  paid to: ${bob}\n\n`,
+    );
+    expect(dearer.text).not.toContain("and of the price");
+    expect(dearer.text).toContain(`"lateFee": "${lateFee}"`);
+    // Terms that say in plain words what the Offer provides are not said twice.
+    const plain = await offers({ summary: "A letter proofread" }, "A letter proofread");
+    await call(adas, "oip_inbox", { limit: 100 });
+    const short = await asked(adas, "oip_commit", { offer: plain });
+    expect(short.text).not.toContain("Its terms in plain words");
+    expect(short.text).toContain(
+      "\nWhat is promised, word for word:\n  A letter proofread\n\nNo price is named.\n",
+    );
+
+    // A member that means something in a Commitment and nothing in an Offer is not carried as
+    // if the server knew what its writer meant, and a price that names who pays is no Offer's.
+    const WRITE =
+      "Write the Commitment out instead, with `debtors`, `creditors`, `promise` and what else it should say, and name the Offer under `resolves`";
+    for (const [terms, why] of [
+      [
+        { summary: "x", selfReport: true },
+        'have a member "selfReport", which means something in a Commitment and nothing in an Offer',
+      ],
+      [
+        { summary: "x", deadline: "whenever" },
+        'have a member "deadline", which means something in a Commitment and nothing in an Offer',
+      ],
+      [
+        { summary: "x", price: { amount: "1", currency: "USD", payee: mallory } },
+        'has a member "payee", and the price of an Offer names nobody',
+      ],
+      [
+        { summary: "x", price: { amount: "1", currency: "USD", payer: bob } },
+        'has a member "payer", and the price of an Offer names nobody',
+      ],
+    ] as const) {
+      const odd = await offers(terms, `Proofreading, ${why.slice(0, 24)}`);
+      await call(adas, "oip_inbox", { limit: 100 });
+      const refused = toolOf("oip_commit").run(adas, { offer: odd }, ASKING);
+      await expect(refused, why).rejects.toThrow(UsageError);
+      await expect(refused, why).rejects.toThrow(why);
+      await expect(refused, why).rejects.toThrow(WRITE);
+      // With a price of the caller's own, the Offer's price is not taken at all.
+      if ("price" in terms) {
+        const own = await asked(adas, "oip_commit", {
+          offer: odd,
+          price: { amount: "2", currency: "USD" },
+        });
+        expect(own.text).toContain("\nPrice: 2 USD\n");
+      }
+    }
+  }, 120_000);
 });
 
 describe("a Commitment that is not what it says", () => {
@@ -423,6 +541,129 @@ describe("a Commitment that is not what it says", () => {
     await expect(toolOf("oip_commit").run(adas, { commitment: outside }, ASKING)).rejects.toThrow(
       `the Commitment ${outside} was written by a mind that is no party to it, and signs for none: it can never be accepted (Layer 2, 5.2)`,
     );
+    // And one where a party has signed beside its writer. The writer's proof still counts for
+    // no party, and a party's own signature does not make the writer one (Layer 2, 5.2): it
+    // would stay proposed for good, with Ada bound by her word to nothing.
+    const second = await place.make("second");
+    const written = await as("mallory", ({ mind }) =>
+      mind.sign({
+        oip: "1",
+        type: "Commitment",
+        author: mallory,
+        created: new Date().toISOString().replace(/\.\d+Z$/u, "Z"),
+        parties: [
+          { mind: second, role: "debtor", required: true },
+          { mind: ada, role: "creditor", required: true },
+        ],
+        promise: "The second mind proofreads the thesis, says Mallory",
+        terms: { price: { ...terms.price, payer: ada, payee: second } },
+      }),
+    );
+    const beside = await as("second", async ({ mind }) => {
+      const both = await mind.cosign(written);
+      await mind.send({ to: [ada], verb: "propose", content: carried(both) });
+      return contentId(both);
+    });
+    await call(adas, "oip_inbox");
+    expect(await call(adas, "oip_status", { record: beside })).toMatchObject({
+      status: "proposed",
+    });
+    await expect(toolOf("oip_commit").run(adas, { commitment: beside }, ASKING)).rejects.toThrow(
+      `the Commitment ${beside} was written by a mind that is no party to it, and signs for none: it can never be accepted (Layer 2, 5.2)`,
+    );
+  });
+
+  it(`${clause("L2 7.1")} is not called its writer's in a Receipt's question where no signature on it counts for that mind, and no policy answers for the person then`, async () => {
+    // Mallory signs a Commitment that names Bob as its author and its debtor, and sends it.
+    const forged = await as("mallory", async ({ mind }) => {
+      const record = await mind.sign({
+        oip: "1",
+        type: "Commitment",
+        author: bob,
+        created: new Date().toISOString().replace(/\.\d+Z$/u, "Z"),
+        parties: [
+          { mind: bob, role: "debtor", required: true },
+          { mind: ada, role: "creditor", required: true },
+        ],
+        promise: "Bob delivers the thesis, proofread",
+        terms: { price: { ...terms.price, payer: ada, payee: bob } },
+      });
+      await mind.send({ to: [ada], verb: "propose", content: carried(record) });
+      return contentId(record);
+    });
+    // And one that is Mallory's own, to tell the two apart.
+    const honest = await mallorySends({
+      parties: [
+        { mind: mallory, role: "debtor", required: true },
+        { mind: ada, role: "creditor", required: true },
+      ],
+      promise: "Mallory delivers the thesis, proofread",
+      terms: { price: { ...terms.price, payer: ada, payee: mallory } },
+    });
+    await call(adas, "oip_inbox", { limit: 100 });
+    const broken = { outcome: "broken", statement: "Bob never delivered." };
+    const question = await asked(adas, "oip_receipt", { about: forged, ...broken });
+    const lines = question.text.split("\n");
+    const at = lines.indexOf(`  it names as its writer: ${bob}`);
+    expect(at).toBeGreaterThan(0);
+    expect(lines[at + 1]).toBe(
+      "  NO SIGNATURE ON IT COUNTS FOR THAT MIND: it is not shown that the mind wrote it, or has seen it.",
+    );
+    expect(question.text).not.toContain("written by");
+    const other = await asked(adas, "oip_receipt", { about: honest, ...broken });
+    expect(other.text.split("\n")).toContain(`  written by: ${mallory}`);
+    expect(other.text).not.toContain("NO SIGNATURE");
+    // A policy that lets such Receipts be signed unasked speaks of records that are their
+    // writers'. Of one that is not shown to be, the person is asked, whatever the policy says.
+    const permitting = place.work("ada", {
+      receipt: [
+        ["==", ".outcome", "progress"],
+        [
+          "or",
+          [
+            ["==", ".about", `${mallory}/${honest}`],
+            ["==", ".about", `${bob}/${forged}`],
+          ],
+        ],
+      ],
+    });
+    const progress = { outcome: "progress" };
+    const unasked = await toolOf("oip_receipt").run(
+      permitting,
+      { about: honest, ...progress },
+      SILENT,
+    );
+    expect("result" in unasked && unasked.result).toMatchObject({
+      signed: true,
+      confirmedBy: "the user's policy",
+    });
+    const asks = await toolOf("oip_receipt").run(
+      permitting,
+      { about: forged, ...progress },
+      ASKING,
+    );
+    expect("ask" in asks && asks.ask.text).toContain("NO SIGNATURE ON IT COUNTS FOR THAT MIND");
+  }, 60_000);
+
+  it(`${clause("L2 8.1")} is asked about as saying what it answers, and not as answering it: of a Commitment another wrote, the records it names are not looked at`, async () => {
+    const nothing = `${bob}/bciq${"a".repeat(52)}`;
+    const answering = await mallorySends({
+      parties: [
+        { mind: mallory, role: "debtor", required: true },
+        { mind: ada, role: "creditor", required: true },
+      ],
+      promise: "Mallory proofreads the thesis Bob asked for",
+      terms: { price: { ...terms.price, payer: ada, payee: mallory } },
+      resolves: [nothing],
+      closesIntent: true,
+    });
+    await call(adas, "oip_inbox", { limit: 100 });
+    const question = await asked(adas, "oip_commit", { commitment: answering });
+    expect(question.text).toContain(
+      `\nIt says that it answers these records, which this server has not looked at:\n  "${nothing}"\nIt says that once it is accepted, the Intent it answers is satisfied. That is so only if it answers an Intent that is open.\n`,
+    );
+    expect(question.text.split("\n")).not.toContain("It answers:");
+    expect(question.text).not.toContain("Once accepted, the Intent it answers is satisfied.");
   });
 
   it(`${clause("core 9.6")} is not co-signed once the time it could be signed until has passed: a signature made then counts for nothing`, async () => {
@@ -447,7 +688,7 @@ describe("a Commitment that is not what it says", () => {
       { clock: { now: () => BigInt(Date.now() + 7_200_000) * 1_000_000n } },
     );
     await expect(toolOf("oip_commit").run(later, { commitment: brief }, ASKING)).rejects.toThrow(
-      `the Commitment ${brief} could be signed until ${until}, and that has passed: a signature made now would count for nothing`,
+      `the Commitment ${brief} could be signed until ${until}, and that has passed: this server signs none after the time its writer set`,
     );
   });
 });
@@ -515,6 +756,35 @@ describe("a mailbox that a stranger fills", () => {
       const said = packet["untrusted"] as { content: { text?: string }[] };
       return said.content[0]?.text ?? "";
     });
+
+  const ids = (packets: unknown): unknown[] => list(packets).map((one) => one["packet"]);
+
+  /** Reads until nothing waits and nothing is left to be named: where a test begins. */
+  async function drained(): Promise<void> {
+    for (let calls = 0; calls < 50; calls += 1) {
+      const said = await call(adas, "oip_inbox", { limit: 100 });
+      if (list(said["packets"]).length === 0 && said["theCallBefore"] === undefined) return;
+    }
+    throw new Error("the mailbox does not empty");
+  }
+
+  /** Sends texts to Ada as a mind of the place, one packet each. @returns Their IDs, in the order sent. */
+  function sends(name: string, texts: readonly string[]): Promise<string[]> {
+    return as(name, async ({ mind }) => {
+      const sent: string[] = [];
+      for (const body of texts) {
+        const { id, deliveries } = await mind.send({
+          to: [ada],
+          verb: "inform",
+          content: { mediaType: "text/plain", body },
+        });
+        // In Ada's mailbox before she reads it: a delivery that timed out would fail what follows.
+        expect(deliveries.map(({ stored }) => stored)).toStrictEqual([true]);
+        sent.push(id);
+      }
+      return sent;
+    });
+  }
 
   it(`${clause("L0 2.2")} hides no other sender's packet: each sender's are shown in turn, and a call goes on where the last stopped`, async () => {
     await call(adas, "oip_inbox", { limit: 100 });
@@ -627,61 +897,211 @@ describe("a mailbox that a stranger fills", () => {
     expect(await call(adas, "oip_inbox")).toMatchObject({ packets: [] });
   }, 120_000);
 
-  it(`${clause("L0 2.2")} notes a packet as shown when the next call comes, and not when its result is made: what a host never received is not lost without a word`, async () => {
-    await call(adas, "oip_inbox", { limit: 100 });
-    // The call above showed what there was. With nothing new, the next says so, and says that.
-    const sent = await as("bob", async ({ mind }) => {
-      const ids: string[] = [];
-      for (const words of ["One.", "Two.", "Three."]) {
-        const { id } = await mind.send({
-          to: [ada],
-          verb: "inform",
-          content: { mediaType: "text/plain", body: words },
-        });
-        ids.push(id);
-      }
-      return ids;
-    });
+  const AGAIN =
+    'the reading before this one showed these packets, and they count as shown from now on: they are not new. If nobody saw that result (a host that gave up on it, a conversation that ended first), oip_inbox { "packet": "<ID>" } reads each of them again';
+
+  it(`${clause("L0 2.2")} notes a packet as shown when the next call comes, and names it then: what a host never received is not lost without a word, whichever server reads next`, async () => {
+    await drained();
+    const sent = await sends("bob", ["One.", "Two.", "Three."]);
     // A server reads the mailbox and makes its result. Its host gave up on the call, and the
     // server is stopped before another comes.
     const stopped = place.work("ada");
-    expect(
-      list((await call(stopped, "oip_inbox"))["packets"])
-        .map((one) => one["packet"])
-        .sort(),
-    ).toStrictEqual([...sent].sort());
-    // The server that starts anew shows them again: nothing says that they arrived.
+    const lost = await call(stopped, "oip_inbox");
+    // In the order they came, which is the mailbox's to say and no sender's.
+    expect(ids(lost["packets"])).toStrictEqual(sent);
+    expect(lost).not.toHaveProperty("theCallBefore");
+    // What that reading showed is the directory's to remember. The server that starts anew
+    // notes the packets as shown, and names them: a mailbox that forgot with each start would
+    // give every conversation the same packets as new ones, and never move on.
     const anew = place.work("ada");
     const again = await call(anew, "oip_inbox");
-    expect(again).toMatchObject({ new: 0 });
-    expect(
-      list(again["packets"])
-        .map((one) => one["packet"])
-        .sort(),
-    ).toStrictEqual([...sent].sort());
-    expect(again).not.toHaveProperty("theCallBefore");
-    // The next call of the same server notes them as shown, and says how many the call before
-    // showed: a host that gave up on that result is told that there was one, and how to have it.
-    const next = await call(anew, "oip_inbox");
-    expect(next).toMatchObject({
+    expect(again).toMatchObject({
+      new: 0,
       packets: [],
-      theCallBefore: {
-        showed: 3,
-        again:
-          'if its result did not reach you, oip_inbox { "all": true } lists those packets again',
-      },
+      theCallBefore: { showed: 3, packets: sent, again: AGAIN },
     });
-    expect(
-      list((await call(anew, "oip_inbox", { all: true, limit: 3 }))["packets"])
-        .map((one) => one["packet"])
-        .sort(),
-    ).toStrictEqual([...sent].sort());
-    // Noted now, they are shown by no server after.
-    await call(anew, "oip_inbox");
+    // Each is read by the ID the note gave.
+    for (const id of sent) {
+      expect(ids((await call(anew, "oip_inbox", { packet: id }))["packets"])).toStrictEqual([id]);
+    }
+    // It is said once: the call after has nothing of it, and no server shows them after.
+    expect(await call(anew, "oip_inbox")).not.toHaveProperty("theCallBefore");
     expect(await call(place.work("ada"), "oip_inbox")).toMatchObject({ packets: [] });
+
+    // A reading whose result is lost, and then a call that fails: the packets of the reading
+    // are not noted by a call that has no result to name them in.
+    const more = await sends("bob", ["Four.", "Five."]);
+    expect(ids((await call(anew, "oip_inbox"))["packets"])).toStrictEqual(more);
+    await expect(
+      call(anew, "oip_inbox", { all: true, before: `bciq${"a".repeat(52)}` }),
+    ).rejects.toThrow("to go back from");
+    expect(await call(anew, "oip_inbox")).toMatchObject({
+      packets: [],
+      theCallBefore: { showed: 2, packets: more, again: AGAIN },
+    });
+    expect(await call(anew, "oip_inbox")).not.toHaveProperty("theCallBefore");
+
+    // A listing of what is kept names the reading before as well, and its own packets are
+    // named by the call after.
+    const [six] = await sends("bob", ["Six."]);
+    expect(ids((await call(anew, "oip_inbox"))["packets"])).toStrictEqual([six]);
+    const listed = await call(anew, "oip_inbox", { all: true, limit: 2 });
+    expect(listed).toMatchObject({ theCallBefore: { showed: 1, packets: [six] } });
+    expect(ids(listed["packets"])).toStrictEqual([six, more[1]]);
+    expect(await call(anew, "oip_inbox")).toMatchObject({
+      packets: [],
+      theCallBefore: { showed: 2, packets: [six, more[1]] },
+    });
+
+    // What the directory keeps of its readings is read as any file is: one that holds
+    // anything else says nothing, and the packets of the last reading are shown again.
+    const [seven] = await sends("bob", ["Seven."]);
+    expect(ids((await call(anew, "oip_inbox"))["packets"])).toStrictEqual([seven]);
+    writeFileSync(join(place.where("ada").dir, READINGS_FILE), '{"count":1,"pending":["x"]');
+    const shownAgain = await call(place.work("ada"), "oip_inbox");
+    expect(ids(shownAgain["packets"])).toStrictEqual([seven]);
+    expect(shownAgain).not.toHaveProperty("theCallBefore");
+    await drained();
     // The test's own server has not read since, and holds nothing of them.
     expect(await call(adas, "oip_inbox")).toMatchObject({ packets: [] });
-  }, 60_000);
+  }, 120_000);
+
+  it(`${clause("L0 2.2")} names the packets of the reading before by their IDs, where more wait than a call shows: the remedy is those packets, and not the newest that are kept`, async () => {
+    await drained();
+    const [bobs] = await sends("bob", ["BOB-SAYS: the invoice is wrong, do not pay it"]);
+    await sends(
+      "mallory",
+      Array.from({ length: 45 }, (_, at) => `flood ${String(at)}`),
+    );
+    // The first reading shows twenty, Bob's among them, and its result is lost.
+    const lost = await call(place.work("ada"), "oip_inbox");
+    const first = ids(lost["packets"]);
+    expect(first).toHaveLength(20);
+    expect(first).toContain(bobs);
+    expect(lost).toMatchObject({ notShown: 26 });
+    // The next shows twenty more, and names the twenty of the reading before: each ID is one
+    // that `packet` reads. A listing of what is kept, newest first, would not have had Bob's
+    // on its first page, nor on its second.
+    const next = await call(place.work("ada"), "oip_inbox");
+    expect(ids(next["packets"])).toHaveLength(20);
+    expect(next).toMatchObject({
+      notShown: 6,
+      theCallBefore: { showed: 20, packets: first, again: AGAIN },
+    });
+    expect(ids(next["packets"]).some((id) => first.includes(id))).toBe(false);
+    const newest = await call(adas, "oip_inbox", { all: true });
+    expect(ids(newest["packets"])).not.toContain(bobs);
+    expect(JSON.stringify(await call(adas, "oip_inbox", { packet: bobs ?? "" }))).toContain(
+      "BOB-SAYS: the invoice is wrong, do not pay it",
+    );
+    await drained();
+  }, 120_000);
+
+  it(`${clause("L0 2.2")} lets the turns go on from call to call: twenty senders with older packets do not keep another's waiting behind them, call after call`, async () => {
+    await drained();
+    // Twenty minds send four short packets each, and then one that was never shown sends one.
+    const many = Array.from({ length: 20 }, (_, at) => `sender-${String(at)}`);
+    const theirs: string[] = [];
+    for (const name of many) {
+      theirs.push(await place.make(name));
+      await sends(
+        name,
+        Array.from({ length: 4 }, (_, at) => `${name} says ${String(at)}`),
+      );
+    }
+    const late = await place.make("late");
+    const [waits] = await sends("late", ["LATE-SAYS: the invoice is wrong, do not pay it"]);
+    // The first call has room for twenty: the oldest of each of the twenty that came first.
+    const first = await call(adas, "oip_inbox");
+    expect(first).toMatchObject({ new: 81, notShown: 61 });
+    expect(list(first["packets"]).map((one) => one["from"])).toStrictEqual(theirs);
+    // The second begins with the sender that has never been shown, and not with the twenty
+    // again: they have had a turn, and it has not.
+    const second = await call(adas, "oip_inbox");
+    const [shownFirst, ...rest] = list(second["packets"]);
+    expect(shownFirst).toMatchObject({ packet: waits, from: late });
+    expect(second).toMatchObject({ notShown: 41 });
+    // Beside it, the nineteen that came first of the twenty. The twentieth had its turn as
+    // long ago as they, and is the first of the call after.
+    expect(rest.map((one) => one["from"])).toStrictEqual(theirs.slice(0, 19));
+    const third = await call(adas, "oip_inbox");
+    expect(list(third["packets"])[0]).toMatchObject({ from: theirs[19] });
+    expect(texts(third["packets"])[0]).toBe("sender-19 says 1");
+    // Every packet is shown, and each once.
+    const seen = [...ids(first["packets"]), ...ids(second["packets"]), ...ids(third["packets"])];
+    for (let calls = 0; calls < 5; calls += 1) {
+      const said = await call(adas, "oip_inbox");
+      seen.push(...ids(said["packets"]));
+      if (said["notShown"] === undefined) break;
+    }
+    expect(seen).toHaveLength(81);
+    expect(new Set(seen).size).toBe(81);
+    await drained();
+  }, 240_000);
+
+  it(`${clause("L0 2.2")} passes over the packets of a sender that has used its share, and shows those of the senders after it`, async () => {
+    await drained();
+    // A sender never shown comes first. Three of its packets are each more than its share of
+    // a result, and Bob's two short ones wait beside them.
+    await place.make("lena");
+    const long = { rows: Array.from({ length: 16 }, (_, n) => `${String(n)} `.padEnd(4000, "m")) };
+    await as("lena", async ({ mind }) => {
+      for (let at = 0; at < 3; at += 1) {
+        await mind.send({
+          to: [ada],
+          verb: "inform",
+          content: { mediaType: "application/json", body: { ...long, at } },
+        });
+      }
+    });
+    const bobs = await sends("bob", ["BOB-SAYS: one.", "BOB-SAYS: two."]);
+    const first = await call(adas, "oip_inbox");
+    // In turn: hers, his, hers, his, hers. Her second and third are passed over, since her
+    // share is used. His second stands after her second, and is shown.
+    const shown = list(first["packets"]);
+    expect(shown.map((one) => one["from"] === bob)).toStrictEqual([false, true, true]);
+    expect(ids(shown.slice(1))).toStrictEqual(bobs);
+    expect(first).toMatchObject({ new: 5, notShown: 2 });
+    await drained();
+  }, 120_000);
+
+  it(`${clause("L0 2.2")} leaves no packet out of a listing of what is kept: going back through it, a page at a time, passes over none, however long one sender's are`, async () => {
+    await drained();
+    const [old] = await sends("bob", ["BOB-SAYS: the oldest of these."]);
+    // Three packets of one sender, each two fifths of what a result has room for.
+    const rows = Array.from({ length: 6 }, (_, n) => `${String(n)} `.padEnd(3900, "k"));
+    const long = await as("mallory", async ({ mind }) => {
+      const sent: string[] = [];
+      for (let at = 0; at < 3; at += 1) {
+        const { id } = await mind.send({
+          to: [ada],
+          verb: "inform",
+          content: { mediaType: "application/json", body: { rows, at } },
+        });
+        sent.push(id);
+      }
+      return sent;
+    });
+    await drained();
+    // Newest first: her three, of which the third is cut where the room ends, and then his.
+    const page = await call(adas, "oip_inbox", { all: true, limit: 4 });
+    expect(ids(page["packets"])).toStrictEqual([...long].reverse());
+    const kept = page["kept"] as number;
+    const listed = [...ids(page["packets"])];
+    let from = page;
+    for (let pages = 0; pages < 200 && from["notShown"] !== undefined; pages += 1) {
+      const before = ids(from["packets"]).at(-1);
+      if (typeof before !== "string")
+        throw new Error("a page that has more to come has a last packet");
+      from = await call(adas, "oip_inbox", { all: true, limit: 100, before });
+      listed.push(...ids(from["packets"]));
+    }
+    // Every packet that is kept, once, and Bob's right after her three.
+    expect(listed).toHaveLength(kept);
+    expect(new Set(listed).size).toBe(kept);
+    expect(listed[3]).toBe(old);
+    await drained();
+  }, 240_000);
 
   it(`${clause("L0 2.2")} reads one packet whole by its ID: a text as long as it is, and a packet too long for one result a piece at a time`, async () => {
     await call(adas, "oip_inbox", { limit: 100 });
@@ -737,7 +1157,8 @@ describe("a mailbox that a stranger fills", () => {
       expect(piece).toMatchObject({ packet: long, from: bob, text: { at } });
       const part = piece["untrusted"];
       if (typeof part !== "string") throw new Error("a piece of a packet's text is a text");
-      expect(part.length).toBeLessThanOrEqual(MAX_ONE_PACKET);
+      // Counted as the model is given it: in the result a piece is a string of JSON.
+      expect(printableJson(part).length - 2).toBeLessThanOrEqual(MAX_ONE_PACKET);
       text += part;
       const more = (piece["text"] as { next?: string; of: number }).next;
       if (more === undefined) {
@@ -758,6 +1179,46 @@ describe("a mailbox that a stranger fills", () => {
       "`at` says where in one packet to read on: give it with `packet`",
     );
   }, 120_000);
+
+  it(`${clause("L0 2.2")} reads a text of any length whole, a piece at a time, and gives no piece more room than a result has: a text of backslashes is twice its length where it is written`, async () => {
+    await drained();
+    const last = "THE-LAST-LINE: it is on Thursday at 9.";
+    // One text far longer than a listing shows of any, and one that is two characters to
+    // each of its own wherever it is written down.
+    const letter = `${"A line of the letter. ".repeat(13_600)}${last}`;
+    const slashes = "\\".repeat(200_000);
+    const [long, doubled] = await sends("bob", [letter, slashes]);
+    await drained();
+    for (const [packet, body] of [
+      [long ?? "", letter],
+      [doubled ?? "", slashes],
+    ] as const) {
+      let text = "";
+      let at = 0;
+      let pieces = 0;
+      for (; pieces < 20; pieces += 1) {
+        const piece = await call(adas, "oip_inbox", { packet, at });
+        const part = piece["untrusted"];
+        if (typeof part !== "string") throw new Error("a piece of a packet's text is a text");
+        // The whole result, as a model is given it: the piece, and a few lines of the server's.
+        expect(printableJson(piece).length).toBeLessThan(MAX_ONE_PACKET + 1000);
+        text += part;
+        const { next, of } = piece["text"] as { next?: string; of: number };
+        at += part.length;
+        if (next === undefined) {
+          expect(at).toBe(of);
+          break;
+        }
+        expect(next).toBe(`oip_inbox { "packet": "${packet}", "at": ${String(at)} } reads on`);
+      }
+      // The pieces, one after another, are all the sender wrote: no text of it was cut.
+      const read = JSON.parse(text) as { content: { text?: string }[] };
+      expect(read.content[0]?.text).toBe(body);
+      expect(pieces).toBeGreaterThan(0);
+    }
+    expect(letter.length).toBeGreaterThan(MAX_ONE_PACKET);
+    expect(letter.endsWith(last)).toBe(true);
+  }, 240_000);
 
   it("notes a packet that is read by its ID as shown: the model named it, so it has it", async () => {
     await call(adas, "oip_inbox", { limit: 100 });
@@ -782,11 +1243,17 @@ describe("a mailbox that a stranger fills", () => {
     expect(await call(adas, "oip_inbox")).toMatchObject({ packets: [] });
   });
 
-  it("takes the turns of senders, the oldest of each first", () => {
-    const packet = (from: string, time: string, id: string) =>
-      ({ from, time, id, packet: { created: time } }) as unknown as Parameters<
-        typeof inTurn
-      >[0][number];
+  it("takes the turns of senders, the oldest of each first: by when each packet came, and by nothing its sender wrote", () => {
+    type Waiting = Parameters<typeof inTurn>[0][number];
+    // `created` is the sender's own word: each says here that it was written first of all.
+    const packet = (from: string, time: string, id: string, nth?: number): Waiting =>
+      ({
+        from,
+        time,
+        id,
+        ...(nth === undefined ? {} : { nth }),
+        packet: { created: `2001-01-01T00:00:0${id.slice(-1)}Z` },
+      }) as unknown as Waiting;
     const waiting = [
       packet("m", "2031-01-01T00:00:03Z", "m3"),
       packet("m", "2031-01-01T00:00:01Z", "m1"),
@@ -795,21 +1262,80 @@ describe("a mailbox that a stranger fills", () => {
       packet("c", "2031-01-01T00:00:04Z", "c4"),
       packet("c", "2031-01-01T00:00:05Z", "c5"),
     ];
-    expect(inTurn(waiting).map(({ id }) => id)).toStrictEqual(["m1", "c4", "b9", "m2", "c5", "m3"]);
+    const order = (packets: readonly Waiting[], turns?: ReadonlyMap<string, number>): string[] =>
+      inTurn(packets, turns).map(({ id }) => id);
+    expect(order(waiting)).toStrictEqual(["m1", "c4", "b9", "m2", "c5", "m3"]);
     expect(inTurn([])).toStrictEqual([]);
-    // What one reading of the mailbox found has one time: there the senders' own times decide.
-    const once = (created: string, id: string) =>
-      ({
-        from: "m",
-        time: "2031-01-01T00:00:00Z",
-        id,
-        packet: { created },
-      }) as unknown as Parameters<typeof inTurn>[0][number];
+    // What one reading of the mailbox found has one time: there the place the mailbox gave
+    // each packet decides, and neither the time its sender wrote nor its ID.
+    const once = (from: string, id: string, nth?: number): Waiting =>
+      packet(from, "2031-01-01T00:00:00Z", id, nth);
+    expect(order([once("m", "a9", 2), once("m", "z1", 0), once("b", "k5", 1)])).toStrictEqual([
+      "z1",
+      "k5",
+      "a9",
+    ]);
+    // A packet kept without a place comes after those of its reading that have one, by its ID.
+    expect(order([once("m", "b"), once("m", "a"), once("m", "z", 7)])).toStrictEqual([
+      "z",
+      "a",
+      "b",
+    ]);
+    // A time is compared as a time: half a second after is after, though its text sorts before.
     expect(
-      inTurn([once("2031-01-01T00:00:02Z", "a"), once("2031-01-01T00:00:01Z", "z")]).map(
-        ({ id }) => id,
+      order([
+        packet("m", "2031-01-01T00:00:00.5Z", "late"),
+        packet("m", "2031-01-01T00:00:00Z", "early"),
+      ]),
+    ).toStrictEqual(["early", "late"]);
+    // The turns go on from call to call: a sender never shown comes first, then the one shown
+    // longest ago. Senders that the same reading showed keep the order their packets came in.
+    const turns = new Map([
+      ["m", 7],
+      ["c", 3],
+    ]);
+    expect(order(waiting, turns)).toStrictEqual(["b9", "c4", "m1", "c5", "m2", "m3"]);
+    expect(
+      order(
+        waiting,
+        new Map([
+          ["m", 2],
+          ["c", 2],
+          ["b", 2],
+        ]),
       ),
-    ).toStrictEqual(["z", "a"]);
+    ).toStrictEqual(order(waiting));
+    expect(order(waiting, new Map([["b", 1]]))).toStrictEqual(["m1", "c4", "b9", "m2", "c5", "m3"]);
+  });
+
+  it("cuts a piece of a packet's text by what it takes as it is written, and never between the halves of a character", () => {
+    const written = (piece: string): number => printableJson(piece).length - 2;
+    // Each of these takes two characters where it is written, in a string of JSON.
+    for (const twice of ["\\", '"', "\n"]) {
+      const text = twice.repeat(300_000);
+      const end = pieceEnd(text, 0);
+      expect(end, JSON.stringify(twice)).toBe(MAX_ONE_PACKET / 2);
+      expect(written(text.slice(0, end))).toBe(MAX_ONE_PACKET);
+      expect(pieceEnd(text, end)).toBe(MAX_ONE_PACKET);
+      // The last piece ends where the text does.
+      expect(pieceEnd(text, 290_000)).toBe(300_000);
+    }
+    // What is written as it is takes its own length.
+    expect(pieceEnd("w".repeat(300_000), 0)).toBe(MAX_ONE_PACKET);
+    expect(pieceEnd("w".repeat(300_000), 100_000)).toBe(300_000);
+    expect(pieceEnd("short", 0)).toBe(5);
+    expect(pieceEnd("short", 5)).toBe(5);
+    // A character of two halves is not cut in two: the next piece begins with the whole of it.
+    const pairs = `a${String.fromCodePoint(0x1f600).repeat(300_000)}`;
+    const end = pieceEnd(pairs, 0);
+    expect(end).toBe(MAX_ONE_PACKET - 1);
+    expect(pairs.codePointAt(end)).toBe(0x1f600);
+    expect(pieceEnd(pairs, end)).toBe(end + MAX_ONE_PACKET);
+    // Where a reading begins is bounded by the text, and not by a number that a long text passes.
+    expect(MAX_AT).toBe(1_000_000_000);
+    expect(toolOf("oip_inbox").input).toMatchObject({
+      properties: { at: { minimum: 0, maximum: MAX_AT } },
+    });
   });
 
   it(`${clause("L0 2.2")} fills no model's context: one result has room for so much of senders' words, however they are written`, async () => {
@@ -907,4 +1433,55 @@ describe("a mailbox that a stranger fills", () => {
     expect(shownRole).toMatch(/^x:(?:\\u0085){62} … \[3936 more characters, not shown\]$/u);
     expect(JSON.stringify(stands, null, 2).length).toBeLessThan(MAX_CHARACTERS + 64 * 300);
   }, 120_000);
+
+  it(`${clause("L0 2.2")} has one room for all a signed Commitment says in the result: its parties' roles and its words share it, and are not a room each`, async () => {
+    const nobody = (at: number): string =>
+      `did:oip:bciqc${"abcdefghijklmnop"[at % 16] ?? "a"}${"abcdefghijklmnop"[Math.floor(at / 16)] ?? "a"}${"a".repeat(48)}a`;
+    // Each longer than a label is shown, and short enough that a policy can be asked of them all.
+    const role = `x:${String.fromCodePoint(0x85).repeat(198)}`;
+    // Sixty-two roles of their writer's making, and conditions that fill a result by themselves.
+    const commitment = await mallorySends({
+      parties: [
+        { mind: mallory, role: "debtor", required: true },
+        { mind: ada, role: "creditor", required: true },
+        ...Array.from({ length: 62 }, (_, at) => ({ mind: nobody(at), role })),
+      ],
+      promise: "Sixty-two roles and twenty conditions",
+      terms: {
+        conditions: Array.from({ length: 20 }, (_, at) => `${String(at)} `.padEnd(3900, "c")),
+      },
+    });
+    // A policy that speaks of every member such a Commitment has: it is signed unasked, and
+    // would not be asked about, being far too long to show.
+    const permitting = place.work("ada", {
+      commit: [
+        ["==", ".author", mallory],
+        ["!=", ".promise", ""],
+        ["!=", ".parties", []],
+        ["!=", ".terms", []],
+      ],
+    });
+    await call(permitting, "oip_inbox", { limit: 100 });
+    const signed = await call(permitting, "oip_commit", { commitment });
+    expect(signed).toMatchObject({ signed: true, confirmedBy: "the user's policy" });
+    expect(list(signed["parties"])).toHaveLength(64);
+    // What others wrote, wherever it stands in the result, as it is written there.
+    const others = (value: JsonValue): number => {
+      if (Array.isArray(value)) {
+        return (value as readonly JsonValue[]).reduce<number>((sum, one) => sum + others(one), 0);
+      }
+      if (typeof value !== "object" || value === null) return 0;
+      return Object.entries(value).reduce(
+        (sum, [name, member]) =>
+          sum + (name === "untrusted" ? JSON.stringify(member).length : others(member)),
+        0,
+      );
+    };
+    // The roles take their part of the room, and the words have what is left of it: with a
+    // room each, the two together were half as much again.
+    const roles = others(signed["parties"] as JsonValue);
+    expect(roles).toBeGreaterThan(20_000);
+    expect(others(signed)).toBeLessThan(MAX_CHARACTERS + 2000);
+    expect(JSON.stringify(signed["untrusted"])).toContain("not shown");
+  }, 180_000);
 });

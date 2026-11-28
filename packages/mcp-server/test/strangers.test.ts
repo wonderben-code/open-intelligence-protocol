@@ -703,6 +703,14 @@ describe("a mailbox that a stranger fills", () => {
         verb: "inform",
         content: { mediaType: "application/json", body: { rows: many } },
       });
+      // Both are in Ada's mailbox before she reads it. A delivery that timed out on a machine
+      // with too much to do would fail what follows, which would then say something else.
+      expect(
+        [...one.deliveries, ...other.deliveries].map(({ stored, failure }) => [stored, failure]),
+      ).toStrictEqual([
+        [true, undefined],
+        [true, undefined],
+      ]);
       return [one.id, other.id];
     });
     // In the listing a long text is cut, and said to be.

@@ -13,7 +13,7 @@
     "build": "tsc -b tsconfig.build.json",
     "clean": "node scripts/clean.ts",
     "typecheck": "pnpm -r --no-sort --workspace-concurrency=1 exec tsc --noEmit && tsc -p scripts/tsconfig.json --noEmit",
-    "lint": "node scripts/lint.ts && prettier --check . && depcruise packages scripts --config .dependency-cruiser.cjs && node scripts/check-guards.ts",
+    "lint": "node scripts/lint.ts && prettier --check . && depcruise packages scripts --config .dependency-cruiser.cjs && node scripts/check-guards.ts && node scripts/check-source-text.ts",
     "format": "prettier --write .",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",

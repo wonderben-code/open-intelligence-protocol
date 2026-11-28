@@ -55,6 +55,8 @@ describe.skipIf(CHROMIUM === undefined)("the Explorer in a browser", () => {
   const asked: string[] = [];
   /** Every request the page made, whole. */
   const made: { url: URL; method: string; referer: string | undefined }[] = [];
+  /** What the host's answers wait for, while a test holds them back. */
+  let held: Promise<void> | undefined;
   /** The minds that signed what the indexer answered: an indexer signs its results (Layer 1, 18.3). */
   const indexers = new Set<string>();
   /** What the page wrote to its console as an error, and what it threw. */
@@ -101,7 +103,11 @@ describe.skipIf(CHROMIUM === undefined)("the Explorer in a browser", () => {
       );
     });
     // The site's own files, and the three services, each reached where the network says it is.
-    await serveTo(page.context(), files, { ...LOCAL, routes: network.routes });
+    const host = network.routes[LOCAL.host] ?? "no route to the host";
+    await serveTo(context, files, { ...LOCAL, routes: network.routes }, async (request) => {
+      if (held !== undefined && request.url.startsWith(host)) await held;
+      return fetch(request);
+    });
   });
   afterAll(async () => {
     await browser.close();
@@ -206,9 +212,24 @@ describe.skipIf(CHROMIUM === undefined)("the Explorer in a browser", () => {
 
   it("keeps the services its reader names, and refuses what is no HTTPS origin", async () => {
     await page.getByRole("link", { name: "Services", exact: true }).click();
-    await page.getByLabel("Resolvers, one HTTPS origin to a line").fill("http://plain.example");
+    // A reader who does not see the page is told that it changed: its heading has the focus.
+    expect(
+      await page.evaluate(() => [
+        document.activeElement?.tagName,
+        document.activeElement?.textContent,
+      ]),
+    ).toStrictEqual(["H1", "The services to ask"]);
+    // One line of two is no HTTPS origin: the page says which, and keeps neither.
+    await page
+      .getByLabel("Resolvers, one HTTPS origin to a line")
+      .fill(`${LOCAL.resolver}\nhttp://plain.example`);
+    await page.getByLabel("Indexers, one HTTPS origin to a line").fill(LOCAL.indexer);
     await page.getByRole("button", { name: "Keep these" }).click();
-    expect(await page.textContent("main")).toContain("Not an HTTPS origin");
+    expect(await page.locator("form p.failed").innerText()).toBe(
+      "Not an HTTPS origin, such as https://resolver.example: http://plain.example",
+    );
+    expect(await page.innerText("main")).not.toContain("Kept");
+    expect(await page.evaluate(() => localStorage.length)).toBe(0);
     await page.getByLabel("Resolvers, one HTTPS origin to a line").fill(LOCAL.resolver);
     await page.getByLabel("Indexers, one HTTPS origin to a line").fill(LOCAL.indexer);
     await page.getByRole("button", { name: "Keep these" }).click();
@@ -336,11 +357,80 @@ describe.skipIf(CHROMIUM === undefined)("the Explorer in a browser", () => {
     ).toStrictEqual(["L2 8.1"]);
   });
 
+  it("reads a feed once, however often its button is pressed while it is read", async () => {
+    let release = (): void => undefined;
+    held = new Promise((resolve) => {
+      release = resolve;
+    });
+    const before = made.length;
+    const feed = page.locator("section[aria-labelledby=feed-title]");
+    const button = feed.locator("p.buttons button").first();
+    const status = feed.locator("[role=status]");
+    await button.click();
+    await expect
+      .poll(() => status.textContent())
+      .toBe("Reading the feed, and verifying each entry.");
+    // The button stays where the focus is, says that it does nothing now, and does nothing.
+    expect(await button.getAttribute("aria-disabled")).toBe("true");
+    expect(await feed.getByRole("button", { name: "Stop" }).count()).toBe(1);
+    await button.dispatchEvent("click");
+    await button.dispatchEvent("click");
+    release();
+    held = undefined;
+    await expect.poll(() => status.textContent()).toBe("3 of 3 entries read.");
+    expect(await button.getAttribute("aria-disabled")).toBe("false");
+    expect(await feed.getByRole("button", { name: "Stop" }).count()).toBe(0);
+    expect(made.slice(before).filter(({ url }) => url.pathname.endsWith("/feed"))).toHaveLength(1);
+  });
+
+  it("shows nothing of a mind whose log does not verify, and says what was not met", async () => {
+    // A resolver that is not honest: it serves the log with the date of its first event changed,
+    // so that the event is no longer the one the address names.
+    const context = await browser.newContext();
+    await serveTo(context, files, { ...LOCAL, routes: network.routes }, async (request) => {
+      const answer = await fetch(request);
+      if (!new URL(request.url).pathname.startsWith("/oip/v1/resolve/")) return answer;
+      const bundle = (await answer.json()) as { log?: { created?: string }[] };
+      const [genesis] = bundle.log ?? [];
+      if (genesis !== undefined) genesis.created = "2020-01-01T00:00:00Z";
+      return new Response(JSON.stringify(bundle), {
+        status: answer.status,
+        headers: { "content-type": answer.headers.get("content-type") ?? "application/json" },
+      });
+    });
+    const lied = await context.newPage();
+    await lied.goto(`${SITE}/#/settings`);
+    await lied.getByLabel("Resolvers, one HTTPS origin to a line").fill(LOCAL.resolver);
+    await lied.getByRole("button", { name: "Keep these" }).click();
+    await lied.getByText("Kept, in this browser.").waitFor();
+    await lied.goto(`${SITE}/#/mind/${told.cast["amina"] ?? ""}`);
+    await lied.locator("div.failed").waitFor();
+    const main = await lied.innerText("main");
+    expect(main).toContain("This mind could not be shown.");
+    expect(main).toContain(
+      `${LOCAL.resolver} served a log of ${told.cast["amina"] ?? ""} that does not verify`,
+    );
+    // The rule that was not met is named, with a way to it in the specification.
+    expect(main).toContain("The rule is L1 4.1: Verifying an identity log.");
+    expect(await lied.locator("div.failed a").getAttribute("href")).toBe(
+      "https://github.com/wonderben-code/open-intelligence-protocol/blob/main/spec/layer-1-mind-network.md#4-verifying-an-identity-log",
+    );
+    // Nothing of the mind is shown in part: no section of the page is there.
+    expect(main).not.toContain("Verified in this browser");
+    expect(await lied.locator("main h2").count()).toBe(0);
+    expect(await lied.locator("main button").count()).toBe(0);
+    await context.close();
+  });
+
   it("looks up an address that is typed, and says so where what is typed is none", async () => {
     await page.getByRole("link", { name: "OIP Explorer", exact: true }).click();
     await page.getByLabel("The address of a mind").fill("did:oip:not-an-address");
     await page.getByRole("button", { name: "Look it up" }).click();
-    expect(await page.textContent("main")).toContain("That is no address of a mind.");
+    // It is there to be seen, and not only in the page's markup.
+    expect(await page.locator("#address-wrong").isVisible()).toBe(true);
+    expect(await page.locator("#address-wrong").innerText()).toContain(
+      "That is no address of a mind.",
+    );
     await page.getByLabel("The address of a mind").fill(told.collective);
     await page.getByRole("button", { name: "Look it up" }).click();
     await page.getByRole("heading", { name: "Verified in this browser" }).waitFor();

@@ -345,6 +345,9 @@ export const MAX_FEED_PAGES = 100;
 export const MAX_MAILBOX_ITEMS = 1000;
 
 // @public
+export const MAX_MINDS_AT_ONCE = 256;
+
+// @public
 export const MAX_QUERY_EXPIRES_IN = 3600;
 
 // @public
@@ -546,12 +549,15 @@ export interface Ranking {
 // @public
 export class Reader {
     constructor(at: ReadingContext, sight?: Sight);
+    actsFor(record: unknown, signer: string, principal: string): Promise<boolean>;
     countsFor(record: unknown, mind: string): Promise<boolean>;
+    countsForEach(record: unknown, minds: readonly string[]): Promise<boolean[]>;
     delegationsStand(record: unknown): Promise<boolean>;
     held(): OipRecord[];
     hold(record: unknown, seen?: Sightings): string;
     holdCarried(content: unknown): void;
-    holdRevocations(record: unknown): Promise<number>;
+    holdRevocations(record: unknown, reading?: RevocationReading): Promise<number>;
+    judge(records: readonly unknown[]): Promise<Verdict[]>;
     sentFor(packet: unknown): Promise<string | undefined>;
     sightings(id: string): Sightings;
     status(record: unknown): Promise<Status>;
@@ -755,6 +761,13 @@ export interface TransportOptions {
     readonly fetch?: Fetch;
     readonly maxBytes?: number;
     readonly timeoutMs?: number;
+}
+
+// @public
+export interface Verdict {
+    readonly counts: boolean;
+    readonly id: string;
+    readonly status?: Status;
 }
 
 ```

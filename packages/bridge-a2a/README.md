@@ -144,29 +144,28 @@ It works the other way too. A client that has a mind of its own may put a whole 
 
 ## Limits
 
-| Limit                                                        |            |
-| ------------------------------------------------------------ | ---------- |
-| An Agent Card                                                | 256 KiB    |
-| An agent's content carried in one packet                     | 256 KiB    |
-| Files of one task fetched for their digest                   | 8          |
-| Tasks of one agent that it has not ended, followed at a time | 256        |
-| How long a task that does not end is followed                | 30 days    |
-| How long what no endpoint took is kept, to be brought again  | 30 days    |
-| Before what no endpoint took is sent again, the first time   | 1 hour     |
-| The longest between two such sendings                        | 1 day      |
-| What no endpoint took, kept for one requester                | 8          |
-| What no endpoint took, kept for one agent                    | 64         |
-| The delivery of one packet to one requester                  | 12 seconds |
-| A request of an A2A client                                   | 1 MiB      |
-| How long a client waits for a mind                           | 1 minute   |
-| How long a task that has ended is kept                       | 30 days    |
-| Messages one task of a served mind holds                     | 128        |
-| What was said and delivered in one such task                 | 2 MiB      |
-| Endpoints of a requester that an answer is brought to        | 3          |
-| After how long no further endpoint of a requester is tried   | 12 seconds |
-| How long an A2A client has to send the head of a request     | 10 seconds |
-| How long an A2A client has to send a whole request           | 30 seconds |
-| Connections of A2A clients open at a time                    | 256        |
+| Limit                                                              |            |
+| ------------------------------------------------------------------ | ---------- |
+| An Agent Card                                                      | 256 KiB    |
+| An agent's content carried in one packet                           | 256 KiB    |
+| Files of one task fetched for their digest                         | 8          |
+| Tasks of one agent that it has not ended, followed at a time       | 256        |
+| How long a task that does not end is followed                      | 30 days    |
+| How long what no endpoint took is kept, to be brought again        | 30 days    |
+| Before what no endpoint took is sent again, the first time         | 1 hour     |
+| The longest between two such sendings                              | 1 day      |
+| What no endpoint took, kept for one requester                      | 8          |
+| What no endpoint took, kept for one agent                          | 64         |
+| A request of an A2A client                                         | 1 MiB      |
+| How long a client waits for a mind                                 | 1 minute   |
+| How long a task that has ended is kept                             | 30 days    |
+| Messages one task of a served mind holds                           | 128        |
+| What was said and delivered in one such task                       | 2 MiB      |
+| Endpoints of a requester that an answer is brought to              | 3          |
+| How long the delivery of one packet to one requester takes at most | 12 seconds |
+| How long an A2A client has to send the head of a request           | 10 seconds |
+| How long an A2A client has to send a whole request                 | 30 seconds |
+| Connections of A2A clients open at a time                          | 256        |
 
 ## Conformance
 

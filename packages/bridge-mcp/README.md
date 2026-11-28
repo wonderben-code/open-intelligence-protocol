@@ -240,12 +240,13 @@ The Receipt is published in the bridged mind's feed, once. (After a stop, the fe
 | Tools of a list that are looked at                                                                                                  | 4096   |
 | Bytes of a result a packet carries                                                                                                  | 196608 |
 | Depth of JSON text in a request                                                                                                     | 64     |
+| Characters of one number in JSON text of a request                                                                                  | 1024   |
 | References of a request that are looked at                                                                                          | 8      |
 | Seconds a request with no `expires` waits                                                                                           | 86400  |
 | Seconds after which a pass for one server begins nothing more, under `serve`. A call or a request that is under way ends as it ends | 30     |
 | Revocations of one feed that one reading fetches                                                                                    | 64     |
 | Endpoints of a requester that an answer is brought to                                                                               | 3      |
-| Seconds after which no further endpoint of a requester is tried                                                                     | 12     |
+| Seconds the delivery of one answer to one requester takes at most                                                                   | 12     |
 | Servers relayed for side by side, under `serve`                                                                                     | 8      |
 
 ## Conformance
@@ -275,7 +276,7 @@ const did = await gateway.relay(bridged.endpoint);
 | `connector`, `Connect`, `Server`, `Target`, `endpointOf`, `Refused`                                              | The connection to an MCP server, with the MCP project's client, and how a mind names its server                                        |
 | `capabilitiesOf`, `Mapped`, `ToolCapability`, `MCP_NAMESPACE`                                                    | The tools a server lists, as capabilities                                                                                              |
 | `MAX_CAPABILITIES`, `MAX_CAPABILITIES_BYTES`, `MAX_NAME`, `MAX_SUMMARY`, `MAX_SCHEMA_BYTES`, `MAX_SCHEMAS_BYTES` | The limits of that mapping                                                                                                             |
-| `holds`, `carriedJson`, `jsonText`, `readJsonText`, `digestOf`                                                   | JSON as MCP has it, in a record: as it is or as its text, and the digest a Receipt gives of a body                                     |
+| `holds`, `carriedJson`, `jsonText`, `readJsonText`, `MAX_NUMBER_TEXT`, `digestOf`                                | JSON as MCP has it, in a record: as it is or as its text, and the digest a Receipt gives of a body                                     |
 | `readPolicy`, `allows`, `Policy`, `POLICY_FILE`, `ANYONE`, `EVERY_TOOL`, `NOBODY`                                | The operator's checks: who may call which tool                                                                                         |
 | `readCredentials`, `credentialsIn`, `Credentials`, `CREDENTIALS_FILE`, `NONE`, `NOT_SECRET`, `WITHHELD`          | What the server asks of whoever calls it, from a file that is its owner's alone, and what stands where a server said a credential back |
 

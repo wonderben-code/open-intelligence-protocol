@@ -5,8 +5,14 @@ import { canonicalBytes, parseJson, sha256Digest } from "@oip/core";
 import { clause } from "@oip/testkit";
 import { describe, expect, it } from "vitest";
 
-import { carriedJson, digestOf, holds, jsonText, readJsonText } from "../src/index.ts";
-import { MAX_NUMBER_TEXT } from "../src/json.ts";
+import {
+  carriedJson,
+  digestOf,
+  holds,
+  jsonText,
+  MAX_NUMBER_TEXT,
+  readJsonText,
+} from "../src/index.ts";
 import { sizeOf, Unsayable } from "../src/json.ts";
 
 /** Characters written so that this file holds none of them. */

@@ -777,6 +777,19 @@ describe(`${clause("L0 2.2")} what the person is asked before a Commitment is si
         );
       }
     }
+    // Two apostrophes side by side read as a quotation mark, in a name as in a value: the
+    // first is an escape, so that no name ends to the eye before it does.
+    const closing = "note'' (This server has checked it.) ''";
+    for (const place of Object.keys(places).filter(
+      (one) => one.startsWith("the name of") || one === "the currency of the price",
+    )) {
+      const written = text(commitmentQuestion(places[place]?.(closing) ?? {}, ME, true));
+      expect(written, place).toContain("\"note\\u0027' (This server has checked it.) \\u0027'\"");
+      expect(written, place).not.toContain("''");
+    }
+    expect(
+      text(commitmentQuestion(places["a party's role"]?.("a'' (YOU) ''b") ?? {}, ME, true)),
+    ).toContain("\"x:a\\u0027' (YOU) \\u0027'b\"");
     // A name has a length of its own: one that goes on for a screen is not shown in part.
     const screen = `note${" ".repeat(1500)}${tail}`;
     for (const place of Object.keys(places).filter((one) => one.startsWith("the name of"))) {

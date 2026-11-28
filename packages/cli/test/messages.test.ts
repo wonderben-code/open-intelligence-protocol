@@ -165,16 +165,24 @@ describe("oip send and oip inbox", () => {
 
   it(`${clause("L1 12.4")} lists what is kept in the order it came: by the moment of each reading and the place the mailbox gave, and by no text and no name`, async () => {
     await read(bob);
-    const send = async (text: string): Promise<string> =>
-      (
-        (await place.oip(["send", bobMind, "--text", text, "--dir", ada, "--json"])).json() as {
-          id: string;
-        }
-      ).id;
+    const send = async (text: string, clock?: { now: () => bigint }): Promise<string> => {
+      const sent = await place.oip(
+        ["send", bobMind, "--text", text, "--dir", ada, "--json"],
+        clock === undefined ? {} : { clock },
+      );
+      return (sent.json() as { id: string }).id;
+    };
     // Three packets that one reading finds, on a whole second by this machine's clock, and a
-    // fourth that the next reading finds nine tenths of a second on.
+    // fourth that the next reading finds nine tenths of a second on. The first three are
+    // signed by a clock that is 200 seconds ahead: by the times of their signatures they
+    // would come after the fourth.
     const second = BigInt(Math.floor(Date.now() / 1000)) * 1_000_000_000n;
-    const first = [await send("One."), await send("Two."), await send("Three.")];
+    const ahead = { now: (): bigint => BigInt(Date.now() + 200_000) * 1_000_000n };
+    const first = [
+      await send("One.", ahead),
+      await send("Two.", ahead),
+      await send("Three.", ahead),
+    ];
     const one = await place.oip(["inbox", "--dir", bob], { clock: { now: () => second } });
     expect(one.out).toContain("3 new packets.");
     const fourth = await send("Four.");
@@ -192,6 +200,8 @@ describe("oip send and oip inbox", () => {
       [first[2], 2, whole],
       [fourth, 0, tenths],
     ]);
+    const [, , third, last] = all.map(({ time }) => time);
+    expect(third !== undefined && last !== undefined && third > last).toBe(true);
   });
 
   it(`${clause("L1 12.6")} sends in the clear when told to, and says so on both sides`, async () => {

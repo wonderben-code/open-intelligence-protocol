@@ -15,8 +15,8 @@
  * record is signed without a question only if both of these hold:
  *
  * - every statement of the policy holds for it;
- * - the policy **speaks of everything the record says**: for each member
- *   the record has, a statement selects it, or something in it.
+ * - the policy **speaks of everything the record says**: for each thing
+ *   the record says, a statement selects it, or something it is in.
  *
  * The second rule is this server's own. A policy constrains only what it
  * selects, and a delegation's policy is safe all the same, because a
@@ -33,7 +33,10 @@
  * {
  *   "commit": [
  *     ["==", ".promise", "One page translated, Swahili to English."],
- *     ["all", ".parties", ["or", [["==", ".mind", "did:oip:…me"], ["==", ".mind", "did:oip:…them"]]]],
+ *     ["==", ".parties", [
+ *       { "mind": "did:oip:…them", "role": "debtor", "required": true },
+ *       { "mind": "did:oip:…me", "role": "creditor", "required": true }
+ *     ]],
  *     ["==", ".terms.price.currency", "USD"],
  *     ["<=", ".terms.price.amount", "50"],
  *     ["==", ".terms.price.payer", "did:oip:…me"],
@@ -46,13 +49,18 @@
  * with the policy above, a Commitment that names no price is asked about.
  * So is one with a deadline, a condition or any other member the policy
  * does not speak of.
+ *
+ * A statement about something in a member says nothing of the rest of the
+ * member. The parties are given whole above for that reason: a policy that
+ * only named their minds would sign the same deal with the roles turned
+ * round.
  */
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { type JsonObject, type JsonValue, parseJsonBytes } from "@oip/core";
-import { checkPolicy, evaluatePolicy } from "@oip/delegation";
+import { checkPolicy, evaluatePolicy, select } from "@oip/delegation";
 import { UsageError } from "@oip/local";
 import { parseSelector, type SelectorStep } from "@oip/schema";
 
@@ -128,73 +136,149 @@ export function readPolicy(dir: string): Policy {
 
 const COMPARISONS = new Set(["==", "!=", "<", "<=", ">", ">="]);
 
-/**
- * What the statements of a policy select in the record itself: the path of
- * every comparison, and of every quantifier. What a quantifier's own
- * statement selects is in an element, and is not followed: the quantifier
- * speaks of the array.
- */
-function selected(statements: readonly JsonValue[]): SelectorStep[][] {
-  const paths: SelectorStep[][] = [];
-  const walk = (statement: JsonValue): void => {
-    if (!Array.isArray(statement)) return;
-    const [op, first] = statement as readonly JsonValue[];
-    if (op === "not") {
-      if (first !== undefined) walk(first);
-    } else if (op === "and" || op === "or") {
-      if (Array.isArray(first)) (first as readonly JsonValue[]).forEach(walk);
-    } else if (op === "all" || op === "any" || (typeof op === "string" && COMPARISONS.has(op))) {
-      const path = parseSelector(first);
-      if (path !== undefined) paths.push(path);
-    }
-  };
-  statements.forEach(walk);
-  return paths;
-}
-
-/** The members of a record that are its form and its signatures, and who wrote it down. */
-const NOT_SAID = new Set(["oip", "type", "proof", "created", "author"]);
-/** The members that hold several things, each of which binds: each of their members is asked of. */
-const OPENED: readonly (readonly string[])[] = [["terms"], ["terms", "price"]];
+type Path = readonly SelectorStep[];
 
 const isObject = (value: unknown): value is Readonly<Record<string, JsonValue>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** Everything a record says, as the paths a policy must speak of. */
-function said(record: JsonValue): string[][] {
-  if (!isObject(record)) return [];
-  const paths: string[][] = [];
-  const open = (value: Readonly<Record<string, JsonValue>>, at: readonly string[]): void => {
-    for (const [name, member] of Object.entries(value)) {
-      if (at.length === 0 && NOT_SAID.has(name)) continue;
-      const path = [...at, name];
-      const opened = OPENED.some(
-        (one) => one.length === path.length && one.every((step, i) => step === path[i]),
-      );
-      if (opened && isObject(member)) open(member, path);
-      else paths.push(path);
-    }
-  };
-  open(record, []);
-  return paths;
+/** The statements a connective joins. */
+const joined = (statements: JsonValue | undefined): readonly JsonValue[] =>
+  Array.isArray(statements) ? (statements as readonly JsonValue[]) : [];
+
+/**
+ * What a quantifier's own statement says of each element of its list, as
+ * paths from the value the quantifier stands in. Of a list with nothing in
+ * it, the quantifier speaks of the list.
+ *
+ * @param inner - What the statement says of one element, as paths from it.
+ */
+function inEach(
+  selector: JsonValue | undefined,
+  value: JsonValue,
+  inner: (element: JsonValue) => readonly Path[] | undefined,
+): Path[] {
+  const path = parseSelector(selector);
+  const list = path === undefined ? undefined : select(value, path);
+  if (path === undefined || !Array.isArray(list)) return [];
+  if (list.length === 0) return [path];
+  return (list as readonly JsonValue[]).flatMap((element, index) =>
+    (inner(element) ?? []).map((within) => [...path, index, ...within]),
+  );
 }
 
 /**
- * What a record says that a policy does not speak of: each as a path. A
- * policy speaks of a member where a statement selects it, something in it,
- * or something it is in.
+ * Everything a statement selects in a value, whether or not it holds: the
+ * path of every comparison in it, and for a quantifier what its own
+ * statement selects in each element of its list.
+ */
+function selects(statement: JsonValue, value: JsonValue): Path[] {
+  if (!Array.isArray(statement)) return [];
+  const [op, first, second] = statement as readonly JsonValue[];
+  if (op === "not") return first === undefined ? [] : selects(first, value);
+  if (op === "and" || op === "or") return joined(first).flatMap((one) => selects(one, value));
+  if (op === "all" || op === "any") {
+    return inEach(first, value, (element) =>
+      second === undefined ? [] : selects(second, element),
+    );
+  }
+  if (typeof op === "string" && COMPARISONS.has(op)) {
+    const path = parseSelector(first);
+    return path === undefined ? [] : [path];
+  }
+  return [];
+}
+
+/**
+ * What a statement that holds for a value speaks of in it, as paths.
+ *
+ * A comparison speaks of what it selects. `all` speaks, in each element of
+ * its list, of what its own statement speaks of there, and of nothing else
+ * in the element. `any` does so in the elements its statement holds for:
+ * the others it lets be whatever they are. `or` speaks through those of
+ * its statements that hold. A negation holds because its statement does
+ * not, and speaks of all that the statement selects.
+ */
+function speaksOf(statement: JsonValue, value: JsonValue): Path[] {
+  if (!Array.isArray(statement)) return [];
+  const [op, first, second] = statement as readonly JsonValue[];
+  if (op === "not") return first === undefined ? [] : selects(first, value);
+  if (op === "and") return joined(first).flatMap((one) => speaksOf(one, value));
+  if (op === "or") {
+    return joined(first)
+      .filter((one) => evaluatePolicy([one], value).ok)
+      .flatMap((one) => speaksOf(one, value));
+  }
+  if (op === "all" || op === "any") {
+    return inEach(first, value, (element) => {
+      if (second === undefined) return [];
+      if (op === "any" && !evaluatePolicy([second], element).ok) return undefined;
+      return speaksOf(second, element);
+    });
+  }
+  return selects(statement, value);
+}
+
+/** The members of a record that are its form and its signatures, and who wrote it down. */
+const NOT_SAID = new Set(["oip", "type", "proof", "created", "author"]);
+
+/** Whether a path leads to another, or is that path. */
+const leadsTo = (path: Path, other: Path): boolean =>
+  path.length <= other.length && path.every((step, index) => step === other[index]);
+
+/** A path as a selector is written: `.terms.price`, `.parties[1].role`, `.ext["com.example"]`. */
+function written(path: Path): string {
+  return path
+    .map((step) =>
+      typeof step === "number"
+        ? `[${String(step)}]`
+        : /^[A-Za-z_][A-Za-z0-9_]*$/u.test(step)
+          ? `.${step}`
+          : `[${JSON.stringify(step)}]`,
+    )
+    .join("");
+}
+
+/**
+ * What a value at a path says that nothing of `spoken` reaches: each as a
+ * path, the highest that holds nothing spoken of. `"whole"` where that is
+ * the value itself.
+ */
+function unreached(value: JsonValue, at: Path, spoken: readonly Path[]): Path[] | "whole" {
+  // A statement selects it, or something it is in.
+  if (spoken.some((path) => leadsTo(path, at))) return [];
+  const within: (readonly [string | number, JsonValue])[] = Array.isArray(value)
+    ? (value as readonly JsonValue[]).map((element, index) => [index, element] as const)
+    : isObject(value)
+      ? Object.entries(value)
+      : [];
+  // Nothing in it is selected, or there is nothing in it: it is unspoken of whole.
+  if (within.length === 0 || !spoken.some((path) => leadsTo(at, path))) return "whole";
+  // Something in it is selected. That speaks of that thing, and of nothing beside it.
+  return within.flatMap(([step, inner]) => {
+    const below = unreached(inner, [...at, step], spoken);
+    return below === "whole" ? [[...at, step]] : below;
+  });
+}
+
+/**
+ * What a record says that a policy does not speak of: each as a path.
+ *
+ * A policy speaks of a thing where a statement of it selects that thing, or
+ * something it is in. A statement about something *in* a member says
+ * nothing of the rest of the member: a policy that names the first of two
+ * conditions has not spoken of the second, and one that names each party's
+ * mind has not spoken of their roles.
  */
 export function unspoken(statements: readonly JsonValue[], record: JsonValue): string[] {
-  const paths = selected(statements);
-  return said(record)
-    .filter(
-      (member) =>
-        !paths.some((path) => {
-          const shared = Math.min(path.length, member.length);
-          return member.slice(0, shared).every((step, i) => step === path[i]);
-        }),
-    )
-    .map((member) => `.${member.join(".")}`);
+  if (!isObject(record)) return [];
+  const spoken = statements.flatMap((statement) => speaksOf(statement, record));
+  return Object.entries(record)
+    .filter(([name]) => !NOT_SAID.has(name))
+    .flatMap(([name, member]) => {
+      const below = unreached(member, [name], spoken);
+      return below === "whole" ? [[name]] : below;
+    })
+    .map(written);
 }
 
 /**

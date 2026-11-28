@@ -555,15 +555,13 @@ describe("a policy of the person's", () => {
     const permitted = place.work("ada", {
       commit: [
         ["==", ".promise", "A page proofread"],
+        // The parties whole: who they are, and which of them owes.
         [
-          "all",
+          "==",
           ".parties",
           [
-            "or",
-            [
-              ["==", ".mind", ada],
-              ["==", ".mind", bob],
-            ],
+            { mind: bob, role: "debtor", required: true },
+            { mind: ada, role: "creditor", required: true },
           ],
         ],
         ...cheap,
@@ -602,6 +600,33 @@ describe("a policy of the person's", () => {
       await expect(call(permitted, "oip_commit", { ...small, ...other }, SILENT)).rejects.toThrow(
         /^NOT SIGNED\./u,
       );
+    }
+    // The same deal with the roles turned round: Ada would owe the page, and pay for it too.
+    const turned = { ...small, debtors: ["me"], creditors: [bob] };
+    await expect(call(permitted, "oip_commit", turned, SILENT)).rejects.toThrow(/^NOT SIGNED\./u);
+    // A policy that names the two minds, and not which of them owes, has not spoken of that:
+    // neither way round is signed unasked.
+    const minds = place.work("ada", {
+      commit: [
+        ["==", ".promise", "A page proofread"],
+        [
+          "all",
+          ".parties",
+          [
+            "or",
+            [
+              ["==", ".mind", ada],
+              ["==", ".mind", bob],
+            ],
+          ],
+        ],
+        ...cheap,
+        ["==", ".terms.price.payer", ada],
+        ["==", ".terms.price.payee", bob],
+      ],
+    });
+    for (const either of [small, turned]) {
+      await expect(call(minds, "oip_commit", either, SILENT)).rejects.toThrow(/^NOT SIGNED\./u);
     }
     // A price limit does not limit what is promised: a policy of the price alone permits nothing.
     const loose = place.work("ada", { commit: cheap });

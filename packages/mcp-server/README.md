@@ -149,7 +149,7 @@ A Receipt is asked about in the same way, with what it says became of the record
 A file `policy.json` in the mind's directory says what need not be asked about. It is written in the policy language of a delegation (Layer 1, 11.3): a list of statements. A record is signed without a question only if both of these hold:
 
 - every statement holds for the record;
-- the policy **speaks of everything the record says**. For each member the record has, a statement selects it, something in it, or something it is in. For the terms and the price, that is asked of each of their members.
+- the policy **speaks of everything the record says**. For each thing the record says, down to each member of each party and each condition of the terms, a statement selects it, or something it is in. A statement about something in a member says nothing of the rest of that member: one that names each party's mind has not spoken of who owes, and one that names the first condition has not spoken of a second. A statement over a list (`all`) speaks, in each element, of what its own statement selects there.
 
 The second rule is there because a price limit does not limit a promise. A policy of "at most 50 USD" alone would sign a promise to hand over a car, priced at 1 USD. What your policy does not speak of, you are asked about.
 
@@ -160,14 +160,19 @@ The second rule is there because a price limit does not limit a promise. A polic
   "commit": [
     ["==", ".promise", "One page translated, Swahili to English."],
     [
-      "all",
+      "==",
       ".parties",
       [
-        "or",
-        [
-          ["==", ".mind", "did:oip:bciqaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],
-          ["==", ".mind", "did:oip:bciqbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]
-        ]
+        {
+          "mind": "did:oip:bciqbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "role": "debtor",
+          "required": true
+        },
+        {
+          "mind": "did:oip:bciqaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "role": "creditor",
+          "required": true
+        }
       ]
     ],
     ["==", ".terms.price.currency", "USD"],
@@ -190,7 +195,9 @@ The second rule is there because a price limit does not limit a promise. A polic
 }
 ```
 
-The first address is your mind's, and the second the other party's. With this policy one Commitment is signed without a question: that promise, between those two minds, at up to 50 USD, paid by you to them. So is a Receipt that reports progress on one record, and says nothing more. Anything else is asked about: another promise, a third party, another currency, a higher amount, no price at all, and a Commitment with a deadline, a condition or any other member the policy does not speak of.
+The address with `a` is your mind's, and the one with `b` the other party's. With this policy a Commitment is signed without a question where it is that promise, owed by them to you, at up to 50 USD, paid by you to them. A policy is asked of each record by itself: it permits any number of such Commitments, not one. So is a Receipt that reports progress on one record, and says nothing more. Anything else is asked about: another promise, the roles turned round, a third party, a member of a party that the policy does not give, another currency, a higher amount, no price at all, and a Commitment with a deadline, a condition or any other member the policy does not speak of.
+
+The parties are given whole, as the Commitment has them: debtors first and then creditors, each as `oip_commit` writes it. A statement that only names the minds would let the same two minds through with the roles turned round.
 
 A statement can speak of a member without limiting it. `["!=", ".promise", ""]` lets any promise through, and says that you mean it to.
 

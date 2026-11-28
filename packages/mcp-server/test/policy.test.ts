@@ -129,7 +129,7 @@ describe("what a policy speaks of", () => {
   ];
   const whole = [
     ["==", ".promise", "A page proofread"],
-    ["all", ".parties", ["!=", ".role", "witness"]],
+    ["==", ".parties", record.parties],
     ...price,
     ["==", ".terms.price.payer", ME],
     ["==", ".terms.price.payee", THEM],
@@ -167,14 +167,20 @@ describe("what a policy speaks of", () => {
     }
   });
 
-  it("is what a statement selects, something in it, or something it is in", () => {
+  it("is what a statement selects, or something it is in: what stands beside it in the same member is not spoken of", () => {
     // The whole of the terms, by one comparison: every member of them is spoken of.
     expect(unspoken([["==", ".terms", record.terms]], record)).toStrictEqual([
       ".parties",
       ".promise",
     ]);
-    // One party by its place speaks of the parties.
-    expect(unspoken([["==", ".parties[0].mind", THEM]], record)).not.toContain(".parties");
+    // One party's mind, by its place, is that and no more: not who owes, and not the other party.
+    expect(unspoken([["==", ".parties[0].mind", THEM]], record)).toStrictEqual([
+      ".parties[0].role",
+      ".parties[0].required",
+      ".parties[1]",
+      ".promise",
+      ".terms",
+    ]);
     // The record itself, by one comparison, is all of it.
     expect(unspoken([["==", ".", record]], record)).toStrictEqual([]);
     // Inside a connective a statement speaks as it does outside one.
@@ -183,7 +189,7 @@ describe("what a policy speaks of", () => {
       [
         "or",
         [
-          ["==", ".parties[1].mind", ME],
+          ["==", ".parties", record.parties],
           ["and", [["==", '["terms"]', record.terms]]],
         ],
       ],
@@ -194,5 +200,121 @@ describe("what a policy speaks of", () => {
     // What is the record's form and its signatures is not what it says.
     expect(unspoken(whole, { ...record, proof: [{}], oip: "1" })).toStrictEqual([]);
     expect(unspoken(whole, null)).toStrictEqual([]);
+    // Those names are the record's own at its top alone: inside the terms they are terms.
+    expect(
+      unspoken(whole, { ...record, terms: { ...record.terms, type: "gift", author: THEM } }),
+    ).toStrictEqual([".terms.type", ".terms.author"]);
+  });
+
+  it(`${clause("L0 2.2")} lets nothing through beside what a statement names: a second condition, a further term, another extension, another party`, () => {
+    const rest = [
+      ["==", ".promise", record.promise],
+      ["==", ".terms.price", record.terms.price],
+    ];
+    const parties = ["==", ".parties", record.parties];
+    for (const [statement, more, missed] of [
+      [
+        ["==", ".terms.conditions[0]", "Delivered as a PDF."],
+        {
+          terms: {
+            ...record.terms,
+            conditions: ["Delivered as a PDF.", "The creditor pays 9000 USD for each day late."],
+          },
+        },
+        [".terms.conditions[1]"],
+      ],
+      [
+        ["<=", ".terms.penalty.perDay", "5"],
+        {
+          terms: {
+            ...record.terms,
+            penalty: { perDay: "5", onSignature: "250000", currency: "USD" },
+          },
+        },
+        [".terms.penalty.onSignature", ".terms.penalty.currency"],
+      ],
+      [
+        ["==", '.ext["com.example.note"].text', "hello"],
+        { ext: { "com.example.note": { text: "hello" }, "com.example.autopay": { on: true } } },
+        ['.ext["com.example.autopay"]'],
+      ],
+    ] as const) {
+      const other = { ...record, ...more };
+      const policy = [...rest, parties, statement];
+      expect(unspoken(policy, other), missed.join()).toStrictEqual(missed);
+      expect(permits(policy, other), missed.join()).toBe(false);
+    }
+    // `any` says that there is one such party. It says nothing of the others, or of the
+    // rest of that one.
+    const one = [...rest, ["any", ".parties", ["==", ".mind", ME]]];
+    expect(unspoken(one, record)).toStrictEqual([
+      ".parties[0]",
+      ".parties[1].role",
+      ".parties[1].required",
+    ]);
+    // `all` speaks, in each party, of what its own statement selects: here the mind, and
+    // not who owes.
+    const minds = [
+      ...rest,
+      [
+        "all",
+        ".parties",
+        [
+          "or",
+          [
+            ["==", ".mind", ME],
+            ["==", ".mind", THEM],
+          ],
+        ],
+      ],
+    ];
+    expect(unspoken(minds, record)).toStrictEqual([
+      ".parties[0].role",
+      ".parties[0].required",
+      ".parties[1].role",
+      ".parties[1].required",
+    ]);
+    expect(permits(minds, record)).toBe(false);
+    // With every member of each party named, in each party, it speaks of them all.
+    const each = [
+      ...rest,
+      [
+        "all",
+        ".parties",
+        [
+          "and",
+          [
+            [
+              "or",
+              [
+                ["==", ".mind", ME],
+                ["==", ".mind", THEM],
+              ],
+            ],
+            ["!=", ".role", "witness"],
+            ["==", ".required", true],
+          ],
+        ],
+      ],
+    ];
+    expect(unspoken(each, record)).toStrictEqual([]);
+    // Of a branch of `or` that does not hold, nothing is taken as said.
+    const either = [
+      parties,
+      ["==", ".terms.price", record.terms.price],
+      [
+        "or",
+        [
+          ["==", ".promise", record.promise],
+          ["==", ".terms.deadline", "never"],
+        ],
+      ],
+    ];
+    const dated = { ...record, terms: { ...record.terms, deadline: "2031-02-01T00:00:00Z" } };
+    expect(unspoken(either, dated)).toStrictEqual([".terms.deadline"]);
+    // A list with nothing in it is spoken of by the quantifier over it.
+    expect(
+      unspoken([...rest, ["all", ".parties", ["==", ".mind", ME]]], { ...record, parties: [] }),
+    ).toStrictEqual([]);
   });
 });

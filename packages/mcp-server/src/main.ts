@@ -60,10 +60,13 @@ const HELP = [
   "about. A policy lets through only what it speaks of, member by member: a price limit",
   "alone permits nothing, since it says nothing of what is promised or to whom.",
   '  { "commit": [["==", ".promise", "One page translated."],',
-  '               ["all", ".parties", ["!=", ".role", "witness"]],',
+  '               ["==", ".parties", [{ "mind": "<them>", "role": "debtor", "required": true },',
+  '                                   { "mind": "<you>", "role": "creditor", "required": true }]],',
   '               ["==", ".terms.price.currency", "USD"], ["<=", ".terms.price.amount", "50"],',
-  '               ["==", ".terms.price.payer", "did:oip:..."],',
-  '               ["==", ".terms.price.payee", "did:oip:..."]] }',
+  '               ["==", ".terms.price.payer", "<you>"],',
+  '               ["==", ".terms.price.payee", "<them>"]] }',
+  "where <you> and <them> are addresses (did:oip:...). The parties are given whole: who owes",
+  "and who is owed is part of what the policy permits.",
   "",
 ].join("\n");
 

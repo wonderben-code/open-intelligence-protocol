@@ -215,7 +215,14 @@ describe.each<Era>(["legacy", "modern"])("an MCP host of the %s era", (era) => {
     const permitted = place.work("ada", {
       commit: [
         ["==", ".promise", "A chapter proofread"],
-        ["all", ".parties", ["!=", ".role", "witness"]],
+        [
+          "==",
+          ".parties",
+          [
+            { mind: bob, role: "debtor", required: true },
+            { mind: ada, role: "creditor", required: true },
+          ],
+        ],
         ["==", ".terms.price.currency", "USD"],
         ["<=", ".terms.price.amount", "5"],
         ["==", ".terms.price.payer", ada],

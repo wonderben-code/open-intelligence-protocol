@@ -474,6 +474,16 @@ export class Relay {
       this.#did.passed.push(id);
       return;
     }
+    if (before !== undefined && (before.ended !== undefined || before.settled !== undefined)) {
+      // The task had ended when the agent gave it for this message: a requester may answer a
+      // question of a task whose end is written down and not yet brought. The task is not
+      // followed anew. What it ended with would be gathered a second time, and a second
+      // Receipt signed for one task. What was written down is brought as it stands.
+      this.#arrivals.done(id);
+      this.#finishQuestion(packet.replyTo, question);
+      this.#did.passed.push(id);
+      return;
+    }
     const followed: Followed =
       before === undefined
         ? { ...about, since: formatTimestamp(this.#edges.clock.now()) }

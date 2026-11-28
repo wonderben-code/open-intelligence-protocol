@@ -1182,6 +1182,41 @@ describe("a pass that cannot do all of its work", () => {
     expect(await inbox()).toMatchObject([{ verb: "deliver", replyTo: request }]);
   });
 
+  it(`${clause("L0 1.4")} signs one Receipt for a task, though its requester answers a question of it after it has ended`, async () => {
+    await inbox();
+    const request = await send(bridged, "ask");
+    expect(await relay()).toMatchObject({ sent: [{ verb: "request" }], receipts: [], open: 1 });
+    const [question] = await inbox();
+    const task = lexis.last;
+    // The agent goes on by itself, and the task is completed. The pass that sees it stops
+    // once the agent was asked: what the task ended with is written down, and not brought.
+    task.status = { state: "TASK_STATE_COMPLETED" };
+    const cut = await relay(LEXIS, cutOffOnceAsked(lexis));
+    expect(cut).toMatchObject({ receipts: [], sent: [], open: 1 });
+    const kept = tasksOf(LEXIS).get(task.id) as {
+      ended?: object;
+      settled?: { receipt: JsonObject };
+    };
+    expect(kept.ended).toBeDefined();
+
+    // The requester answers the question it was asked before, and the agent gives the task.
+    const answer = await send(bridged, "German", { verb: "inform", replyTo: question?.id ?? "" });
+    const next = await relay();
+    expect(next).toMatchObject({ passed: [answer], failed: [], open: 0 });
+    // One Receipt, of what the task had ended with when the gateway first saw its end.
+    expect(next.receipts).toMatchObject([{ outcome: "fulfilled", about: request }]);
+    const after = tasksOf(LEXIS).get(task.id);
+    expect(after).toBeUndefined();
+    const brought = (await inbox()).filter(({ verb }) => verb === "deliver");
+    expect(brought).toHaveLength(1);
+    const receipt = receiptIn(brought[0]);
+    expect(contentId(receipt)).toBe(next.receipts[0]?.id);
+    if (kept.settled !== undefined) expect(receipt).toStrictEqual(kept.settled.receipt);
+    // And nothing more comes of it.
+    expect(await relay()).toStrictEqual({ ...NOTHING, open: 0 });
+    expect(await inbox()).toStrictEqual([]);
+  });
+
   it(`${clause("L0 1.4")} signs one Receipt for a task, whatever stops it: the next pass brings the one that was signed, and the agent's files are fetched once`, async () => {
     const request = await send(bridged, "sly-files");
     const urls = [0, 1, 2].map((n) => `${LEASE}?sly=${String(n)}`);

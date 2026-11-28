@@ -877,6 +877,9 @@ export async function example(
   // Of each party at once, with the logs fetched once: the firm is bound, and she is not yet.
   const bound = await amina.countsForEach(proposed, [lexis.address, amina.address]);
   output.push(`the firm and Amina, each: ${bound.join(", ")}`);
+  // Whose proof makes it count: the agent, who wrote it and is no party, acts for the firm.
+  const acts = await amina.actsFor(proposed, agent.address, lexis.address);
+  output.push(`its writer acts for the firm: ${String(acts)}`);
 
   // Amina reads it, and signs. Nothing of the record changes but its proofs.
   const accepted = await amina.cosign(proposed);
@@ -902,6 +905,7 @@ Amina's Intent is open
 the Commitment is proposed
 it binds the firm: true
 the firm and Amina, each: true, false
+its writer acts for the firm: true
 with her proof it is accepted
 and her Intent is satisfied
 the firm says it delivered: claimed-fulfilled

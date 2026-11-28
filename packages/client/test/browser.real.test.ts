@@ -215,6 +215,7 @@ describe.skipIf(CHROMIUM === undefined)("the client in a browser", () => {
       "the Commitment is proposed",
       "it binds the firm: true",
       "the firm and Amina, each: true, false",
+      "its writer acts for the firm: true",
       "with her proof it is accepted",
       "and her Intent is satisfied",
       "the firm says it delivered: claimed-fulfilled",

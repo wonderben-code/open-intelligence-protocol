@@ -95,7 +95,30 @@ COUNTER=$(oip find --want "count words" --get found.0.mind)
   ranked     1 by https://indexer.oip.localhost
 ```
 
-It is found as any mind is. Its profile and its first event say that it is bridged and by which gateway, and the gateway's feed says the same, so a program that asks the client library for the mind's assurance is answered `bridged` ([Layer 0](../../../spec/layer-0-bridge.md), 1.3).
+It is found as any mind is. Resolve it, and it says what it is:
+
+<!-- guide: run -->
+
+```sh
+oip resolve "$COUNTER"
+```
+
+<!-- guide: expect "which holds its keys and speaks for mcp at stdio:words" -->
+
+```text
+did:oip:bciqcpba…
+  kind       service
+  log        1 event
+  keys       1 to sign with, 1 to be sealed to
+  homes      https://host.oip.localhost
+  names      none
+  location   active, 2 endpoints
+  profile    word-counter, 1 capability
+  bridged    by did:oip:bciqgkal…, which holds its keys and speaks for mcp at stdio:words
+  resolvers  https://resolver.oip.localhost (1 event)
+```
+
+The line `bridged` is there because three things agree: the mind's first event names the gateway, its profile names an entry of the gateway's feed, and the gateway's feed has that entry ([Layer 0](../../../spec/layer-0-bridge.md), 1.3). A mind that names a gateway whose feed does not show it is said to say so, and no more.
 
 ## Ask for the tool
 

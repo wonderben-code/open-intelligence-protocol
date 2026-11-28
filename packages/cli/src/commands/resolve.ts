@@ -3,13 +3,31 @@
 
 import { writeFileSync } from "node:fs";
 
-import { Lookup } from "@oip/client";
+import { type Assured, Lookup } from "@oip/client";
 
-import { counted, lookupOptions, servicesOf } from "@oip/local";
+import { counted, lookupOptions, printable, servicesOf } from "@oip/local";
 
 import { type Command, has, one, UsageError } from "../command.ts";
 import { describe, described, lineageOf, row } from "./describe.ts";
 import { networkDirectory } from "./init.ts";
+
+/**
+ * What is said of a mind that a gateway is named for (Layer 0, 1.3). The
+ * protocol and the endpoint are the words of whoever made the mind.
+ */
+function assuredLines({ level, gateway, protocol, endpoint }: Assured): string[] {
+  if (level === "native") return [];
+  const system = `${printable(protocol ?? "a system it does not name")} at ${printable(endpoint ?? "no place it names")}`;
+  const by = gateway ?? "a gateway it does not name";
+  return [
+    level === "bridged"
+      ? row("bridged", `by ${by}, which holds its keys and speaks for ${system}`)
+      : row(
+          "bridged",
+          `it says so, by ${by}, for ${system}. That gateway's feed does not show it: nothing is shown`,
+        ),
+  ];
+}
 
 export const resolve: Command = {
   name: "resolve",
@@ -38,6 +56,8 @@ export const resolve: Command = {
   notes: [
     "The resolvers asked are those of this directory's mind. What they serve is verified here,",
     "every event of it: a resolver is trusted for when it first saw an event, and for nothing else.",
+    "A mind that a gateway holds the keys of is said to be bridged, where the gateway's own feed",
+    "shows it. Where no gateway is named, nothing is said: none has said that it acts for the mind.",
   ],
   example: "oip resolve did:oip:bciqexample --aliases",
   async run(context, given) {
@@ -52,6 +72,7 @@ export const resolve: Command = {
     const lookup = new Lookup(lookupOptions(context, config));
     const resolved = await lookup.resolve(address);
     const parents = await lineageOf(lookup, resolved);
+    const assured = await lookup.assurance(address);
     const checks = has(given, "aliases") ? (await lookup.aliases(address)).checks : undefined;
     const out = one(given, "out");
     if (out !== undefined) {
@@ -69,6 +90,7 @@ export const resolve: Command = {
     return {
       lines: [
         ...describe(resolved, parents),
+        ...assuredLines(assured),
         ...(checks ?? []).map((check) =>
           row(
             "name",
@@ -88,6 +110,7 @@ export const resolve: Command = {
       json: {
         ...described(resolved, parents),
         ...(checks === undefined ? {} : { aliases: checks }),
+        assurance: assured,
         did: resolved.did,
         sources: resolved.sources,
       },

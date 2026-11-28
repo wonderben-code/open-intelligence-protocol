@@ -4,6 +4,10 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { Mind } from "@oip/client";
+import { Keystore } from "@oip/keystore";
+import { fileStorage } from "@oip/keystore/node";
+import { Home, lockOf, optionsOf, withBridged } from "@oip/local";
 import { clause } from "@oip/testkit";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -246,12 +250,65 @@ describe("oip resolve", () => {
       children: [],
       participant: { name: "Ada" },
       location: { status: "active" },
+      // No gateway is named for it, and nothing is said of one.
+      assurance: { level: "native" },
       did: { didDocument: { id: address } },
       sources: [{ resolver: LOCAL.resolver, events: 1 }],
     });
+    expect(resolved.out).not.toContain("bridged");
     // From a mind's directory, the resolvers asked are that mind's.
     const fromBob = await place.oip(["resolve", address, "--dir", bob, "--json"]);
     expect(fromBob.json()).toStrictEqual(asJson);
+  });
+
+  it(`${clause("L0 1.3")} says of a mind a gateway holds that it is bridged, and by whom, where the gateway's feed shows it`, async () => {
+    const gateway = place.dir("gateway");
+    expect((await place.oip(["init", "--local", "--kind", "service", "--dir", gateway])).code).toBe(
+      0,
+    );
+    const system = { protocol: "mcp", endpoint: `stdio:words${String.fromCodePoint(0x1b)}[2J` };
+    const bridged = await withBridged(
+      place.context(gateway),
+      place.dir("bridged"),
+      system,
+      async ({ mind, block }) => {
+        await mind.publishProfile({ name: "Words", ext: { "oip.bridge": { ...block } } });
+        return mind.address;
+      },
+    );
+    const by = await mindOf(gateway);
+    const resolved = await place.oip(["resolve", bridged, "--local"]);
+    expect(resolved.code).toBe(0);
+    // The endpoint is the word of whoever made the mind: it is shown, and not obeyed.
+    expect(resolved.out).toContain(
+      `  bridged    by ${by}, which holds its keys and speaks for mcp at stdio:words\\u001b[2J\n`,
+    );
+    expect((await place.oip(["resolve", bridged, "--local", "--json"])).json()).toMatchObject({
+      assurance: { level: "bridged", gateway: by, ...system },
+    });
+
+    // A mind that names a gateway which has attested nothing is not shown to be bridged.
+    const where = place.context(place.dir("claims"));
+    const config = new Home(gateway).read();
+    const home = new Home(where.dir);
+    const lock = await lockOf(where, config.lock, true);
+    const keystore = await Keystore.create({ storage: fileStorage(home.keys), locks: lock });
+    home.write(config);
+    const claiming = await Mind.create(optionsOf(where, home, config, keystore, lock), {
+      kind: "service",
+      homes: [LOCAL.host],
+      ext: {
+        "oip.bridge": { ...system, endpoint: "stdio:other", gateway: by, assurance: "bridged" },
+      },
+    });
+    claiming.close();
+    const claimed = await place.oip(["resolve", claiming.address, "--local"]);
+    expect(claimed.out).toContain(
+      `  bridged    it says so, by ${by}, for mcp at stdio:other. That gateway's feed does not show it: nothing is shown\n`,
+    );
+    expect(
+      (await place.oip(["resolve", claiming.address, "--local", "--json"])).json(),
+    ).toMatchObject({ assurance: { level: "claimed", gateway: by } });
   });
 
   it(`${clause("L1 5.3")} checks the other names a mind lists, when asked to`, async () => {

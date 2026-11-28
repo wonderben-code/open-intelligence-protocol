@@ -324,18 +324,24 @@ describe.concurrent("a resolver with a fault fails the checks that the fault bre
     const report = await against(open, {
       answer: async (asked, response) => {
         if (!asked.path.startsWith("/oip/v1/stream")) return undefined;
-        // What comes within a moment, and then the end.
+        // What it holds, however long the first of it takes to come, and then the end: once
+        // nothing more has come for a moment. A machine that is busy is slow to begin, and a
+        // stream cut before it began would tell another fault than this one.
         const reader = response.body?.getReader();
         const chunks: Uint8Array[] = [];
         for (;;) {
-          const chunk = await Promise.race([
-            reader?.read(),
-            new Promise<undefined>((resolve) => {
-              setTimeout(() => {
-                resolve(undefined);
-              }, 150);
-            }),
-          ]);
+          const read = reader?.read();
+          const chunk =
+            chunks.length === 0
+              ? await read
+              : await Promise.race([
+                  read,
+                  new Promise<undefined>((resolve) => {
+                    setTimeout(() => {
+                      resolve(undefined);
+                    }, 150);
+                  }),
+                ]);
           if (chunk === undefined || chunk.done) break;
           chunks.push(chunk.value as Uint8Array);
         }

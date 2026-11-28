@@ -4576,12 +4576,14 @@ def build():
                 "expect": "claimed"})
 
     def bridged_by(label, named, created, capability_ext="oip.mcp",
-                   names=None, entry_ext=None):
+                   names=None, entry_ext=None, own_entry=False):
         """A second mind the gateway attests, whose genesis names `named`
         as its gateway: its log, the gateway's entry and its profile.
         With `names`, the profile names that entry in place of the
         gateway's entry for this mind, and the gateway has none for it.
-        With `entry_ext`, the gateway's entry has that `ext`."""
+        With `entry_ext`, the gateway's entry has that `ext`. With
+        `own_entry`, the entry is the first of the mind's own feed, which
+        the gateway has signed as well."""
         c0, c1, op = k(f"{label}-control-0"), k(f"{label}-control-1"), \
             k(f"{label}-ops")
         gen = key_controlled_genesis(
@@ -4589,14 +4591,25 @@ def build():
             extra={"ext": {"oip.bridge": {**bridge_block,
                                           "gateway": named}}})
         mind = did(content_id(gen))
-        entry = signed({"oip": OIP_VERSION, "type": "Entry",
-                        "author": gateway, "seq": 1,
-                        "prev": content_id(gw_entry),
-                        "created": f"2026-10-30T08:{created}:20Z",
-                        "object": content_id(gen), "objectType": "Genesis",
-                        "proofs": [proof_digest(p) for p in gen["proof"]],
-                        **({} if entry_ext is None else {"ext": entry_ext})},
-                       gw_op, gw_vm)
+        if own_entry:
+            doc = {"oip": OIP_VERSION, "type": "Entry", "author": mind,
+                   "seq": 0, "created": f"2026-10-30T08:{created}:20Z",
+                   "object": content_id(gen), "objectType": "Genesis",
+                   "proofs": [proof_digest(p) for p in gen["proof"]]}
+            entry = sign(doc, *[create_proof(doc, key, vm, "assertionMethod",
+                                             doc["created"])
+                                for key, vm in ((op, op_vm(mind, gen, op.mk)),
+                                                (gw_op, gw_vm))])
+        else:
+            entry = signed({
+                "oip": OIP_VERSION, "type": "Entry",
+                "author": gateway, "seq": 1,
+                "prev": content_id(gw_entry),
+                "created": f"2026-10-30T08:{created}:20Z",
+                "object": content_id(gen), "objectType": "Genesis",
+                "proofs": [proof_digest(p) for p in gen["proof"]],
+                **({} if entry_ext is None else {"ext": entry_ext})},
+                gw_op, gw_vm)
         profile = signed({
             "oip": OIP_VERSION, "type": "Participant", "author": mind,
             "created": f"2026-10-30T08:{created}:40Z",
@@ -4650,6 +4663,18 @@ def build():
                 "kind": "assurance",
                 **bridged_by("bridged-loose", gateway, "54",
                              entry_ext={"mcp": {}}),
+                "expect": "claimed"})
+    neg.append({"name": "bridge-entry-of-another-author",
+                "reason": "The entry the profile names is for the genesis "
+                          "of the mind, and the gateway signed it: it counts "
+                          "for the gateway (Layer 2, 7.1). But it is the "
+                          "first entry of the mind's own feed, which the "
+                          "gateway signed as well. An attestation is an "
+                          "entry of the gateway's feed, by the gateway "
+                          "(Layer 0, 1.2, 1.3): `claimed`.",
+                "kind": "assurance",
+                **bridged_by("bridged-self-listed", gateway, "56",
+                             own_entry=True),
                 "expect": "claimed"})
     bad_sig("duplicity-unresolved",
             "Evidence cannot separate the two events at position 1 of "
@@ -5855,6 +5880,8 @@ def build():
             **bridged_by("bridged-borrowing", gateway, "52"))
     control("bridge-entry-not-well-formed", expect="bridged",
             **bridged_by("bridged-loose", gateway, "54"))
+    control("bridge-entry-of-another-author", expect="bridged",
+            **bridged_by("bridged-self-listed", gateway, "56"))
     control("event-proof-dated-after-the-evidence",
             log=[o_gen, update_proved_at("2026-10-30T10:05:00Z")])
     control("event-evaluated-after-it-expires",

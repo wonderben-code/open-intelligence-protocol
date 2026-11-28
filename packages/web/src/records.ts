@@ -27,6 +27,7 @@ export interface WebRecords extends RecordView {
 
 /** What a question of Layer 2 is asked with: the logs, the evidence and the records held. */
 export interface WebContext extends DelegationContext {
+  /** The records held: those delegation asks for, and those status asks for. */
   readonly records: WebRecords;
 }
 
@@ -125,26 +126,32 @@ export class WebRecordSet implements WebRecords {
     return added;
   }
 
+  /** The record with this content ID, with every proof on it that verified, if one is held. */
   record(id: string): JudgedRecord | undefined {
     return this.#records.record(id);
   }
 
+  /** Layer 1, 11.5: the `Revocation` records held whose `revokes` names this content ID. */
   revocationsOf(id: string): readonly JudgedRecord[] {
     return this.#records.revocationsOf(id);
   }
 
+  /** Layer 2, 6.2: the `Collective` records held whose `author` is this mind. */
   chartersOf(mind: string): readonly JudgedRecord[] {
     return this.#records.chartersOf(mind);
   }
 
+  /** The records held whose `supersedes` names this content ID. */
   supersedersOf(id: string): readonly JudgedRecord[] {
     return this.#listed(this.#superseders.get(id));
   }
 
+  /** The Commitments held that list this content ID in `resolves`. */
   resolversOf(id: string): readonly JudgedRecord[] {
     return this.#listed(this.#resolvers.get(id));
   }
 
+  /** The Receipts held whose `about` names this content ID. */
   receiptsAbout(id: string): readonly JudgedRecord[] {
     return this.#listed(this.#receipts.get(id));
   }

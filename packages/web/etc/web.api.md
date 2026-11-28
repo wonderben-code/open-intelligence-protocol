@@ -85,7 +85,6 @@ export function status(judged: JudgedRecord, at: Instant, context: WebContext): 
 
 // @public
 export interface WebContext extends DelegationContext {
-    // (undocumented)
     readonly records: WebRecords;
 }
 
@@ -100,17 +99,11 @@ export interface WebRecords extends RecordView {
 export class WebRecordSet implements WebRecords {
     constructor(options?: JudgeOptions);
     add(record: unknown): Validation<string>;
-    // (undocumented)
     chartersOf(mind: string): readonly JudgedRecord[];
-    // (undocumented)
     receiptsAbout(id: string): readonly JudgedRecord[];
-    // (undocumented)
     record(id: string): JudgedRecord | undefined;
-    // (undocumented)
     resolversOf(id: string): readonly JudgedRecord[];
-    // (undocumented)
     revocationsOf(id: string): readonly JudgedRecord[];
-    // (undocumented)
     supersedersOf(id: string): readonly JudgedRecord[];
 }
 

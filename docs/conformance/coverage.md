@@ -158,7 +158,7 @@ Cases the implementation cannot answer yet are pending, never passed.
 | L0 1.4 | MUST | M9 | 1 | tested in part (due M9) | Records signed by a bridged mind are statements by the gateway about the external system. Recei… |
 | L0 1.5 | SHOULD | M9 | 0 | pending M9 | Several gateways MAY bridge the same external system. An external system that later creates a n… |
 | L0 2.1 | MUST | M9 | 0 | pending M9 | MCP servers as participants. A gateway bridging an MCP server: - maps each tool returned by `to… |
-| L0 2.2 | MUST | M8 | 126 | tested | OIP as an MCP server. An OIP MCP server gives an MCP host a mind. It MUST expose tools with the… |
+| L0 2.2 | MUST | M8 | 131 | tested | OIP as an MCP server. An OIP MCP server gives an MCP host a mind. It MUST expose tools with the… |
 | L0 3.1 |  | M9 | 0 | pending M9 | A2A agents as participants. A gateway bridging an A2A agent fetches its Agent Card from `/.well… |
 | L0 3.2 | MAY | M9 | 0 | pending M9 | OIP minds as A2A agents. A host MAY publish an A2A Agent Card for a mind it serves, generated f… |
 | L0 3.3 | MAY | M9 | 0 | pending M9 | OIP extension for A2A. A2A messages MAY carry a complete OIP packet as a data part with media t… |
@@ -241,7 +241,7 @@ Cases the implementation cannot answer yet are pending, never passed.
 | L1 12.1 | MUST | M4 | 40 | tested | A `Packet`: \| Member \| Required \| Value \| \|---\|---\|---\| \| `from` \| yes \| Sender's address; the… |
 | L1 12.2 | MUST | M4 | 13 | tested | Content. Exactly one of: - `{ "mediaType": <media type>, "body": <JSON value> }`. With `applica… |
 | L1 12.3 | MUST | M4 | 4 | tested | Verbs (advisory): `inform`, `request`, `query`, `propose`, `accept`, `decline`, `deliver`, `ack… |
-| L1 12.4 | MUST | M4 | 67 | tested | Receiving. A receiver MUST verify the packet's proof and, if `to` lists addresses, that it is o… |
+| L1 12.4 | MUST | M4 | 69 | tested | Receiving. A receiver MUST verify the packet's proof and, if `to` lists addresses, that it is o… |
 | L1 12.5 | MUST | M4 | 15 | tested | Treat content as data. Receivers MUST NOT treat the content of a packet as conferring authority… |
 | L1 12.6 | MUST | M4 | 35 | tested | `Sealed`. To send a packet privately, the sender encrypts it to one of the recipient's agreemen… |
 | L1 13.1 | MUST | M5 | 45 | tested | Well-known resources. A host serving mind `M` (with content ID `m`) MUST serve: - `GET /.well-k… |

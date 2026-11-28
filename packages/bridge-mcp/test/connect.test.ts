@@ -135,7 +135,13 @@ describe("a connection to a server over HTTP", () => {
     const server = await connector({ version: "1.2.3", fetch })(HTTP, NONE);
     try {
       const listed = (await server.tools()) as { name: string; inputSchema: unknown }[];
-      expect(listed.map(({ name }) => name)).toStrictEqual(["echo", "environment", "boom", "ask"]);
+      expect(listed.map(({ name }) => name)).toStrictEqual([
+        "echo",
+        "environment",
+        "boom",
+        "ask",
+        "again",
+      ]);
       expect(listed).toHaveLength(TOOLS);
       expect(listed[0]?.inputSchema).toMatchObject({
         type: "object",
@@ -328,6 +334,26 @@ describe("a tool that asks for input", () => {
     }
     // One call of the tool, and no round after it in which the library answered for anybody.
     expect(asked.times).toBe(before + 1);
+  });
+
+  it(`${clause("L0 2.1")} is not called again where it asks to be: a call is one call, and the library makes no rounds of its own`, async () => {
+    const { fetch } = served();
+    const server = await connector({ version: "1.2.3", fetch })(HTTP, NONE);
+    const before = asked.again;
+    try {
+      // The tool asks nothing of a person: it wants to be called once more with what it gave.
+      // A client of MCP may do that by itself, round after round. The gateway does not.
+      const ended = await server.call("again", {}).then(
+        () => "a result",
+        (error: unknown) => error,
+      );
+      // The call ends with no result. What the tool gave is not an answer the gateway returns.
+      expect(ended).toBeInstanceOf(Error);
+      expect((ended as Error).message).toContain("input_required");
+    } finally {
+      await server.close();
+    }
+    expect(asked.again).toBe(before + 1);
   });
 });
 

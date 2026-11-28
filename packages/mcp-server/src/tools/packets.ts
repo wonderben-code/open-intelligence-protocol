@@ -339,8 +339,10 @@ export const inbox: Tool = {
     "reads one packet whole, and where it is too long for one result, `at` reads its text " +
     "on, a piece at a time. `all` lists kept packets again, newest first, and `before` goes " +
     "further back. A result may have `theCallBefore`: the IDs of the packets that the reading " +
-    "before this one showed, in this conversation or an earlier one. They are not new. Read " +
-    "them by `packet` only if that result never reached you or the user.",
+    "before this one showed, in this conversation or an earlier one. They are not new. If " +
+    "that result reached you, do nothing with them. If this is your first reading in this " +
+    "conversation, you cannot know: tell the user how many packets an earlier reading " +
+    "showed, and read them by `packet` if the user wants them.",
   input: objectOf({
     all: flagOf(
       "List the packets that are kept, shown before or not, newest first. Default: false.",

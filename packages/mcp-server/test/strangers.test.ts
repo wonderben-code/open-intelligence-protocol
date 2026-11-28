@@ -10,7 +10,7 @@
  * the reviewer reproduced it.
  */
 
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { carried, type Fetch } from "@oip/client";
@@ -1070,6 +1070,16 @@ describe("a mailbox that a stranger fills", () => {
     const third = await call(adas, "oip_inbox", { limit });
     expect(list(third["packets"])[0]).toMatchObject({ from: theirs[5] });
     expect(texts(third["packets"])[0]).toBe("sender-5 says 1");
+    // Listing what is kept again is nobody's turn. The newest of all is the late one's, which
+    // was shown a call ago: its sender is not taken to have been shown by this call.
+    const turns = (): unknown =>
+      (JSON.parse(readFileSync(join(place.where("ada").dir, READINGS_FILE), "utf8")) as JsonObject)[
+        "turns"
+      ];
+    const before = turns();
+    const again = await call(adas, "oip_inbox", { all: true, limit: 1 });
+    expect(list(again["packets"]).map((one) => one["from"])).toStrictEqual([late]);
+    expect(turns()).toStrictEqual(before);
     // Every packet is shown, and each once.
     const seen = [...ids(first["packets"]), ...ids(second["packets"]), ...ids(third["packets"])];
     for (let calls = 0; calls < 5; calls += 1) {

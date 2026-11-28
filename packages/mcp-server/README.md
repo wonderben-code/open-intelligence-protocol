@@ -232,14 +232,14 @@ export function serve(machine: Machine): { close(): Promise<void> } {
 
 ## What it exports
 
-| Export                                                              |                                                                                                                      |
-| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `main`, `Host`, `Serve`                                             | The program `oip-mcp`: its arguments, and the process it runs in                                                     |
-| `serverFactory`, `ServerOptions`, `NAME`, `VERSION`, `INSTRUCTIONS` | Makes the MCP servers for a mind, and what a server tells a host of itself                                           |
-| `Work`, `Reading`                                                   | The work for the mind of one directory: opened for each call, one call at a time                                     |
-| `TOOLS`, `Tool`, `Given`, `Said`, `Question`, `Confirming`          | The nine tools, and what a tool is apart from MCP: its arguments, its answer, and how it asks the person             |
-| `readPolicy`, `permits`, `unspoken`, `Policy`, `POLICY_FILE`        | What the person has said may be signed unasked, and what a record says that a policy does not speak of               |
-| `commitmentQuestion`, `receiptQuestion`, `Asking`, `ANSWER_SECONDS` | The question the person is asked, written from the record, or why none can be put, and how long an answer may take   |
-| `untrusted`, `safe`, `Untrusted`, `NOTICE`, `room`, `Room`          | Marks another mind's data as such, and makes a copy that is safe to show, within the room a result has for such data |
-| `MAX_TEXT`, `MAX_NAME`, `MAX_VALUES`, `MAX_DEPTH`, `MAX_CHARACTERS` | How much of another mind's data is shown: of one text, one name, one structure, and in one result                    |
-| `MAX_WORDS`, `MAX_VALUE`, `MAX_LABEL`, `MAX_QUESTION`               | How much a question shows: of a promise, of any other member, of a role or a currency, and in all                    |
+| Export                                                                                 |                                                                                                                                                                  |
+| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `main`, `Host`, `Serve`                                                                | The program `oip-mcp`: its arguments, and the process it runs in                                                                                                 |
+| `serverFactory`, `ServerOptions`, `NAME`, `VERSION`, `INSTRUCTIONS`                    | Makes the MCP servers for a mind, and what a server tells a host of itself                                                                                       |
+| `Work`, `Reading`                                                                      | The work for the mind of one directory: opened for each call, one call at a time                                                                                 |
+| `TOOLS`, `Tool`, `Given`, `Said`, `Question`, `Confirming`                             | The nine tools, and what a tool is apart from MCP: its arguments, its answer, and how it asks the person                                                         |
+| `readPolicy`, `permits`, `unspoken`, `Policy`, `POLICY_FILE`                           | What the person has said may be signed unasked, and what a record says that a policy does not speak of                                                           |
+| `commitmentQuestion`, `receiptQuestion`, `Asking`, `ANSWER_SECONDS`                    | The question the person is asked, written from the record, or why none can be put, and how long an answer may take                                               |
+| `untrusted`, `safe`, `Untrusted`, `NOTICE`, `room`, `Room`                             | Marks another mind's data as such, and makes a copy that is safe to show, within the room a result has for such data                                             |
+| `MAX_TEXT`, `MAX_NAME`, `MAX_VALUES`, `MAX_DEPTH`, `MAX_CHARACTERS`, `Limits`, `WHOLE` | How much of another mind's data is shown: of one text, one name, one structure, and in one result. `WHOLE` is what is shown of one packet that is read by its ID |
+| `MAX_WORDS`, `MAX_VALUE`, `MAX_LABEL`, `MAX_QUESTION`                                  | How much a question shows: of a promise, of any other member, of a role or a currency, and in all                                                                |

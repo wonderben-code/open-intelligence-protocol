@@ -285,6 +285,7 @@ describe("the README", () => {
         "Confirming",
         "Given",
         "Host",
+        "Limits",
         "Policy",
         "Question",
         "Reading",

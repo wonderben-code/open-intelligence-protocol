@@ -51,6 +51,16 @@ export interface Host {
 export const INSTRUCTIONS: string;
 
 // @public
+export interface Limits {
+    // (undocumented)
+    readonly depth: number;
+    // (undocumented)
+    readonly text: number;
+    // (undocumented)
+    readonly values: number;
+}
+
+// @public
 export function main(argv: readonly string[], host: Host, serve?: Serve): number | undefined;
 
 // @public
@@ -128,7 +138,7 @@ export interface Room {
 export const room: (characters?: number) => Room;
 
 // @public
-export function safe(value: unknown, within?: Room): JsonValue;
+export function safe(value: unknown, within?: Room, limits?: Limits): JsonValue;
 
 // @public
 export type Said = {
@@ -176,14 +186,18 @@ export interface Untrusted {
 }
 
 // @public
-export function untrusted(value: unknown, within?: Room): Untrusted;
+export function untrusted(value: unknown, within?: Room, limits?: Limits): Untrusted;
 
 // @public
 export const VERSION = "0.0.0";
 
 // @public
+export const WHOLE: Limits;
+
+// @public
 export class Work {
     constructor(where: Where, policy: Policy);
+    readonly lastShown: string[];
     readonly policy: Policy;
     reading<T>(piece: (reading: Reading) => Promise<T>): Promise<T>;
     signing<T>(piece: (opened: Opened) => Promise<T>): Promise<T>;

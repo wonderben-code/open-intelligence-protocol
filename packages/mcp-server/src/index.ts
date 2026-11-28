@@ -39,6 +39,7 @@ export { INSTRUCTIONS, NAME, serverFactory, type ServerOptions, VERSION } from "
 export type { Confirming, Question, Said, Tool } from "./tool.ts";
 export { TOOLS } from "./tools/index.ts";
 export {
+  type Limits,
   MAX_CHARACTERS,
   MAX_DEPTH,
   MAX_NAME,
@@ -50,5 +51,6 @@ export {
   safe,
   type Untrusted,
   untrusted,
+  WHOLE,
 } from "./untrusted.ts";
 export { type Reading, Work } from "./work.ts";

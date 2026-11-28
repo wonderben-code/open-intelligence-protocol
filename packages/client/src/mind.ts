@@ -1332,6 +1332,18 @@ export class Mind {
   }
 
   /**
+   * For each of several minds, whether a record counts for it, as
+   * `countsFor` says of one. The logs of the minds the record names are
+   * fetched once for all of them: asking of each party of a Commitment in
+   * turn would fetch every log once for each party.
+   *
+   * @returns An answer for each mind, in the order given.
+   */
+  countsForEach(record: unknown, minds: readonly string[]): Promise<boolean[]> {
+    return this.#dealings.countsForEach(record, minds);
+  }
+
+  /**
    * The status of an Intent, an Offer, a Commitment or a charter (Layer 2,
    * Section 8), from the records the mind holds and the present time.
    * Another verifier, holding other records, may compute another.

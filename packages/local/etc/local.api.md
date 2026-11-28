@@ -34,6 +34,9 @@ export class Arrivals {
 export function asciiJson(words: string): string;
 
 // @public
+export function asciiJson(words: string): string;
+
+// @public
 export function backupLockOf(context: Where, fresh: boolean): Promise<Lock>;
 
 // @public

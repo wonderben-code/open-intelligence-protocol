@@ -1032,6 +1032,9 @@ export async function example(
   await pass(agent, amina, proposed);
   output.push(`the Commitment is ${await amina.statusOf(proposed)}`);
   output.push(`it binds the firm: ${String(await amina.countsFor(proposed, lexis.address))}`);
+  // Of each party at once, with the logs fetched once: the firm is bound, and she is not yet.
+  const bound = await amina.countsForEach(proposed, [lexis.address, amina.address]);
+  output.push(`the firm and Amina, each: ${bound.join(", ")}`);
 
   // Amina reads it, and signs. Nothing of the record changes but its proofs.
   const accepted = await amina.cosign(proposed);
@@ -1056,6 +1059,7 @@ It gives:
 Amina's Intent is open
 the Commitment is proposed
 it binds the firm: true
+the firm and Amina, each: true, false
 with her proof it is accepted
 and her Intent is satisfied
 the firm says it delivered: claimed-fulfilled

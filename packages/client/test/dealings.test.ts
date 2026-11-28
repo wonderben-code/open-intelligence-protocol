@@ -149,6 +149,19 @@ describe("the scenario of the papers, through the client", () => {
     world.clock.at = at(1120);
     expect(await amina.countsFor(proposed, lexis.address)).toBe(true);
     expect(await amina.countsFor(proposed)).toBe(false);
+    // Asked of several minds at once, it says of each what it says of one, and fetches the logs
+    // of the minds the record names once for all of them, not once for each.
+    const one = world.asked.length;
+    await amina.countsFor(proposed, lexis.address);
+    const forOne = world.asked.length - one;
+    const several = [lexis.address, amina.address, agent.address, lexis.address];
+    // The firm by its agent's proof, not Amina, and the agent that signed it.
+    expect(await amina.countsForEach(proposed, several)).toStrictEqual([true, false, true, true]);
+    expect(world.asked.length - one - forOne).toBe(forOne);
+    for (const mind of several) {
+      expect(await amina.countsFor(proposed, mind)).toBe(mind !== amina.address);
+    }
+    expect(await amina.countsForEach(proposed, [])).toStrictEqual([]);
     const accepted = await amina.cosign(proposed);
     expect(contentId(accepted)).toBe(contentId(proposed));
     expect(accepted.proof).toHaveLength(2);

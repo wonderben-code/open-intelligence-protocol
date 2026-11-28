@@ -16,7 +16,8 @@ import {
   safe,
   untrusted,
 } from "../src/index.ts";
-import { shown } from "../src/untrusted.ts";
+import { besides, MAX_ONE_PACKET, MIN_SHARE } from "../src/tools/packets.ts";
+import { MAX_CHARACTERS, room, shown } from "../src/untrusted.ts";
 
 /** A character by its code point: the source of a test holds none that a reader would trip on. */
 const char = (code: number): string => String.fromCodePoint(code);
@@ -51,6 +52,11 @@ describe(`${clause("L0 2.2")} what another mind wrote`, () => {
       `one${char(0x0a)}two${B}u001b[2J${B}u202ethree${B}u0007${B}u000d${B}u2028`,
     );
     expect(acted(shown(hostile))).toBe(false);
+    // And every mark that shows nothing of its own: a text spelt in variation selectors is
+    // one a person does not see and a model reads.
+    expect(shown(`plain${char(0xfe0f)}${char(0xe0100)}${char(0x34f)}text`)).toBe(
+      `plain${B}ufe0f${B}udb40${B}udd00${B}u034ftext`,
+    );
   });
 
   it("is cut where it is long, with how much is missing", () => {
@@ -70,12 +76,34 @@ describe(`${clause("L0 2.2")} what another mind wrote`, () => {
     expect(Object.keys(long)).toStrictEqual([
       `${"n".repeat(MAX_NAME)} … [5 more characters, not shown]`,
     ]);
-    // Two names that are cut to the same: the first is kept, and nothing is thrown.
-    const twins = safe({
-      [`${"n".repeat(MAX_NAME)}a`]: "first",
-      [`${"n".repeat(MAX_NAME)}b`]: "second",
-    }) as Record<string, unknown>;
-    expect(Object.values(twins)).toStrictEqual(["first"]);
+    // Two names that are cut to the same are two members still: the second is kept under a
+    // name that says so, and nothing is left out unsaid.
+    const cut = `${"n".repeat(MAX_NAME)} … [1 more characters, not shown]`;
+    expect(
+      safe({
+        [`${"n".repeat(MAX_NAME)}a`]: "first",
+        [`${"n".repeat(MAX_NAME)}b`]: "second",
+        [`${"n".repeat(MAX_NAME)}c`]: "third",
+      }),
+    ).toStrictEqual({
+      [cut]: "first",
+      [`${cut} [another member, whose name is shown alike: 2]`]: "second",
+      [`${cut} [another member, whose name is shown alike: 3]`]: "third",
+    });
+    // So are a name that ends in a character that is shown as its escape, and one that ends
+    // in the letters of that escape.
+    expect(
+      safe({
+        [`penalty${B}u202e`]: "harmless",
+        [`penalty${char(0x202e)}`]: "THE DEBTOR PAYS 9000 USD A DAY",
+        x: 1,
+      }),
+    ).toStrictEqual({
+      [`penalty${B}u202e`]: "harmless",
+      [`penalty${B}u202e [another member, whose name is shown alike: 2]`]:
+        "THE DEBTOR PAYS 9000 USD A DAY",
+      x: 1,
+    });
   });
 
   it("is JSON whatever it was: what JSON has no word for is null, and a great number is its digits", () => {
@@ -137,6 +165,133 @@ describe(`${clause("L0 2.2")} what another mind wrote`, () => {
       }),
       { numRuns: 300 },
     );
+  });
+
+  it("has room for so much in one result, counted as it is written there: what is beyond is said to be left out", () => {
+    // A character that is shown as six, and that a result's JSON writes as seven. Four
+    // thousand of them are 28,000 characters of a result.
+    const wall = String.fromCodePoint(0x85).repeat(4000);
+    const within = room(30_000);
+    const first = safe({ a: wall, b: wall, c: wall, d: [wall, wall] }, within) as Record<
+      string,
+      unknown
+    >;
+    expect(within.characters).toBe(0);
+    expect(String(first["a"])).toHaveLength(24_000);
+    // The second is cut where the room ends, between two escapes and never through one.
+    expect(String(first["b"])).toMatch(/^(?:\\u0085)+ … \[more, not shown\]$/u);
+    expect(String(first["b"]).length).toBeLessThan(2000);
+    // And nothing after it is begun.
+    expect(first["c"]).toBeUndefined();
+    expect(first["…"]).toBe("[more, not shown]");
+    // What is written of the copy is no more than the room, and the note that says so.
+    expect(JSON.stringify(first, null, 2).length).toBeLessThan(30_000 + 50);
+    // The same room serves every copy of one result: once it is spent, a text is not shown.
+    expect(safe("more", within)).toBe("[more, not shown]");
+    expect(safe(["more"], within)).toStrictEqual(["[more, not shown]"]);
+    expect(untrusted({ more: 1 }, within)).toStrictEqual({
+      untrusted: { "…": "[more, not shown]" },
+    });
+    // The names of members are counted too, and what is no text.
+    const names = room(40);
+    expect(safe({ abcdefgh: 1, ijklmnop: 2 }, names)).toStrictEqual({
+      abcdefgh: 1,
+      "…": "[more, not shown]",
+    });
+    expect(names.characters).toBeLessThanOrEqual(0);
+    // A copy of its own has the room of a result.
+    expect(room().characters).toBe(MAX_CHARACTERS);
+    expect(String((safe([wall, wall, wall, wall]) as string[])[2])).toContain("[more, not shown]");
+  });
+
+  it("counts what is written, whatever it is: numbers, empty texts, quotation marks and structure fill a result as letters do", () => {
+    const text = (value: unknown): number => JSON.stringify(value, null, 2).length;
+    const deep = (value: unknown, levels: number): unknown =>
+      levels === 0 ? value : [deep(value, levels - 1)];
+    for (const [what, value] of [
+      ["numbers", Array.from({ length: 499 }, (_, n) => n)],
+      [
+        "empty texts, twelve lists deep",
+        deep(
+          Array.from({ length: 480 }, () => ""),
+          12,
+        ),
+      ],
+      ["quotation marks", Array.from({ length: 15 }, () => '"'.repeat(4000))],
+      ["backslashes", Array.from({ length: 15 }, () => "\\".repeat(4000))],
+      [
+        "characters that are shown as escapes",
+        Array.from({ length: 15 }, () => String.fromCodePoint(0x85).repeat(4000)),
+      ],
+      ["truths and nothings", Array.from({ length: 499 }, (_, n) => (n % 2 === 0 ? true : null))],
+      [
+        "members with names and no more",
+        Object.fromEntries(Array.from({ length: 400 }, (_, n) => [`n${String(n)}`, {}])),
+      ],
+    ] as const) {
+      const within = room(3000);
+      const copy = safe(value, within);
+      // What the copy takes of a result's text is within the room it was given, but for the
+      // notes that say where it ends.
+      expect(text(copy), what).toBeLessThan(3000 + 200);
+      expect(within.characters, what).toBeLessThanOrEqual(0);
+      expect(JSON.stringify(copy), what).toContain("[more, not shown]");
+    }
+    // In the room of a result, the same values are within it too.
+    for (const value of [
+      Array.from({ length: 15 }, () => '"'.repeat(4000)),
+      Array.from({ length: 15 }, () => String.fromCodePoint(0x85).repeat(4000)),
+    ]) {
+      expect(text(safe(value))).toBeLessThan(MAX_CHARACTERS + 200);
+    }
+  });
+
+  it("has the limits the README gives, by their numbers: a constant that grew would be a promise that shrank", () => {
+    expect({ MAX_CHARACTERS, MAX_TEXT, MAX_NAME, MAX_VALUES, MAX_DEPTH }).toStrictEqual({
+      MAX_CHARACTERS: 60_000,
+      MAX_TEXT: 4000,
+      MAX_NAME: 128,
+      MAX_VALUES: 500,
+      MAX_DEPTH: 16,
+    });
+    expect({ MAX_ONE_PACKET, MIN_SHARE }).toStrictEqual({
+      MAX_ONE_PACKET: 240_000,
+      MIN_SHARE: 400,
+    });
+    // So many values of one piece of data, and a note where they end.
+    const many = safe(Array.from({ length: 600 }, () => "v")) as unknown[];
+    expect(many).toHaveLength(500);
+    expect(many.at(-1)).toBe("[more, not shown]");
+  });
+
+  it("gives why packets were refused from the room of the result they are in, and not from one of their own", () => {
+    const reading = {
+      received: [],
+      refused: [
+        { clause: "L1 12.4", message: "r".repeat(3000) },
+        { clause: "L1 12.4", message: "s".repeat(3000) },
+        { clause: "L1 12.4", message: "t".repeat(3000) },
+      ],
+      waiting: 0,
+      retried: [],
+      sources: [],
+    } as unknown as Parameters<typeof besides>[0];
+    // A room that the first reason fits and the second does not.
+    const within = room(4000);
+    const said = besides(reading, within)["refused"] as { untrusted: string }[];
+    expect(said[0]?.untrusted).toBe("r".repeat(3000));
+    expect(said[1]?.untrusted).toMatch(/^s+ … \[more, not shown\]$/u);
+    expect(said[2]?.untrusted).toBe("[more, not shown]");
+    expect(within.characters).toBeLessThanOrEqual(0);
+  });
+
+  it("keeps a member named `__proto__` a member: the copy's prototype is no stranger's to choose", () => {
+    const sent: unknown = JSON.parse('{"a":1,"__proto__":{"hidden":"a stranger\'s"},"b":2}');
+    const made = safe(sent) as Record<string, unknown>;
+    expect(JSON.stringify(made)).toBe('{"a":1,"__proto__":{"hidden":"a stranger\'s"},"b":2}');
+    expect(Object.getPrototypeOf(made)).toBe(Object.prototype);
+    expect((made as { hidden?: unknown }).hidden).toBeUndefined();
+    expect(Object.keys(made)).toStrictEqual(["a", "__proto__", "b"]);
   });
 
   it("is never the thing it was given: a copy shares nothing with it", () => {

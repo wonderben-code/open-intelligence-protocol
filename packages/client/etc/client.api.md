@@ -385,6 +385,7 @@ export class Mind {
     commitment(fields: Fields<Commitment>, acting?: Acting): Promise<Commitment>;
     cosign<T extends object>(record: T, acting?: Acting): Promise<T>;
     countsFor(record: unknown, mind?: string): Promise<boolean>;
+    countsForEach(record: unknown, minds: readonly string[]): Promise<boolean[]>;
     static create(options: MindOptions, fields: NewMind): Promise<Mind>;
     delegate(grant: Grant): Promise<Delegation>;
     delegationsStand(record: unknown): Promise<boolean>;

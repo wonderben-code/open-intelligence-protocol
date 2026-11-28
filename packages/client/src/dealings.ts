@@ -400,6 +400,14 @@ export class Dealings {
     return countsFor(judged, mind, { identity: this.#own.lookup.view, records: this.#records });
   }
 
+  /** For each of several minds, whether a record counts for it: see `Mind.countsForEach`. */
+  async countsForEach(record: unknown, minds: readonly string[]): Promise<boolean[]> {
+    // The logs are fetched once, and every mind is judged against what was fetched.
+    const { judged } = await this.#fresh(record);
+    const context = { identity: this.#own.lookup.view, records: this.#records };
+    return minds.map((mind) => countsFor(judged, mind, context));
+  }
+
   /** The status of a record: see `Mind.statusOf`. */
   async status(record: unknown): Promise<Status> {
     const { judged, now } = await this.#fresh(record);

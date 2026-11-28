@@ -26,3 +26,5 @@ Later in the milestone:
 After the third review: a hold is not lost by one touch that fails. It is lost when its file is gone or another's, or when it could not be touched for half a minute. Let go, it removes its own file.
 
 `inOrderOfArrival` puts kept packets in the order they came: by the time of the reading that found each and the place the mailbox gave it (`nth`), and by nothing a sender wrote. `Arrivals.waiting` notes the place and gives the packets in that order: it ordered them by `created` within one reading, which the sender writes.
+
+After the fourth review ([ADR-0043](../docs/adr/0043-what-the-fourth-gateway-review-changed.md)): `answeredIn` says how a gateway's mind answers in the session a request came in: to everyone in a session of at most eight other participants (`MAX_SESSION_OTHERS`), for an hour, and to whoever asked alone in any other case.

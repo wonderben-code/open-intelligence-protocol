@@ -8,6 +8,7 @@ import { at, T } from "@oip/testkit/minds";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { type Inbox, MAX_QUEUED, type Message, Mind, type MindOptions } from "../src/index.ts";
+import { KEPT_WITHOUT_EXPIRES } from "../src/outbox.ts";
 import { freshKeystore, refusal } from "./helpers.ts";
 import { World } from "./world.ts";
 
@@ -273,10 +274,62 @@ describe("the outbox and a session", () => {
     const waiting = await ada.mind.outbox();
     expect(waiting).toHaveLength(2);
     expect(waiting.map((queued) => queued.id)).toContain(kept.id);
-    // A packet of a session states no time after which it is refused: it waits until it arrives.
-    later(30 * 24 * 3600);
-    expect((await ada.mind.retry()).filter((retried) => retried.expired)).toHaveLength(1);
+    // A packet of a session states no time after which it is refused. It waits for as long as
+    // any packet may be delivered for, seven days from when it was written, and no longer:
+    // kept for ever, it was tried every hour for as long as the mind ran.
+    later(6 * 24 * 3600);
+    const within = await ada.mind.retry();
+    // The packet outside a session had an hour, and is given up. The session's waits still.
+    expect(within.filter((retried) => retried.expired)).toHaveLength(1);
     expect((await ada.mind.outbox()).map((queued) => queued.id)).toStrictEqual([kept.id]);
+    later(24 * 3600 + 301);
+    expect(await ada.mind.retry()).toStrictEqual([
+      { id: kept.id, deliveries: [], waiting: 0, expired: true },
+    ]);
+    expect(await ada.mind.outbox()).toStrictEqual([]);
+    expect(KEPT_WITHOUT_EXPIRES).toBe(7n * 24n * 3600n * 1_000_000_000n);
+  });
+
+  it("brings a packet it holds to its recipients side by side: a try costs the time of one delivery, however many it is for", async () => {
+    // Every post to an inbox waits a moment before it is answered, and how many wait at once
+    // is counted.
+    let waiting = 0;
+    let most = 0;
+    const counting: MindOptions["fetch"] = async (request) => {
+      if (request.method !== "POST" || !new URL(request.url).pathname.endsWith("/inbox")) {
+        return world.fetch(request);
+      }
+      waiting += 1;
+      most = Math.max(most, waiting);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      waiting -= 1;
+      return world.fetch(request);
+    };
+    const ada = await at_(ONE, { fetch: counting });
+    const others: string[] = [];
+    for (let made = 0; made < 5; made += 1) others.push((await at_(TWO)).mind.address);
+    world.clock.at = at(160);
+    const { id } = await ada.mind.openSession(others);
+    const sent = await unreached(TWO, () => ada.mind.send({ ...hello(others), session: id }));
+    expect(sent.deliveries.map(({ queued }) => queued)).toStrictEqual(others.map(() => true));
+    most = 0;
+    const [tried] = await ada.mind.retry();
+    // What became of it for each, in the order the packet was owed to them.
+    expect(tried?.deliveries.map(({ to, stored }) => [to, stored])).toStrictEqual(
+      others.map((mind) => [mind, true]),
+    );
+    expect(tried).toMatchObject({ waiting: 0, expired: false });
+    // All five were on their way at once. One after another, a packet for sixty-four minds
+    // whose hosts say nothing held whoever tried it for sixty-four times one delivery.
+    expect(most).toBe(5);
+    // One that is still owed to some is kept for those alone.
+    const again = await unreached(TWO, () => ada.mind.send({ ...hello(others), session: id }));
+    world.down(TWO);
+    expect(await ada.mind.retry()).toMatchObject([{ id: again.id, waiting: 5 }]);
+    world.up(TWO);
+    expect((await ada.mind.outbox()).map(({ to }) => to.map(({ mind }) => mind))).toStrictEqual([
+      others,
+    ]);
   });
 });
 

@@ -133,6 +133,7 @@ export function optionsOf(
     lock,
     memory: fileStorage(home.memory),
     webSocket: routedSocket(routes, edges.webSocket ?? platformSocket),
+    ...(edges.delivery === undefined ? {} : { delivery: edges.delivery }),
   };
 }
 

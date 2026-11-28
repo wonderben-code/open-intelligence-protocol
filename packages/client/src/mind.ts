@@ -106,6 +106,7 @@ import {
   platformSocket,
 } from "./socket.ts";
 import {
+  type DeliveryLimits,
   homeEndpoints,
   type LocationFields,
   type Own,
@@ -152,6 +153,14 @@ export interface MindOptions extends LookupOptions {
   readonly webSocket?: OpenSocket;
   /** Waits a number of milliseconds, between one connection and the next. Default: the platform's timer. */
   readonly sleep?: (ms: number) => Promise<void>;
+  /**
+   * How far the delivery of one packet to one recipient goes: how many of
+   * the recipient's endpoints are tried, and for how long. Default: every
+   * endpoint, each for as long as the transport waits. A program that
+   * answers strangers, and has a time to keep to, sets both: the recipient
+   * wrote the list, and may name 32 endpoints that say nothing.
+   */
+  readonly delivery?: DeliveryLimits;
 }
 
 /** What a new mind is made with. */
@@ -260,6 +269,21 @@ export interface ReceiveOptions {
    * What it throws ends the reading. Nothing of that mailbox is removed.
    */
   readonly keep?: (accepted: readonly Received[]) => void | Promise<void>;
+  /**
+   * Whether what waits in the outbox and is due is tried again in this
+   * reading. Default: it is. A program with a time to keep to says `false`,
+   * and calls `retry` itself when it has time left: a try waits for each
+   * endpoint a recipient names.
+   */
+  readonly retry?: boolean;
+}
+
+/** Which of the packets that wait `Mind.retry` tries, and for how long. */
+export interface RetryOptions {
+  /** `due`: only those whose next try is due, as `receive` tries them. Default: all that wait. */
+  readonly only?: "due";
+  /** Asked before each packet: `true` leaves the rest for another time. */
+  readonly spent?: () => boolean;
 }
 
 /** The keys of everyday work, unlocked. */
@@ -301,6 +325,7 @@ export class Mind {
       resolvers: options.resolvers,
       indexers: options.indexers ?? [],
       clock: this.#clock,
+      ...(options.delivery === undefined ? {} : { delivery: options.delivery }),
       randomness: this.#randomness,
       lookup,
       memory: new Memory(options.memory ?? memoryStorage(), resolved.mind),
@@ -757,6 +782,7 @@ export class Mind {
             for (const arrived of accepted) kept.push(await finished(arrived));
             await keep(kept);
           },
+      options.retry ?? true,
     );
     const received = [];
     for (const arrived of inbox.received) received.push(await finished(arrived));
@@ -780,10 +806,11 @@ export class Mind {
    * A packet is given up for a recipient that now refuses it for what it
    * is, and dropped once it has expired: nobody would accept it then.
    *
+   * @param how - Which are tried, and for how long. Default: all, to the end.
    * @returns What came of each packet.
    */
-  retry(): Promise<Retried[]> {
-    return this.#messaging.retry(true);
+  retry(how: RetryOptions = {}): Promise<Retried[]> {
+    return this.#messaging.retry(how.only !== "due", how.spent);
   }
 
   /**

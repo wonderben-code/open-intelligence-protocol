@@ -138,6 +138,22 @@ export function homeEndpoints(mind: string, homes: readonly string[]): Endpoint[
 }
 
 /** What the parts of a client need of the mind they work for. */
+/** How far the delivery of one packet to one recipient goes. */
+export interface DeliveryLimits {
+  /**
+   * The most endpoints of the recipient that are tried, in the order its
+   * location record gives them. A location record has 32 at most, and the
+   * recipient wrote it. Default: all of them.
+   */
+  readonly endpoints?: number;
+  /**
+   * The time, in milliseconds, after which no further endpoint is tried.
+   * The try that is under way then ends as the transport ends it. Default:
+   * no such time.
+   */
+  readonly ms?: number;
+}
+
 export interface Own {
   /** The mind's address. */
   readonly address: string;
@@ -148,6 +164,8 @@ export interface Own {
   /** The indexers the client names. */
   readonly indexers: readonly string[];
   readonly clock: Clock;
+  /** How far a delivery of one packet to one recipient goes: see `MindOptions.delivery`. */
+  readonly delivery?: DeliveryLimits;
   /** Where nonces and the randomness of a sealing come from. */
   readonly randomness: Randomness;
   readonly lookup: Lookup;

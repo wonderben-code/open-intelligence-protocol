@@ -7,7 +7,7 @@
  * gives its own.
  */
 
-import type { Clock, Fetch, OpenSocket } from "@oip/client";
+import type { Clock, DeliveryLimits, Fetch, OpenSocket } from "@oip/client";
 import type { Keychain } from "@oip/keystore";
 
 /** The machine a mind's directory is on, as a program sees it. */
@@ -34,6 +34,13 @@ export interface Machine {
    * Default: the keystore's own. A test gives the least that is accepted.
    */
   readonly scryptN?: number;
+  /**
+   * How far a mind opened here goes to bring one packet to one recipient:
+   * how many of the recipient's endpoints it tries, and for how long. A
+   * gateway's minds answer strangers, who wrote the list. Default: every
+   * endpoint, each for as long as the transport waits.
+   */
+  readonly delivery?: DeliveryLimits;
 }
 
 /** Where a program works: on a machine, for the mind of a directory. */

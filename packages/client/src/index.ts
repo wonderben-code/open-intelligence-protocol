@@ -83,6 +83,7 @@ export {
   type NewCollective,
   type NewMind,
   type ReceiveOptions,
+  type RetryOptions,
 } from "./mind.ts";
 export { type ChainView, type SessionView } from "./sessions.ts";
 export {
@@ -95,6 +96,7 @@ export {
 export { MAX_QUEUED, type Queued } from "./outbox.ts";
 export {
   DEFAULT_TTL,
+  type DeliveryLimits,
   type Endpoint,
   homeEndpoints,
   type LocationFields,

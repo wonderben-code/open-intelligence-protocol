@@ -1138,6 +1138,93 @@ describe("the edges of sending and receiving", () => {
     });
   });
 
+  it(`${clause("L1 15.3")} tries as many of a recipient's endpoints as its sender says, and for as long: the recipient wrote the list`, async () => {
+    const ada = await at_(ONE);
+    const bob = await at_(TWO);
+    // Five endpoints at which nobody is, each of which costs a sender the time it waits.
+    const silent = [1, 2, 3, 4, 5].map((place) => `https://silent-${String(place)}.example`);
+    await bob.mind.publishLocation({
+      endpoints: silent.map((url, priority) => ({ binding: "https" as const, url, priority })),
+    });
+    const posts = (from: number): string[] =>
+      world.asked.slice(from).filter((asked) => asked.startsWith("POST"));
+    const open = async (delivery: { endpoints?: number; ms?: number }): Promise<Mind> => {
+      ada.mind.close();
+      ada.mind = await Mind.open({ ...ada.options, delivery });
+      return ada.mind;
+    };
+    // With nothing said, every endpoint is tried.
+    let before = world.asked.length;
+    expect((await ada.mind.send(hello([bob.mind.address]))).deliveries[0]).toMatchObject({
+      stored: false,
+      queued: true,
+    });
+    expect(posts(before)).toStrictEqual(silent.map((url) => `POST ${url}/inbox`));
+    // The first two, and no more.
+    let limited = await open({ endpoints: 2 });
+    before = world.asked.length;
+    expect((await limited.send(hello([bob.mind.address]))).deliveries[0]).toMatchObject({
+      stored: false,
+      failure: "unreachable",
+      queued: true,
+    });
+    expect(posts(before)).toStrictEqual(silent.slice(0, 2).map((url) => `POST ${url}/inbox`));
+    // For twelve seconds, where each try takes ten: the second is begun, and the third is not.
+    limited = await open({ ms: 12_000 });
+    world.before = (request) => {
+      if (request.method === "POST") world.clock.at += 10_000_000_000n;
+    };
+    before = world.asked.length;
+    await limited.send(hello([bob.mind.address]));
+    world.before = undefined;
+    expect(posts(before)).toStrictEqual(silent.slice(0, 2).map((url) => `POST ${url}/inbox`));
+    // An endpoint that takes the packet ends it, as ever: the limits are of what fails.
+    const inbox = inboxOf(TWO, bob.mind).replace(/\/inbox$/u, "");
+    await bob.mind.publishLocation({ endpoints: [{ binding: "https", url: inbox, priority: 0 }] });
+    limited = await open({ endpoints: 1, ms: 1 });
+    expect((await limited.send(hello([bob.mind.address]))).deliveries[0]).toMatchObject({
+      stored: true,
+      endpoint: `${inbox}/inbox`,
+    });
+  });
+
+  it("leaves what waits in the outbox alone in a reading that is told to, and tries it for as long as it is given", async () => {
+    const ada = await at_(ONE);
+    const bob = await at_(TWO);
+    await bob.mind.publishLocation({
+      endpoints: [{ binding: "https", url: "https://silent.example/inbox", priority: 0 }],
+    });
+    await ada.mind.send(hello([bob.mind.address]));
+    await ada.mind.send(hello([bob.mind.address]));
+    expect(await ada.mind.outbox()).toHaveLength(2);
+    // Long enough on for both to be due.
+    world.clock.at += 3_600_000_000_000n;
+    const posts = (from: number): number =>
+      world.asked.slice(from).filter((asked) => asked.startsWith("POST")).length;
+    let before = world.asked.length;
+    // A reading that is not to try them tries none.
+    expect((await ada.mind.receive({ retry: false })).retried).toStrictEqual([]);
+    expect(posts(before)).toBe(0);
+    // Tried by a caller whose time is spent after the first: one is tried, and one left.
+    let tried = 0;
+    const one = await ada.mind.retry({ only: "due", spent: () => (tried += 1) > 1 });
+    expect(one).toHaveLength(1);
+    expect(posts(before)).toBe(1);
+    // And one that has had its time before it began tries none.
+    before = world.asked.length;
+    expect(await ada.mind.retry({ spent: () => true })).toStrictEqual([]);
+    expect(posts(before)).toBe(0);
+    // A reading as it is by default tries what is due: the one that was not tried just now.
+    world.clock.at += 1_000_000n;
+    before = world.asked.length;
+    expect((await ada.mind.receive()).retried).toHaveLength(1);
+    expect(posts(before)).toBe(1);
+    // And `retry` with nothing said tries all that wait, due or not.
+    before = world.asked.length;
+    expect(await ada.mind.retry()).toHaveLength(2);
+    expect(posts(before)).toBe(2);
+  });
+
   it("a failure that is nobody's answer reaches the caller as it is, whatever was being asked", async () => {
     const ada = await at_(ONE);
     const bob = await at_(TWO);

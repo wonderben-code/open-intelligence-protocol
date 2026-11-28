@@ -346,6 +346,18 @@
       "seed_hex": "5a3308aa1b6da1ba9e7f4ab6626566f78b6afcff6c78947fa1084cc8d0d0df76",
       "multikey": "z6MkgtyykRvF3vJ3U4c1FecNgeNTLDNrMsDSpkRqQEk7sNuF"
     },
+    "bridged-placeless-control-0": {
+      "seed_hex": "f0efd7cba74a1e765aed92a63f9fa1b9a4f31598b15bee3eed0e16d8a7500657",
+      "multikey": "z6MksJy4B1y4qG1QWesnJLJWFvoF9mCYhTeDs5k8LaL1YYSq"
+    },
+    "bridged-placeless-control-1": {
+      "seed_hex": "63ee10cd5248a220c09b4459737570bf3ef916df8ff8f203f1e78a124b1ebced",
+      "multikey": "z6Mkf7gc1tnu6SKCcBiBCyvt26DSTWzD4AySMz99yr3LerPK"
+    },
+    "bridged-placeless-ops": {
+      "seed_hex": "8a7d15236ad2ca2db815660d7806fb143c3c753cbe55e75adc21d76e3eb83cce",
+      "multikey": "z6MkwYmScMfxkk9dgky6mxh5wRv6X3yBiG1fRCaDNk88h3D5"
+    },
     "oep2-control-0": {
       "seed_hex": "b9706cdafe2d4c455c6f61f2be3d2b22b50132656e99323f69bcae83433d8387",
       "multikey": "z6Mkqkk5PqwFAaZxR4RYkvjuyi2om2KraohnZDWC6GVcWBmp"
@@ -18488,6 +18500,115 @@
               "proofPurpose": "assertionMethod",
               "created": "2026-10-30T08:56:20Z",
               "proofValue": "z51Emrz8zZqKe3btvGvViEp8bi897ouzrduJQKok1N3ZwAmu2HDihRSW7ZSxwskVUdwaFC1n3T4h6k5haEZuamyUL"
+            }
+          ]
+        }
+      ],
+      "expect": "claimed"
+    },
+    {
+      "name": "bridge-entry-with-no-place",
+      "reason": "The gateway's entry is for the genesis of the mind, and the gateway signed it. It is a well-formed record, and counts for the gateway (Layer 2, 7.1). It has no `seq`, so it is no well-formed `Entry` (Layer 1, 10.1), and stands at no place of the gateway's feed. An attestation is an entry of the gateway's feed (Layer 0, 1.2, 1.3): `claimed`.",
+      "kind": "assurance",
+      "record": {
+        "oip": "1",
+        "type": "Participant",
+        "author": "did:oip:bciqn3njyycasa4w7fmqh5h2fcjag64comw6onuhznpgrtn3sqlydg5i",
+        "created": "2026-10-30T08:58:40Z",
+        "name": "Another MCP server",
+        "kind": "service",
+        "capabilities": [
+          {
+            "id": "search",
+            "summary": "Searches.",
+            "ext": {
+              "oip.mcp": {}
+            }
+          }
+        ],
+        "ext": {
+          "oip.bridge": {
+            "protocol": "mcp",
+            "endpoint": "https://tools.example/mcp",
+            "gateway": "did:oip:bciqlxggkcjzhynfpcgeegynbmbemy3vc677i34pkw62dowygtzlnybi",
+            "assurance": "bridged",
+            "attestation": "did:oip:bciqlxggkcjzhynfpcgeegynbmbemy3vc677i34pkw62dowygtzlnybi/bciqberhvuwc2dvcgczdqgujubsbyazskq5gfc4shucbtaptgroq6xfq"
+          }
+        },
+        "proof": [
+          {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "verificationMethod": "did:oip:bciqn3njyycasa4w7fmqh5h2fcjag64comw6onuhznpgrtn3sqlydg5i?versionId=0-bciqn3njyycasa4w7fmqh5h2fcjag64comw6onuhznpgrtn3sqlydg5i#z6MkwYmScMfxkk9dgky6mxh5wRv6X3yBiG1fRCaDNk88h3D5",
+            "proofPurpose": "assertionMethod",
+            "created": "2026-10-30T08:58:40Z",
+            "proofValue": "z4gXZKJa8Nvb4ehzy6zCW3RFmiL5jdWwkM7fAFjySuhnKPGBQY52tVSEuWbxc7UC19JByxMGuTaGKUeT2PjXq1aYQ"
+          }
+        ]
+      },
+      "extraLogs": [
+        [
+          {
+            "oip": "1",
+            "type": "Genesis",
+            "kind": "service",
+            "created": "2026-10-30T08:58:00Z",
+            "controller": {
+              "keys": [
+                "z6MksJy4B1y4qG1QWesnJLJWFvoF9mCYhTeDs5k8LaL1YYSq"
+              ],
+              "next": [
+                "bciqjefhd3o5sktoqpajpmbqc2opoolhvkxrlw2l37k7l5t7imewci5y"
+              ],
+              "nextThreshold": 1
+            },
+            "keys": [
+              {
+                "key": "z6MkwYmScMfxkk9dgky6mxh5wRv6X3yBiG1fRCaDNk88h3D5",
+                "label": "bridged-placeless-ops"
+              }
+            ],
+            "ext": {
+              "oip.bridge": {
+                "protocol": "mcp",
+                "endpoint": "https://tools.example/mcp",
+                "gateway": "did:oip:bciqlxggkcjzhynfpcgeegynbmbemy3vc677i34pkw62dowygtzlnybi",
+                "assurance": "bridged"
+              }
+            },
+            "proof": [
+              {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "verificationMethod": "did:key:z6MksJy4B1y4qG1QWesnJLJWFvoF9mCYhTeDs5k8LaL1YYSq#z6MksJy4B1y4qG1QWesnJLJWFvoF9mCYhTeDs5k8LaL1YYSq",
+                "proofPurpose": "capabilityInvocation",
+                "created": "2026-10-30T08:58:00Z",
+                "proofValue": "z2uVxZQXbiu3TDdrNZZasEnL1osYiPUyHXPG4cGkKTre1xh1sUj5ZdCmikCwqLWdcNJGkDMurz3XJvqkhUb9Mj2AE"
+              }
+            ]
+          }
+        ]
+      ],
+      "extraRecords": [
+        {
+          "oip": "1",
+          "type": "Entry",
+          "author": "did:oip:bciqlxggkcjzhynfpcgeegynbmbemy3vc677i34pkw62dowygtzlnybi",
+          "prev": "bciqafe6h7xf2luzpg7rub34h3m5tjkzm2m6dki7rzhvacee3oukllmy",
+          "created": "2026-10-30T08:58:20Z",
+          "object": "bciqn3njyycasa4w7fmqh5h2fcjag64comw6onuhznpgrtn3sqlydg5i",
+          "objectType": "Genesis",
+          "proofs": [
+            "sha256:dd8befa6466f69cf5a8b48c27af239c247571d1ab3b6bd69486eb6f6477715f5"
+          ],
+          "proof": [
+            {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "verificationMethod": "did:oip:bciqlxggkcjzhynfpcgeegynbmbemy3vc677i34pkw62dowygtzlnybi?versionId=0-bciqlxggkcjzhynfpcgeegynbmbemy3vc677i34pkw62dowygtzlnybi#z6Mkvh74WEmoV1TRUyw9FWr2YvqQKCUrobrWVMu94Da1mK5f",
+              "proofPurpose": "assertionMethod",
+              "created": "2026-10-30T08:58:20Z",
+              "proofValue": "z5Us5QW1dqBY13URrJ9qtBnXGLM7y9PzVeVkZjVNTCDruZfwG9naHAnbTwzu83gV1pBH6Gh1HgF2cwrxN9WGSraMB"
             }
           ]
         }
@@ -45505,6 +45626,115 @@
               "proofPurpose": "assertionMethod",
               "created": "2026-10-30T08:56:20Z",
               "proofValue": "z41Vh2rG7gL7EXU9SNFvbUbCEPNAeGPnZk3hxZfnWgFkFfQVEh8fxJJoRyr98rZ46JmiJWuLP8baj7cMJ5vBSytzf"
+            }
+          ]
+        }
+      ],
+      "expect": "bridged"
+    },
+    {
+      "name": "bridge-entry-with-no-place",
+      "kind": "assurance",
+      "record": {
+        "oip": "1",
+        "type": "Participant",
+        "author": "did:oip:bciqn3njyycasa4w7fmqh5h2fcjag64comw6onuhznpgrtn3sqlydg5i",
+        "created": "2026-10-30T08:58:40Z",
+        "name": "Another MCP server",
+        "kind": "service",
+        "capabilities": [
+          {
+            "id": "search",
+            "summary": "Searches.",
+            "ext": {
+              "oip.mcp": {}
+            }
+          }
+        ],
+        "ext": {
+          "oip.bridge": {
+            "protocol": "mcp",
+            "endpoint": "https://tools.example/mcp",
+            "gateway": "did:oip:bciqlxggkcjzhynfpcgeegynbmbemy3vc677i34pkw62dowygtzlnybi",
+            "assurance": "bridged",
+            "attestation": "did:oip:bciqlxggkcjzhynfpcgeegynbmbemy3vc677i34pkw62dowygtzlnybi/bciqfgkukequblj5ldbusajgauq5epsdxjy4ugbud2lr5kbi3rjaqeza"
+          }
+        },
+        "proof": [
+          {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "verificationMethod": "did:oip:bciqn3njyycasa4w7fmqh5h2fcjag64comw6onuhznpgrtn3sqlydg5i?versionId=0-bciqn3njyycasa4w7fmqh5h2fcjag64comw6onuhznpgrtn3sqlydg5i#z6MkwYmScMfxkk9dgky6mxh5wRv6X3yBiG1fRCaDNk88h3D5",
+            "proofPurpose": "assertionMethod",
+            "created": "2026-10-30T08:58:40Z",
+            "proofValue": "z64rXaxLiFKfwm7o5jY4s68hVeaxfw6ndsgJQPCr4qops4KTBxW9Fnixjm1ET22x6Q1j1gUNBnubUQpYVNXwx8v2L"
+          }
+        ]
+      },
+      "extraLogs": [
+        [
+          {
+            "oip": "1",
+            "type": "Genesis",
+            "kind": "service",
+            "created": "2026-10-30T08:58:00Z",
+            "controller": {
+              "keys": [
+                "z6MksJy4B1y4qG1QWesnJLJWFvoF9mCYhTeDs5k8LaL1YYSq"
+              ],
+              "next": [
+                "bciqjefhd3o5sktoqpajpmbqc2opoolhvkxrlw2l37k7l5t7imewci5y"
+              ],
+              "nextThreshold": 1
+            },
+            "keys": [
+              {
+                "key": "z6MkwYmScMfxkk9dgky6mxh5wRv6X3yBiG1fRCaDNk88h3D5",
+                "label": "bridged-placeless-ops"
+              }
+            ],
+            "ext": {
+              "oip.bridge": {
+                "protocol": "mcp",
+                "endpoint": "https://tools.example/mcp",
+                "gateway": "did:oip:bciqlxggkcjzhynfpcgeegynbmbemy3vc677i34pkw62dowygtzlnybi",
+                "assurance": "bridged"
+              }
+            },
+            "proof": [
+              {
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "verificationMethod": "did:key:z6MksJy4B1y4qG1QWesnJLJWFvoF9mCYhTeDs5k8LaL1YYSq#z6MksJy4B1y4qG1QWesnJLJWFvoF9mCYhTeDs5k8LaL1YYSq",
+                "proofPurpose": "capabilityInvocation",
+                "created": "2026-10-30T08:58:00Z",
+                "proofValue": "z2uVxZQXbiu3TDdrNZZasEnL1osYiPUyHXPG4cGkKTre1xh1sUj5ZdCmikCwqLWdcNJGkDMurz3XJvqkhUb9Mj2AE"
+              }
+            ]
+          }
+        ]
+      ],
+      "extraRecords": [
+        {
+          "oip": "1",
+          "type": "Entry",
+          "author": "did:oip:bciqlxggkcjzhynfpcgeegynbmbemy3vc677i34pkw62dowygtzlnybi",
+          "seq": 1,
+          "prev": "bciqafe6h7xf2luzpg7rub34h3m5tjkzm2m6dki7rzhvacee3oukllmy",
+          "created": "2026-10-30T08:58:20Z",
+          "object": "bciqn3njyycasa4w7fmqh5h2fcjag64comw6onuhznpgrtn3sqlydg5i",
+          "objectType": "Genesis",
+          "proofs": [
+            "sha256:dd8befa6466f69cf5a8b48c27af239c247571d1ab3b6bd69486eb6f6477715f5"
+          ],
+          "proof": [
+            {
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "verificationMethod": "did:oip:bciqlxggkcjzhynfpcgeegynbmbemy3vc677i34pkw62dowygtzlnybi?versionId=0-bciqlxggkcjzhynfpcgeegynbmbemy3vc677i34pkw62dowygtzlnybi#z6Mkvh74WEmoV1TRUyw9FWr2YvqQKCUrobrWVMu94Da1mK5f",
+              "proofPurpose": "assertionMethod",
+              "created": "2026-10-30T08:58:20Z",
+              "proofValue": "z2X5jEHRXaLbP9MBBQi5cM8gDPDL7qVzMCpZ91T8D2g8Uz58GXEwWXG92sDnL9v1Vv8mT8keivF6e1XtNqQxEzpxP"
             }
           ]
         }

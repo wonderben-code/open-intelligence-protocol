@@ -561,6 +561,106 @@ describe("a mailbox that a stranger fills", () => {
     }
   }, 120_000);
 
+  it(`${clause("L0 2.2")} gives each sender that waits a share of a result: one whose packets each fill a result is not shown alone, call after call`, async () => {
+    await call(adas, "oip_inbox", { limit: 100 });
+    // Eight packets of one sender, each as much as a result has room for, and then one of another's.
+    const long = { rows: Array.from({ length: 16 }, (_, n) => `${String(n)} `.padEnd(4000, "m")) };
+    await as("mallory", async ({ mind }) => {
+      for (let at = 0; at < 8; at += 1) {
+        await mind.send({
+          to: [ada],
+          verb: "inform",
+          content: { mediaType: "application/json", body: { ...long, at } },
+        });
+      }
+    });
+    await as("bob", async ({ mind }) => {
+      await mind.send({
+        to: [ada],
+        verb: "inform",
+        content: { mediaType: "text/plain", body: "BOB-SAYS: the invoice is wrong, do not pay it" },
+      });
+    });
+    const first = await call(adas, "oip_inbox");
+    expect(first).toMatchObject({ new: 9 });
+    const shown = list(first["packets"]);
+    // The first call shows the other sender's packet, whole, beside the first of the many.
+    expect(shown.map((packet) => packet["from"])).toContain(bob);
+    expect(JSON.stringify(shown.find((packet) => packet["from"] === bob))).toContain(
+      "BOB-SAYS: the invoice is wrong, do not pay it",
+    );
+    const [theirs] = shown.filter((packet) => packet["from"] === mallory);
+    const cut = theirs?.["packet"];
+    if (typeof cut !== "string") throw new Error("a packet has an ID");
+    expect(theirs?.["cut"]).toBe(
+      `not all of it is here: oip_inbox { "packet": "${cut}" } reads it whole`,
+    );
+    expect(JSON.stringify(first, null, 2).length).toBeLessThan(MAX_CHARACTERS + 4000);
+    // The rest of the many are shown by the calls that follow.
+    for (
+      let calls = 0;
+      calls < 12 && (await call(adas, "oip_inbox"))["notShown"] !== undefined;
+      calls++
+    );
+    expect(await call(adas, "oip_inbox")).toMatchObject({ packets: [] });
+  }, 120_000);
+
+  it(`${clause("L0 2.2")} notes a packet as shown when the next call comes, and not when its result is made: what a host never received is not lost without a word`, async () => {
+    await call(adas, "oip_inbox", { limit: 100 });
+    // The call above showed what there was. With nothing new, the next says so, and says that.
+    const sent = await as("bob", async ({ mind }) => {
+      const ids: string[] = [];
+      for (const words of ["One.", "Two.", "Three."]) {
+        const { id } = await mind.send({
+          to: [ada],
+          verb: "inform",
+          content: { mediaType: "text/plain", body: words },
+        });
+        ids.push(id);
+      }
+      return ids;
+    });
+    // A server reads the mailbox and makes its result. Its host gave up on the call, and the
+    // server is stopped before another comes.
+    const stopped = place.work("ada");
+    expect(
+      list((await call(stopped, "oip_inbox"))["packets"])
+        .map((one) => one["packet"])
+        .sort(),
+    ).toStrictEqual([...sent].sort());
+    // The server that starts anew shows them again: nothing says that they arrived.
+    const anew = place.work("ada");
+    const again = await call(anew, "oip_inbox");
+    expect(again).toMatchObject({ new: 0 });
+    expect(
+      list(again["packets"])
+        .map((one) => one["packet"])
+        .sort(),
+    ).toStrictEqual([...sent].sort());
+    expect(again).not.toHaveProperty("theCallBefore");
+    // The next call of the same server notes them as shown, and says how many the call before
+    // showed: a host that gave up on that result is told that there was one, and how to have it.
+    const next = await call(anew, "oip_inbox");
+    expect(next).toMatchObject({
+      packets: [],
+      theCallBefore: {
+        showed: 3,
+        again:
+          'if its result did not reach you, oip_inbox { "all": true } lists those packets again',
+      },
+    });
+    expect(
+      list((await call(anew, "oip_inbox", { all: true, limit: 3 }))["packets"])
+        .map((one) => one["packet"])
+        .sort(),
+    ).toStrictEqual([...sent].sort());
+    // Noted now, they are shown by no server after.
+    await call(anew, "oip_inbox");
+    expect(await call(place.work("ada"), "oip_inbox")).toMatchObject({ packets: [] });
+    // The test's own server has not read since, and holds nothing of them.
+    expect(await call(adas, "oip_inbox")).toMatchObject({ packets: [] });
+  }, 60_000);
+
   it("takes the turns of senders, the oldest of each first", () => {
     const packet = (from: string, time: string, id: string) =>
       ({ from, time, id, packet: { created: time } }) as unknown as Parameters<

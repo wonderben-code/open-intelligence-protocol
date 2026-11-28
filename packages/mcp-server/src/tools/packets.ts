@@ -238,6 +238,8 @@ export function besides(inbox: Inbox, within: Room): JsonObject {
 export const SHOWN_DIRECTORY = "inbox-shown";
 /** The most characters of senders' words in the result of reading one packet whole. */
 export const MAX_ONE_PACKET = 240_000;
+/** The least of a result's room that a sender has while others wait: enough to say who writes, and of what. */
+export const MIN_SHARE = 400;
 
 /** In the order they came: what one reading of the mailbox found has one time, and there the time each sender gave its packet decides. */
 const place = ({ time, packet, id }: KeptPacket): string => `${time} ${packet.created} ${id}`;
@@ -330,6 +332,11 @@ export const inbox: Tool = {
       // Kept before it is shown: a mailbox gives a packet once.
       for (const kept of fresh) opened.inbox.put(kept.id, kept);
       const kept = opened.inbox.all().flatMap(({ value }) => keptFrom(value) ?? []);
+      // What the reading before this one showed is noted as shown now, and not when its
+      // result was made: nothing told the server that the result arrived. This call says how
+      // many those were, for a host that gave up on that result and never had it.
+      const earlier = work.lastShown.splice(0);
+      for (const id of earlier) shown.put(id, {});
       const seen = new Set(shown.ids());
       let listed: KeptPacket[];
       if (all) {
@@ -342,24 +349,39 @@ export const inbox: Tool = {
       } else {
         listed = inTurn(kept.filter(({ id }) => !seen.has(id)));
       }
-      // One result has room for so much of senders' words. A packet that there is no room
-      // left for is not begun: it is shown by the next call. The first is always shown, cut
-      // where the room ends.
+      // One result has room for so much of senders' words, and each sender that waits has a
+      // share of it: a sender whose packets each fill a result is not shown alone, call after
+      // call, while another's packet waits behind them. A packet that its sender has no share
+      // left for is not begun: it is shown by a later call. What is begun and does not fit is
+      // cut, with a note.
       const within = room();
+      const offered = listed.slice(0, limit);
+      // The packets that are kept are listed again in their order, whoever sent them: a
+      // listing that goes back from a packet leaves none out on the way.
+      const whose = ({ from }: KeptPacket): string => (all ? "" : from);
+      const senders = new Set(offered.map(whose)).size;
+      const share = Math.max(MIN_SHARE, Math.floor(within.characters / Math.max(1, senders)));
+      const taken = new Map<string, number>();
       const packets: JsonObject[] = [];
-      for (const packet of listed.slice(0, limit)) {
-        if (packets.length > 0 && within.characters <= 0) break;
-        const had = within.characters;
-        const said = packetSays(packet, within);
+      for (const packet of offered) {
+        if (within.characters <= 0) break;
+        const had = taken.get(whose(packet)) ?? 0;
+        const theirs = Math.min(share - had, within.characters);
+        if (theirs <= 0) continue;
+        const part = room(theirs);
+        const said = packetSays(packet, part);
+        const took = theirs - Math.max(0, part.characters);
+        within.characters -= took;
+        taken.set(whose(packet), had + took);
         packets.push(
-          within.characters <= 0 && had > 0
+          part.characters <= 0
             ? {
                 ...said,
                 cut: `not all of it is here: oip_inbox { "packet": "${packet.id}" } reads it whole`,
               }
             : said,
         );
-        shown.put(packet.id, {});
+        work.lastShown.push(packet.id);
       }
       const waiting = kept.filter(({ id }) => !seen.has(id)).length;
       const left = listed.length - packets.length;
@@ -379,6 +401,15 @@ export const inbox: Tool = {
                   : "call oip_inbox again for the next",
               }),
           ...(all && waiting > 0 ? { notYetShown: waiting } : {}),
+          ...(earlier.length === 0
+            ? {}
+            : {
+                theCallBefore: {
+                  showed: earlier.length,
+                  again:
+                    'if its result did not reach you, oip_inbox { "all": true } lists those packets again',
+                },
+              }),
           ...besides(read, within),
         },
       };

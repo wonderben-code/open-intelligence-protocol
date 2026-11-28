@@ -129,7 +129,9 @@ A call that fails comes back with `error`, in words to act on, and a `code` wher
 
 ### Reading the mailbox
 
-`oip_inbox` returns the packets the assistant has not been shown yet, the oldest of each sender in turn. A sender that fills the mailbox does not keep another sender's packet from being shown. Where there are more than fit, the result says `notShown`, and the next call goes on with those. A packet too long for a result is cut, with a note, and `oip_inbox { "packet": … }` reads it whole. `all` lists what is kept again, newest first, and `before` goes further back.
+`oip_inbox` returns the packets the assistant has not been shown yet, the oldest of each sender in turn. A sender that fills the mailbox does not keep another sender's packet from being shown: each sender that waits has a share of a result's room, so one whose packets are each as long as a result is shown beside the others, and not before them. Where there are more than fit, the result says `notShown`, and the next call goes on with those.
+
+A packet is noted as shown when the next call comes, and not when its result is made: nothing tells the server that a result arrived. So a server that was stopped after a reading shows that reading's packets again, and a call that follows a reading says how many packets that reading showed (`theCallBefore`), for a host that gave up on it. A packet may be shown twice. It is not lost without a word. A packet too long for a result is cut, with a note, and `oip_inbox { "packet": … }` reads it whole. `all` lists what is kept again, newest first, and `before` goes further back.
 
 ## What you are asked
 

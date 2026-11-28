@@ -46,15 +46,21 @@ export interface AgentInterface {
 
 /** Something an agent says it can do. */
 export interface AgentSkill {
+  /** The skill's identifier. */
   readonly id: string;
+  /** The skill's name, for a person. */
   readonly name: string;
+  /** What the skill does, in the agent's words. */
   readonly description: string;
+  /** The tags the agent gives the skill: free words. */
   readonly tags: readonly string[];
 }
 
 /** An extension an agent says it supports (A2A, Section 4.6). */
 export interface AgentExtension {
+  /** The URI that names the extension. */
   readonly uri: string;
+  /** Whether the card says a client must use the extension. `false` where it does not say. */
   readonly required: boolean;
 }
 
@@ -68,17 +74,21 @@ export interface CardSignature {
 
 /** The members of an Agent Card that a gateway uses. */
 export interface AgentCard {
+  /** The agent's name. */
   readonly name: string;
+  /** What the agent says of itself. */
   readonly description: string;
   /** The agent's own version: not the protocol's. */
   readonly version: string;
   /** How the agent is reached, the one it prefers first. */
   readonly supportedInterfaces: readonly AgentInterface[];
+  /** What the agent says it can do. */
   readonly skills: readonly AgentSkill[];
   /** The extensions it says it supports. */
   readonly extensions: readonly AgentExtension[];
   /** The media types it takes and gives where a skill does not say. */
   readonly defaultInputModes: readonly string[];
+  /** The media types it gives where a skill does not say. */
   readonly defaultOutputModes: readonly string[];
   /** The signatures on it. None is a card nobody signed. */
   readonly signatures: readonly CardSignature[];

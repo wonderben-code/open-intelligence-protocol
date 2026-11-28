@@ -41,13 +41,17 @@ export interface Asking {
   readonly path: string;
   /** The headers, by their names in lower case. */
   readonly headers: Readonly<Record<string, string | undefined>>;
+  /** The body of the request. */
   readonly body: Uint8Array;
 }
 
 /** What is answered. */
 export interface Answer {
+  /** The HTTP status. */
   readonly status: number;
+  /** The headers of the response. */
   readonly headers: Readonly<Record<string, string>>;
+  /** The body of the response. */
   readonly body: Uint8Array;
 }
 

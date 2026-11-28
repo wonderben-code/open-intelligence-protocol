@@ -21,10 +21,13 @@ import type { TaskState } from "./mapping.ts";
 
 /** A task, as the gateway holds it. */
 export interface Held {
+  /** The task's identifier, which the gateway gave it. */
   readonly id: string;
   /** The mind the task is asked of, by its address. */
   readonly mind: string;
+  /** The identifier of the task's context: the one the client named, or one the gateway made. */
   readonly contextId: string;
+  /** The state the mind's answers have brought the task to. */
   readonly state: TaskState;
   /** What was said with the state: the mind's words, as an A2A message. */
   readonly said?: A2aMessage;
@@ -60,11 +63,15 @@ export interface Held {
 
 /** Which tasks of a mind are asked for (A2A, 3.1.4). */
 export interface Asked {
+  /** The mind whose tasks are asked for, by its address. */
   readonly mind: string;
+  /** Only tasks of this context. */
   readonly contextId?: string;
+  /** Only tasks in this state. */
   readonly state?: TaskState;
   /** Only tasks whose state was set at this time or later. */
   readonly since?: string;
+  /** The most tasks a page holds. */
   readonly pageSize: number;
   /** Where the page begins: what the page before gave as `next`. */
   readonly pageToken?: string;
@@ -72,6 +79,7 @@ export interface Asked {
 
 /** One page of tasks. */
 export interface Page {
+  /** The tasks of the page, the one whose state is newest first. */
   readonly tasks: readonly Held[];
   /** Where the next page begins, or the empty text after the last. */
   readonly next: string;

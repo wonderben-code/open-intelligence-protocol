@@ -8,6 +8,7 @@
 
 /** Thrown where a request of an A2A client is answered with an error. */
 export class Fault extends Error {
+  /** The name every error of this class has. */
   override readonly name = "Fault";
   /** The JSON-RPC error code (A2A, 5.4 and 9.5). */
   readonly code: number;

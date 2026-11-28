@@ -26,12 +26,19 @@ import type { ReadCard } from "./card.ts";
 
 /** A public key as a JSON Web Key (RFC 7517), as far as it is read here. */
 export interface PublicJwk {
+  /** The key type: `EC`, `RSA` or `OKP`. */
   readonly kty?: unknown;
+  /** The key ID. A key that has one verifies only a signature that names it. */
   readonly kid?: unknown;
+  /** The curve of an `EC` or `OKP` key. */
   readonly crv?: unknown;
+  /** The public key of an `OKP` key, or the x coordinate of an `EC` key, as base64url. */
   readonly x?: unknown;
+  /** The y coordinate of an `EC` key, as base64url. */
   readonly y?: unknown;
+  /** The modulus of an `RSA` key, as base64url. */
   readonly n?: unknown;
+  /** The public exponent of an `RSA` key, as base64url. */
   readonly e?: unknown;
 }
 

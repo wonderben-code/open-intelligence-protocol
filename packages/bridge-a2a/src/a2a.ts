@@ -29,28 +29,39 @@ export type Part = (
 
 /** A message (A2A, `Message`), as far as a gateway reads one. */
 export interface A2aMessage {
+  /** The message's identifier. In a message that was read: not empty, and `MAX_ID` characters at most. */
   readonly messageId: string;
+  /** Who the message is from: `ROLE_USER` for the client, `ROLE_AGENT` for the agent. */
   readonly role: "ROLE_USER" | "ROLE_AGENT";
+  /** What the message holds. One of more than `MAX_PARTS` parts is not read. */
   readonly parts: readonly Part[];
+  /** The context the message is of, if it names one. */
   readonly contextId?: string;
+  /** The task the message is of, if it names one. */
   readonly taskId?: string;
 }
 
 /** Something a task produced (A2A, `Artifact`). */
 export interface Artifact {
+  /** The artifact's identifier. In one that was read: not empty, and `MAX_ID` characters at most. */
   readonly artifactId: string;
+  /** The artifact's name, if it has one. One that was read is cut to `MAX_ID` characters. */
   readonly name?: string;
+  /** What the artifact holds. One of more than `MAX_PARTS` parts is not read. */
   readonly parts: readonly Part[];
 }
 
 /** A task (A2A, `Task`), as far as a gateway reads one. */
 export interface Task {
+  /** The task's identifier, as the agent gave it. */
   readonly id: string;
+  /** The context the task is of, if the agent names one. */
   readonly contextId?: string;
   /** Its state, or `undefined` for one this gateway does not know. */
   readonly state: TaskState | undefined;
   /** What the agent says with the state, if anything. */
   readonly said?: A2aMessage;
+  /** What the task produced. A task of more than `MAX_ARTIFACTS` artifacts is not read. */
   readonly artifacts: readonly Artifact[];
 }
 
@@ -69,6 +80,7 @@ export type Get = (url: string) => Promise<{ readonly status: number; readonly b
 
 /** Thrown when an agent answers with an error of A2A or of JSON-RPC, or with what is no answer. */
 export class A2aError extends Error {
+  /** The name every error of this class has. */
   override readonly name = "A2aError";
   /**
    * The JSON-RPC error code the agent gave (A2A, Section 5.4), or
@@ -84,6 +96,7 @@ export class A2aError extends Error {
 
 /** The most parts of a message or an artifact that are read, and the most artifacts of a task. */
 export const MAX_PARTS = 32;
+/** The most artifacts of a task that are read. */
 export const MAX_ARTIFACTS = 64;
 /** The longest identifier an agent gives that is kept. */
 export const MAX_ID = 256;
@@ -98,6 +111,7 @@ const invalid = (what: string): A2aError =>
 
 /** Thrown where something is read that is not what A2A says it is, with what is wrong with it. */
 export class Malformed extends Error {
+  /** The name every error of this class has. */
   override readonly name = "Malformed";
 }
 
@@ -206,6 +220,7 @@ function taskOf(value: unknown): Task {
 
 /** What a gateway asks an agent with: how requests leave, and the interface they go to. */
 export interface Agent {
+  /** How a request leaves this process: see `Ask`. */
   readonly ask: Ask;
   /** The interface of the agent's card that is spoken to: see `interfaceOf`. */
   readonly interface: AgentInterface;

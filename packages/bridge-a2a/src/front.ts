@@ -63,6 +63,7 @@ export interface FrontOptions {
   readonly base: string;
   /** The version the cards carry: the gateway's own (Layer 0, 3.2). */
   readonly version: string;
+  /** The clock the front reads the time from. */
   readonly clock: Clock;
   /**
    * How long a client that waits for a task is kept waiting for the mind,

@@ -49,7 +49,9 @@ export const VERSION = "0.0.0";
 export interface Host {
   /** The environment's variables. */
   readonly env: Readonly<Record<string, string | undefined>>;
+  /** Standard output: where the program writes what it was asked for, its help and its version. */
   readonly stdout: { write(text: string): unknown };
+  /** Standard error: where the program says what went wrong, and what it does as it serves. */
   readonly stderr: { write(text: string): unknown };
   /** Calls `heard` once, when the process is asked to stop. */
   once(signal: "SIGINT" | "SIGTERM", heard: () => void): unknown;

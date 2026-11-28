@@ -51,6 +51,7 @@ export interface GatewayEdges {
 
 /** Thrown when an agent cannot be bridged, with why. Nothing was made, or what was made is gone on with later. */
 export class BridgeError extends Error {
+  /** The name every error of this class has. */
   override readonly name = "BridgeError";
   /** What was wrong: one word for a program. */
   readonly code: "unreachable" | "no-card" | "invalid-card" | "unverified-card" | "no-interface";

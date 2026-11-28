@@ -19,21 +19,15 @@ export const A2A_VERSION = "1.0";
 export class A2aError extends Error {
     constructor(code: number | undefined, message: string);
     readonly code: number | undefined;
-    // (undocumented)
     readonly name = "A2aError";
 }
 
 // @public
 export interface A2aMessage {
-    // (undocumented)
     readonly contextId?: string;
-    // (undocumented)
     readonly messageId: string;
-    // (undocumented)
     readonly parts: readonly Part[];
-    // (undocumented)
     readonly role: "ROLE_USER" | "ROLE_AGENT";
-    // (undocumented)
     readonly taskId?: string;
 }
 
@@ -45,7 +39,6 @@ export class A2aServer {
 
 // @public
 export interface Agent {
-    // (undocumented)
     readonly ask: Ask;
     readonly extensions?: readonly string[];
     readonly interface: AgentInterface;
@@ -54,15 +47,11 @@ export interface Agent {
 // @public
 export interface AgentCard {
     readonly defaultInputModes: readonly string[];
-    // (undocumented)
     readonly defaultOutputModes: readonly string[];
-    // (undocumented)
     readonly description: string;
     readonly extensions: readonly AgentExtension[];
-    // (undocumented)
     readonly name: string;
     readonly signatures: readonly CardSignature[];
-    // (undocumented)
     readonly skills: readonly AgentSkill[];
     readonly supportedInterfaces: readonly AgentInterface[];
     readonly version: string;
@@ -70,9 +59,7 @@ export interface AgentCard {
 
 // @public
 export interface AgentExtension {
-    // (undocumented)
     readonly required: boolean;
-    // (undocumented)
     readonly uri: string;
 }
 
@@ -86,23 +73,16 @@ export interface AgentInterface {
 
 // @public
 export interface AgentSkill {
-    // (undocumented)
     readonly description: string;
-    // (undocumented)
     readonly id: string;
-    // (undocumented)
     readonly name: string;
-    // (undocumented)
     readonly tags: readonly string[];
 }
 
 // @public
 export interface Answer {
-    // (undocumented)
     readonly body: Uint8Array;
-    // (undocumented)
     readonly headers: Readonly<Record<string, string>>;
-    // (undocumented)
     readonly status: number;
 }
 
@@ -115,11 +95,8 @@ export type Answered = {
 
 // @public
 export interface Artifact {
-    // (undocumented)
     readonly artifactId: string;
-    // (undocumented)
     readonly name?: string;
-    // (undocumented)
     readonly parts: readonly Part[];
 }
 
@@ -135,21 +112,16 @@ export type Ask = (asked: {
 
 // @public
 export interface Asked {
-    // (undocumented)
     readonly contextId?: string;
-    // (undocumented)
     readonly mind: string;
-    // (undocumented)
     readonly pageSize: number;
     readonly pageToken?: string;
     readonly since?: string;
-    // (undocumented)
     readonly state?: TaskState;
 }
 
 // @public
 export interface Asking {
-    // (undocumented)
     readonly body: Uint8Array;
     readonly headers: Readonly<Record<string, string | undefined>>;
     readonly method: string;
@@ -171,7 +143,6 @@ export interface Bridged {
 export class BridgeError extends Error {
     constructor(code: BridgeError["code"], message: string);
     readonly code: "unreachable" | "no-card" | "invalid-card" | "unverified-card" | "no-interface";
-    // (undocumented)
     readonly name = "BridgeError";
 }
 
@@ -209,7 +180,6 @@ export const DELIVERY: {
 export class Fault extends Error {
     constructor(code: number, reason: string | undefined, message: string);
     readonly code: number;
-    // (undocumented)
     readonly name = "Fault";
     readonly reason: string | undefined;
 }
@@ -233,7 +203,6 @@ export class Front {
 // @public
 export interface FrontOptions {
     readonly base: string;
-    // (undocumented)
     readonly clock: Clock;
     readonly opened: Opened;
     readonly version: string;
@@ -274,17 +243,14 @@ export interface Held {
     readonly artifacts: readonly Artifact[];
     readonly at: string;
     readonly cancelling?: Readonly<Record<string, unknown>>;
-    // (undocumented)
     readonly contextId: string;
     readonly history: readonly A2aMessage[];
-    // (undocumented)
     readonly id: string;
     readonly mind: string;
     readonly question?: string;
     readonly request: string;
     readonly said?: A2aMessage;
     readonly session: string;
-    // (undocumented)
     readonly state: TaskState;
 }
 
@@ -292,11 +258,9 @@ export interface Held {
 export interface Host {
     readonly env: Readonly<Record<string, string | undefined>>;
     once(signal: "SIGINT" | "SIGTERM", heard: () => void): unknown;
-    // (undocumented)
     readonly stderr: {
         write(text: string): unknown;
     };
-    // (undocumented)
     readonly stdout: {
         write(text: string): unknown;
     };
@@ -337,11 +301,10 @@ export function main(argv: readonly string[], host: Host, reach?: Partial<Reach>
 
 // @public
 export class Malformed extends Error {
-    // (undocumented)
     readonly name = "Malformed";
 }
 
-// @public (undocumented)
+// @public
 export const MAX_ARTIFACTS = 64;
 
 // @public
@@ -419,7 +382,6 @@ export const OIP_MEDIA_TYPE = "application/oip+json";
 // @public
 export interface Page {
     readonly next: string;
-    // (undocumented)
     readonly tasks: readonly Held[];
     readonly total: number;
 }
@@ -445,19 +407,12 @@ export const PROTOCOL = "a2a";
 
 // @public
 export interface PublicJwk {
-    // (undocumented)
     readonly crv?: unknown;
-    // (undocumented)
     readonly e?: unknown;
-    // (undocumented)
     readonly kid?: unknown;
-    // (undocumented)
     readonly kty?: unknown;
-    // (undocumented)
     readonly n?: unknown;
-    // (undocumented)
     readonly x?: unknown;
-    // (undocumented)
     readonly y?: unknown;
 }
 
@@ -579,11 +534,8 @@ export interface Taking {
 
 // @public
 export interface Task {
-    // (undocumented)
     readonly artifacts: readonly Artifact[];
-    // (undocumented)
     readonly contextId?: string;
-    // (undocumented)
     readonly id: string;
     readonly said?: A2aMessage;
     readonly state: TaskState | undefined;

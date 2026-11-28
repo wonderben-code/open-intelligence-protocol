@@ -179,6 +179,11 @@ export type Endpoint = Location["endpoints"][number];
 export function exchange(asking: Asking, options?: TransportOptions): Promise<Answer>;
 
 // @public
+export interface FeedReading {
+    readonly spent?: () => boolean;
+}
+
+// @public
 export type Fetch = (request: Request) => Promise<Response>;
 
 // @public
@@ -300,7 +305,7 @@ export class Lookup {
         did: DidResolution;
     }>;
     assurance(mind: string): Promise<Assured>;
-    feed(mind: string): Promise<ReadFeed>;
+    feed(mind: string, reading?: FeedReading): Promise<ReadFeed>;
     find(query: CapabilityQuery): Promise<Finding>;
     record(mind: string, id: string): Promise<JudgedRecord>;
     resolve(mind: string): Promise<Resolved>;
@@ -329,6 +334,9 @@ export const MAX_DETAIL_LENGTH = 256;
 
 // @public
 export const MAX_EXPIRES_IN: number;
+
+// @public
+export const MAX_FEED_PAGES = 100;
 
 // @public
 export const MAX_MAILBOX_ITEMS = 1000;

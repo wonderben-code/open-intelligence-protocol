@@ -19,6 +19,10 @@
  *                                  blocks of one guide are run in one shell,
  *                                  in order, so a variable set in one is there
  *                                  in the next.
+ *   <!-- guide: fails -->          the block that follows is run, and its last
+ *                                  command ends with something other than 0:
+ *                                  a verification that says no, say. It is run
+ *                                  apart, so it sets no variable for the next.
  *   <!-- guide: expect "text" -->  the block that was run last printed this.
  *
  * A block with no mark is not run: how to build the command, a sample of
@@ -41,9 +45,10 @@ const BIN = join(repoRoot, "packages", "cli", "dist", "bin.js");
 type Marked =
   | { readonly kind: "network"; readonly block: string }
   | { readonly kind: "run"; readonly block: string }
+  | { readonly kind: "fails"; readonly block: string }
   | { readonly kind: "expect"; readonly text: string };
 
-const MARK = /^<!-- guide: (network|run|expect)(?: "([^"\n]*)")? -->$/u;
+const MARK = /^<!-- guide: (network|run|fails|expect)(?: "([^"\n]*)")? -->$/u;
 
 /** What a guide marks, in the order it does. */
 export function marksOf(guide: string, name: string): Marked[] {
@@ -70,7 +75,7 @@ export function marksOf(guide: string, name: string): Marked[] {
       throw new Error(`${name}, line ${String(at + 1)}: no block of commands follows the mark`);
     }
     marked.push({
-      kind: kind === "network" ? "network" : "run",
+      kind: kind === "network" ? "network" : kind === "fails" ? "fails" : "run",
       block: lines.slice(from + 1, to).join("\n"),
     });
     at = to;
@@ -90,6 +95,9 @@ function guides(dir: string): string[] {
     )
     .sort();
 }
+
+/** What the shell ends with where a block that was to fail did not. */
+const DID_NOT_FAIL = 96;
 
 /** What separates the output of one block from that of the next. */
 const between = (at: number): string => `@@ guide: block ${String(at)} is done @@`;
@@ -118,10 +126,18 @@ async function check(marked: readonly Marked[]): Promise<string | undefined> {
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
     }
-    const blocks = marked.filter((mark) => mark.kind === "run");
+    const blocks = marked.filter((mark) => mark.kind === "run" || mark.kind === "fails");
     const script = [
+      // What a command says of a failure is printed with the rest, in its place.
+      "exec 2>&1",
       `oip() { "${process.execPath}" "${BIN}" "$@"; }`,
-      ...blocks.flatMap((mark, at) => [mark.block, `printf '\\n%s\\n' '${between(at)}'`]),
+      ...blocks.flatMap((mark, at) => [
+        mark.kind === "fails"
+          ? // Apart, in a shell of its own: what counts is how its last command ends.
+            `if (\n${mark.block}\n); then exit ${String(DID_NOT_FAIL)}; fi`
+          : mark.block,
+        `printf '\\n%s\\n' '${between(at)}'`,
+      ]),
     ].join("\n");
     const shell = spawnSync("bash", ["-euo", "pipefail", "-c", script], {
       cwd: home,
@@ -134,11 +150,13 @@ async function check(marked: readonly Marked[]): Promise<string | undefined> {
     const done = printed.length - 1;
     if (shell.status !== 0 || done < blocks.length) {
       const failed = blocks[done]?.block ?? "";
-      return `a command of its block ${String(done + 1)} failed:\n${failed}\n${printed[done] ?? ""}${shell.stderr}`;
+      return shell.status === DID_NOT_FAIL
+        ? `its block ${String(done + 1)} was to fail, and did not:\n${failed}\n${printed[done] ?? ""}`
+        : `a command of its block ${String(done + 1)} failed:\n${failed}\n${printed[done] ?? ""}`;
     }
     let block = -1;
     for (const mark of marked) {
-      if (mark.kind === "run") block += 1;
+      if (mark.kind === "run" || mark.kind === "fails") block += 1;
       if (mark.kind !== "expect") continue;
       if (block < 0) return `it expects "${mark.text}" before it has run anything`;
       if (!(printed[block] ?? "").includes(mark.text)) {
@@ -161,6 +179,8 @@ async function itself(): Promise<void> {
   const fence = "```";
   const guide = (...parts: string[]): string => parts.join("\n\n");
   const run = (block: string): string => `<!-- guide: run -->\n\n${fence}sh\n${block}\n${fence}`;
+  const fails = (block: string): string =>
+    `<!-- guide: fails -->\n\n${fence}sh\n${block}\n${fence}`;
   const says = (text: string): string => `<!-- guide: expect "${text}" -->`;
   const holds = async (text: string): Promise<string | undefined> =>
     check(marksOf(text, "a sample"));
@@ -187,6 +207,23 @@ async function itself(): Promise<void> {
       /before it has run anything/u,
     ],
     ["a variable that is not set", guide(run('echo "$NOT_SET"')), /block 1 failed/u],
+    [
+      "what fails as it is said to",
+      guide(
+        run("X=one"),
+        fails("echo no $X\nfalse"),
+        says("no one"),
+        run("echo on $X"),
+        says("on one"),
+      ),
+      undefined,
+    ],
+    ["what was to fail and did not", guide(fails("echo yes")), /block 1 was to fail, and did not/u],
+    [
+      "what a command says of its failure",
+      guide(fails("echo why >&2\nfalse"), says("why")),
+      undefined,
+    ],
   ];
   for (const [what, text, problem] of samples) {
     const found = await holds(text);
@@ -225,11 +262,11 @@ if (process.argv[1] === import.meta.filename) {
   for (const path of guides(GUIDES)) {
     const name = relative(repoRoot, path);
     const marked = marksOf(readFileSync(path, "utf8"), name);
-    if (!marked.some((mark) => mark.kind === "run")) continue;
+    if (!marked.some((mark) => mark.kind === "run" || mark.kind === "fails")) continue;
     const from = Date.now();
     const problem = await check(marked);
     ran += 1;
-    const blocks = marked.filter((mark) => mark.kind === "run").length;
+    const blocks = marked.filter((mark) => mark.kind === "run" || mark.kind === "fails").length;
     const expected = marked.filter((mark) => mark.kind === "expect").length;
     const took = ((Date.now() - from) / 1000).toFixed(1);
     if (problem === undefined) {

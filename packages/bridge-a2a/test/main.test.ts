@@ -13,7 +13,7 @@ import { clause } from "@oip/testkit";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { type Host, main, type Reach, type Serving } from "../src/index.ts";
-import { ALLOW_VARIABLE, guarded, HOLD_FILE, machineOf } from "../src/main.ts";
+import { ALLOW_VARIABLE, guarded, HOLD_FILE, machineOf, passLines } from "../src/main.ts";
 import { cardOf, PASSPHRASE, Place, served } from "./harness.ts";
 
 const LEXIS = "https://lexis.example";
@@ -548,6 +548,49 @@ describe("oip-bridge-a2a serve", () => {
       await code.ended;
     }
   }, 60_000);
+
+  it("says in its log what a pass did, and of each thing no endpoint took whether it is kept or lost", () => {
+    const nothing = {
+      passed: [],
+      ignored: [],
+      receipts: [],
+      sent: [],
+      untaken: [],
+      lost: [],
+      failed: [],
+      open: 0,
+      kept: 0,
+    };
+    // A pass that did nothing says nothing.
+    expect(passLines(LEXIS, nothing)).toStrictEqual([]);
+    const to = `did:oip:bciq${"a".repeat(52)}`;
+    const request = `bciq${"b".repeat(52)}`;
+    const other = `bciq${"c".repeat(52)}`;
+    expect(
+      passLines(LEXIS, {
+        ...nothing,
+        passed: [request, other],
+        sent: [
+          { id: request, verb: "inform", to },
+          { id: other, verb: "error", to },
+        ],
+        untaken: [{ request, to }],
+        lost: [{ request: other, to }],
+        failed: [{ task: "t-1", message: "the agent could not be reached" }],
+        open: 1,
+        kept: 1,
+      }),
+    ).toStrictEqual([
+      `oip-bridge-a2a: ${LEXIS}: 2 requests passed on, 2 packets sent, 0 Receipts brought, 1 task open`,
+      `oip-bridge-a2a: ${LEXIS}: ${request}: no endpoint of ${to} took what was sent. It is kept, and brought again`,
+      `oip-bridge-a2a: ${LEXIS}: ${other}: no endpoint of ${to} took what was sent. It is not kept, and is lost`,
+      `oip-bridge-a2a: ${LEXIS}: task "t-1": the agent could not be reached`,
+    ]);
+    // What was lost is said though nothing else happened: a refusal that was said once.
+    expect(passLines(LEXIS, { ...nothing, lost: [{ request, to }] })).toStrictEqual([
+      `oip-bridge-a2a: ${LEXIS}: ${request}: no endpoint of ${to} took what was sent. It is not kept, and is lost`,
+    ]);
+  });
 
   it("gives a pass its time and no more: with none to spend, nothing is passed on, and the request waits for a pass that has some", async () => {
     const bridged = (await run("agents")).out.split("\n").find((line) => line.startsWith(LEXIS));

@@ -9,7 +9,7 @@
 
 Both were read-only. Each proved its findings with probes it ran, and says of every claim whether it ran it or read it. This file records every finding and what was done about it. Nothing was waived: a finding is **fixed**, or it is **queued** with where it goes, or it is **left open** and said to be in a threat model.
 
-The fixes are large, and some change what a gateway promises. A review of the fixes is owed before the milestone closes, as M2's rounds were: see [Still owed](#still-owed).
+The fixes are large, and some change what a gateway promises. Two reviews of the fixes followed, as M2's rounds did: see [The reviews of the fixes](#the-reviews-of-the-fixes). What is owed before the milestone closes is under [Still owed](#still-owed).
 
 ## Verdicts
 
@@ -32,7 +32,7 @@ Three decisions run through the fixes. [ADR-0034](../../docs/adr/0034-what-the-g
 | A2 | High | Text of an agent's that a record cannot hold loses an answer, or leaves a task that is never settled and fetches its files on every pass | **Fixed.** `recordText` after every cut. Sizes are of canonical bytes. An answer is written down before its packet is done with. What a task ended with is gathered once, with each file fetched once, and written down. Where a packet or a Receipt still cannot be made, the requester is told in the gateway's own words |
 | A3 | High | A Receipt on the public feed discloses the task's ID, the agent's words, the file URLs and who asked | **Fixed.** Receipts are brought to the requester and not published. The statement holds the task's ID, quoted, and none of the agent's words, which are content of the packet |
 | A4 | High | A packet the agent cannot be sent is tried for ever, and one silent agent holds up the rest | **Fixed.** A request expires by its own time or after a day, and the requester is told. An agent that cannot be reached is asked once in a pass. A pass takes 30 seconds at most, and eight agents are relayed for side by side |
-| A5 | Medium | Nothing keeps two processes from relaying for one directory | **Fixed.** `hold` of `@oip/local`: `serve` holds the gateway's directory, and ends if it loses the hold |
+| A5 | Medium | Nothing keeps two processes from relaying for one directory | **Fixed.** `hold` of `@oip/local`: `serve` holds the gateway's directory, and a pass asks before each piece of its work whether the hold is still its own (review C, C6) |
 | A6 | Medium | Served side: an answer read before the task is written down is dropped | **Fixed.** Sends that are under way are awaited before answers are applied |
 | A7 | Medium | A feed of more than 10,000 entries cannot be read: Receipts, new bridging and assurance levels all stop | **Fixed** for the gateways and for `Lookup.assurance`, which reads page by page until it has the entry. A gateway notes what it attested, and attests again where its feed cannot be read. A way to ask a home for one entry is **queued** as open question 3 of OEP-0006 |
 | A8 | Medium | The statement's quoting stops at ASCII | **Fixed.** The agent's words are no longer in a statement. What is quoted is a string of JSON in ASCII (`asciiJson`), and `printable` escapes every format character |
@@ -44,7 +44,7 @@ Three decisions run through the fixes. [ADR-0034](../../docs/adr/0034-what-the-g
 | A13 | Low | A second requester whose request the agent answers with the first's task is told nothing | **Fixed.** It is told, and the task is followed for the first alone |
 | A14 | Low | A card with 256 signatures costs ten minutes | **Fixed.** Eight signatures are verified, and four keys of one name are tried |
 | A15 | Low | `bridge` attests a mind before it finds that the card's texts cannot be held | **Fixed.** A card's texts are made text a record holds before anything is signed |
-| A16 | Low | HTTP front: `raw` in the URL alphabet, a client's text answered as an internal error, `text/plain` taken | **Fixed.** `raw` is normalised, such text is the client's error, and a request must be `application/json` |
+| A16 | Low | HTTP front: `raw` in the URL alphabet, a client's text answered as an internal error, `text/plain` taken | **Fixed.** `raw` is normalised, a client's text that no record holds is mended and taken (`recordText`), and a request must be `application/json` |
 | A17 | Low | DID resolver: parameters ignored, a bad path is a 500, an earlier version untested | **Fixed.** `versionTime` is refused, a bad path is a 400, and a test holds the document of an earlier version |
 | A18 | Low | Nothing checks that the profile's block is "the same block" as the genesis's | **Fixed.** `Lookup.assurance` reports the block of the `Genesis`, and `withBridged` refuses a directory whose `Genesis` names another gateway |
 | A19 | Low | `assuranceOf` answers `native` without the mind's log | **Documented** on the function: a caller that has no log cannot be told of a genesis's block |
@@ -144,9 +144,9 @@ Between them: seven findings of High severity, all in what the fixes had added. 
 | C11        | Low      | The served side writes a task from what it read before it waited                                                                                              | **Open.** Owed.                                                                                                                                                                                                                                              |
 | C12 | Low | A `serve --base` that cannot open the gateway's keys leaves its hold behind | **Fixed.** A start that cannot begin releases its hold. |
 | C13 | Low | DID resolver: where the name has a `?`, the parameters of the request's query are dropped | **Fixed.** The two are one list, before the fragment. A DID URL with `versionId` more than once is refused. |
-| C14        | Low      | Documents that say what is not so                                                                                                                             | **Partly fixed.** "A pass takes 30 seconds at most" is corrected in the README, the threat model and the changeset, and ADR-0036 corrects ADR-0034. The other places are owed.                                                                               |
-| C15        | Low      | A full book closes a served mind to every client for thirty days                                                                                              | **Open.** Owed: a decision, and a row in the threat model.                                                                                                                                                                                                   |
-| C16 to C18 | Note     | A reply answered with a message leaves the task as it was; the hold reads a file's age by this machine's clock; Node.js looks at its timeouts every 30 seconds | **Read.** To be written in the threat model.                                                                                                                                                                                                                 |
+| C14 | Low | Documents that say what is not so | **Fixed.** "A pass takes 30 seconds at most" is corrected in the README, the threat model and the changeset, and ADR-0036 corrects ADR-0034. The rows A5 and A16 of this record and the row of the threat model that named no test are corrected. C4 and C6 made the other two true. |
+| C15 | Low | A full book closes a served mind to every client for thirty days | **Left open**, and said in the threat model: it is the price of the bound, and what would take it away is named there. |
+| C16 to C18 | Note     | A reply answered with a message leaves the task as it was; the hold reads a file's age by this machine's clock; Node.js looks at its timeouts every 30 seconds | **Written** in the threat model, each as a thing left open.                                                                                                                                                                                                                 |
 
 ### Review D
 
@@ -185,7 +185,7 @@ CodeQL reported 22 alerts on the same run, in code of M2 to M11. They are not ye
 
 ## Still owed
 
-- **The findings above that are open or partly fixed**: C7, the last case of C8, C11, C15, D10, D12, D13, D16, the rest of C14 and D15, and the notes for the threat models.
+- **The findings above that are open or partly fixed**: C7, the last case of C8, C11, D10, D12, D13, D16, the rest of D15, and the note D18 for the threat model.
 - **A third review**, of the fixes to the reviews of the fixes, by a fresh agent, until a review finds nothing that changes an answer.
 - **The mutation score** of the M9 packages (85% or more).
 - **The A2A TCK and the `containers` job** green on GitHub. With the 404 gone, the TCK will run its requests for the first time, and may find more.

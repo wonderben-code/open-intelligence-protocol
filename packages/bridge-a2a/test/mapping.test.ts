@@ -58,6 +58,22 @@ describe(`${clause("L0 3.1")} the skills of an Agent Card`, () => {
     ).toStrictEqual([{ id: "echo", summary: "Echo" }]);
   });
 
+  it(`${clause("core 1.1")} are described in text that a record holds, whatever the card's words are: half a pair is mended, and what is too long is cut between characters`, () => {
+    // Written so that this file holds no half of a pair.
+    const half = String.fromCharCode(0xd83d);
+    const pair = String.fromCodePoint(0x1f600);
+    const [mended, cut] = capabilitiesOf(
+      card([
+        skill("mended", { name: `Trans${half}late`, description: "A lease." }),
+        // A summary of 1,026 units, with a pair where a cut at 1,024 would fall through it.
+        skill("cut", { name: "Translate", description: `${"y".repeat(1012)}${pair}z` }),
+      ]),
+    );
+    expect(mended?.summary).toBe("Trans\uFFFDlate: A lease.");
+    expect(cut?.summary).toBe(`Translate: ${"y".repeat(1012)}…`);
+    expect(cut?.summary).toHaveLength(1024);
+  });
+
   it("make a profile that is one: no two capabilities of one id, none with an id too long to carry", () => {
     const capabilities = capabilitiesOf(
       card([

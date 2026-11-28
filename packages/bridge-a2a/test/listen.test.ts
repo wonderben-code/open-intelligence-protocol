@@ -11,6 +11,7 @@ import {
   type Asking,
   type Front,
   listen,
+  LISTENING,
   MAX_REQUEST_BYTES,
   type ServedInterface,
 } from "../src/index.ts";
@@ -147,6 +148,13 @@ describe("the A2A interface on a port of this machine", () => {
     // The next request is answered.
     answering = () => Promise.resolve({ status: 204, headers: {}, body: new Uint8Array() });
     expect((await ask(port, "GET", "/a2a/x")).status).toBe(204);
+  });
+
+  it("holds a client to its limits: so long for the head of a request and for the whole of it, and so many connections at a time", async () => {
+    const { limits } = await start();
+    // What the server that listens has, which is not what Node.js gives a server by itself.
+    expect(limits).toStrictEqual({ headersMs: 10_000, requestMs: 30_000, connections: 256 });
+    expect(limits).toStrictEqual({ ...LISTENING });
   });
 
   it("listens on this machine alone unless it is told otherwise, and on no port that is taken", async () => {

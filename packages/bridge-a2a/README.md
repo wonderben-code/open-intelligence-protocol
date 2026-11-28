@@ -154,6 +154,9 @@ It works the other way too. A client that has a mind of its own may put a whole 
 | What was said and delivered in one such task                | 2 MiB      |
 | Endpoints of a requester that an answer is brought to       | 3          |
 | After how long no further endpoint of a requester is tried  | 12 seconds |
+| How long an A2A client has to send the head of a request    | 10 seconds |
+| How long an A2A client has to send a whole request          | 30 seconds |
+| Connections of A2A clients open at a time                   | 256        |
 
 ## Conformance
 
@@ -182,4 +185,4 @@ The program is made of these, and each can be used alone. A `Gateway` bridges ag
 | `A2aMessage`, `Part`, `Task`, `Artifact`, `MAX_PARTS`, `MAX_ARTIFACTS`, `MAX_ID`                                                                                                                       | The things of A2A as far as the gateway reads them, and how much of them it reads  |
 | `Front`, `FrontOptions`, `ServedMind`, `Taking`, `Held`, `Asked`, `Page`, `MAX_KEPT_SECONDS`, `MAX_UNANNOUNCED_SECONDS`, `MAX_IDLE_CONTEXT_SECONDS`, `MAX_TASKS`, `MAX_TASK_MESSAGES`, `MAX_TASK_SIZE` | Minds as A2A agents: the tasks the gateway keeps for them                          |
 | `A2aServer`, `Asking`, `Answer`, `Fault`, `MAX_REQUEST_BYTES`                                                                                                                                          | The JSON-RPC binding of A2A 1.0, as a function from a request to an answer         |
-| `listen`, `Listening`, `ServedInterface`                                                                                                                                                               | The interface on a port, and the reading of the gateway's mailbox                  |
+| `listen`, `LISTENING`, `Listening`, `ServedInterface`                                                                                                                                                  | The interface on a port, and the reading of the gateway's mailbox                  |

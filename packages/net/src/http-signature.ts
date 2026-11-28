@@ -454,11 +454,16 @@ export class RequestNonces implements SeenNonces {
     return this.#until.size;
   }
 
+  /** Whether this key is remembered to have used this nonce. */
   seen(keyid: string, nonce: string): boolean {
     // A key reference has no space, so the two cannot run together.
     return this.#until.has(`${keyid} ${nonce}`);
   }
 
+  /**
+   * Remembers that this key has used this nonce. `until` is when the
+   * signature expires: `forget` drops the nonce after it.
+   */
   remember(keyid: string, nonce: string, until: Instant): void {
     this.#until.set(`${keyid} ${nonce}`, until);
   }

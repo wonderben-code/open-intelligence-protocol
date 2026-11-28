@@ -186,10 +186,12 @@ export class Challenges implements IssuedChallenges {
     this.#issued.set(challenge, now);
   }
 
+  /** When this challenge was issued, if it is open: issued, and neither used nor forgotten. */
   issuedAt(challenge: string): Instant | undefined {
     return this.#issued.get(challenge);
   }
 
+  /** Marks a challenge as used: it is open no longer. */
   use(challenge: string): void {
     this.#issued.delete(challenge);
   }

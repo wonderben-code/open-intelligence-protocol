@@ -99,7 +99,6 @@ export type Binding = "https" | "wss" | "mailbox";
 
 // @public
 export interface ChainEquivocation {
-    // (undocumented)
     readonly kind: "equivocation";
     readonly packets: readonly [string, string];
     readonly seq: number;
@@ -109,10 +108,8 @@ export interface ChainEquivocation {
 export class Challenges implements IssuedChallenges {
     forget(now: Instant): number;
     issue(challenge: string, now: Instant): void;
-    // (undocumented)
     issuedAt(challenge: string): Instant | undefined;
     get size(): number;
-    // (undocumented)
     use(challenge: string): void;
 }
 
@@ -202,11 +199,8 @@ export interface HttpRequest {
 
 // @public
 export interface InnerList {
-    // (undocumented)
     readonly items: readonly Item[];
-    // (undocumented)
     readonly kind: "list";
-    // (undocumented)
     readonly parameters: Parameters_2;
 }
 
@@ -221,11 +215,8 @@ export interface IssuedChallenges {
 
 // @public
 export interface Item {
-    // (undocumented)
     readonly kind: "item";
-    // (undocumented)
     readonly parameters: Parameters_2;
-    // (undocumented)
     readonly value: Bare;
 }
 
@@ -336,9 +327,7 @@ export function recordsCarried<T extends "Session" | "Resume" | "Branch">(packet
 // @public
 export class RequestNonces implements SeenNonces {
     forget(now: Instant): number;
-    // (undocumented)
     remember(keyid: string, nonce: string, until: Instant): void;
-    // (undocumented)
     seen(keyid: string, nonce: string): boolean;
     get size(): number;
 }

@@ -85,6 +85,7 @@ export function sessionCarried(packet: Packet): Session | undefined {
  * order before it was found stays so.
  */
 export interface ChainEquivocation {
+  /** Tells this answer of `Sessions.take` from the others: the chain is equivocated. */
   readonly kind: "equivocation";
   /** The place. */
   readonly seq: number;

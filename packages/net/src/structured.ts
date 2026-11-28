@@ -29,15 +29,21 @@ export type Parameters = readonly (readonly [name: string, value: Bare])[];
 
 /** An item: a value with its parameters. */
 export interface Item {
+  /** Tells an item from an inner list. */
   readonly kind: "item";
+  /** The value itself, without its parameters. */
   readonly value: Bare;
+  /** The item's parameters, in the order they were written. */
   readonly parameters: Parameters;
 }
 
 /** An inner list: items, with parameters of its own. */
 export interface InnerList {
+  /** Tells an inner list from an item. */
   readonly kind: "list";
+  /** The items of the list, in order. */
   readonly items: readonly Item[];
+  /** The parameters of the list itself, in the order they were written. */
   readonly parameters: Parameters;
 }
 

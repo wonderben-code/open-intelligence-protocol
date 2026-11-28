@@ -26,7 +26,6 @@ export { clientAddress }
 
 // @public
 export interface Edges {
-    // (undocumented)
     readonly clock?: Clock;
     readonly every?: (work: () => void, ms: number) => () => void;
     readonly sink?: (line: string) => void;
@@ -46,18 +45,15 @@ export function resolverApp(options: ResolverAppOptions): Hono<{
 // @public
 export interface ResolverAppOptions {
     readonly authenticatedPublication: boolean;
-    // (undocumented)
     readonly clock: Clock;
     readonly heartbeatMs?: number;
     readonly limits: {
         readonly read: RateLimiter;
         readonly publish: RateLimiter;
     };
-    // (undocumented)
     readonly log: Log;
     readonly maxBundleBytes?: number;
     readonly maxStreams?: number;
-    // (undocumented)
     readonly metrics: Metrics;
     readonly nonces: StoredNonces;
     readonly origin: string;

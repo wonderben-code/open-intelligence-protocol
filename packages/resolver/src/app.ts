@@ -42,8 +42,11 @@ import { Hono } from "hono";
 export interface ResolverAppOptions {
   /** The logs the resolver keeps. */
   readonly resolver: LogArchive;
+  /** The clock a request's duration is measured with. */
   readonly clock: Clock;
+  /** Where a failure nobody expected is logged. */
   readonly log: Log;
+  /** The service's metrics. The interface counts in them, and serves them at `/metrics`. */
   readonly metrics: Metrics;
   /** The origin clients reach the resolver at, as it is configured. */
   readonly origin: string;

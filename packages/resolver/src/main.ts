@@ -119,6 +119,7 @@ export interface Running {
 
 /** The edges of a resolver: the machine's by default, a test's own otherwise. */
 export interface Edges {
+  /** The clock the resolver reads the time from. The machine's by default. */
   readonly clock?: Clock;
   /** Where the log goes. */
   readonly sink?: (line: string) => void;

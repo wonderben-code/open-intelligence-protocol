@@ -167,7 +167,7 @@ Between them: seven findings of High severity, all in what the fixes had added. 
 | D13      | Low      | A feed of more than 10,000 entries cannot be finished after a stop, or read for Revocations                                                      | **Open.** Owed.                                                                                                                                                                                                    |
 | D14      | Low      | `Store`: a key with half a pair of surrogates and the key that is its JSON text share a file                                                     | **Fixed.** Such a key has a file name of its own.                                                                                                                                                                  |
 | D15      | Low      | Documents that say what is not so: six places                                                                                                    | **Partly fixed.** The README and the threat model of the MCP gateway are corrected, and ADR-0036 corrects ADR-0034. The rows of this record for B2, B3, B7, B8 and B21 said "Fixed" where review D found a way round: the rows above say what closes them. |
-| D16      | Low      | A process that stands still in a call, and wakes after another took its hold over, answers a second time                                         | **Open.** Owed.                                                                                                                                                                                                    |
+| D16 | Low | A process that stands still in a call, and wakes after another took its hold over, answers a second time | **Fixed.** A pass asks its hold again when a call returns. Where it has lost it, it writes and sends nothing more: what the pass that took over said stands. |
 | D17, D18 | Note     | The take-over reads and then touches; a command's standard error is the log, unsearched; `Store.delete` and the inbox are not synced             | **Read.** D17 is closed by C5. D18 is to be written in the threat model.                                                                                                                                           |
 
 ## What the first run on GitHub found
@@ -185,7 +185,7 @@ CodeQL reported 22 alerts on the same run, in code of M2 to M11. They are not ye
 
 ## Still owed
 
-- **The findings above that are open or partly fixed**: C7, the last case of C8, C11, D10, D13, D16, the rest of D15, and the note D18 for the threat model.
+- **The findings above that are open or partly fixed**: C7, the last case of C8, C11, D10, D13, the rest of D15, and the note D18 for the threat model.
 - **A third review**, of the fixes to the reviews of the fixes, by a fresh agent, until a review finds nothing that changes an answer.
 - **The mutation score** of the M9 packages (85% or more).
 - **The A2A TCK and the `containers` job** green on GitHub. With the 404 gone, the TCK will run its requests for the first time, and may find more.

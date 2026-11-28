@@ -182,6 +182,7 @@ A tool may do something in the world. The gateway writes down that it is about t
 - Where something is written of a request and cannot be read, no tool is called for it: it may be that the tool was being called. The requester gets the same `error`.
 - A request does not wait for ever. Past its own `expires`, or after a day where it names none, no tool is called for it, and the requester gets an `error`.
 - A pass that stops in the middle of a call is not made good by calling again. The requester gets an `error` that says the gateway does not know whether the tool ran.
+- A process that stood still while its call was out, and finds on waking that another has taken its hold, writes and sends nothing more. The pass that took over has told the requester what it found, and a request has one answer.
 - A pass that stops once the tool has returned loses nothing. What the tool returned is written down before anything is signed of it, and the next pass makes the answer of that, with the one Receipt of the call.
 - A request has one answer. A pass that stops after the answer was written down sends that answer.
 

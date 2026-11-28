@@ -77,6 +77,14 @@ export interface RelayEdges {
    * needs.
    */
   readonly spent?: () => boolean;
+  /**
+   * Whether the pass has lost its hold of the mind's directory to another
+   * process. Asked when a call returns: a process that stood still while
+   * the call was out may have lost it, and the pass that took it over has
+   * answered the request by then. A pass that has lost its hold writes
+   * nothing more of the request, and sends nothing. Default: it has not.
+   */
+  readonly lost?: () => boolean;
 }
 
 /** What one pass of the relay did. */
@@ -465,6 +473,7 @@ export class Relay {
     try {
       result = await server.call(asked.tool, asked.args);
     } catch (error) {
+      if (this.#lostDuring(id)) return;
       await this.#answer(kept, {
         state: "answered",
         verb: "error",
@@ -480,6 +489,7 @@ export class Relay {
       });
       return;
     }
+    if (this.#lostDuring(id)) return;
     // The tool ran. Whatever goes wrong from here, the requester is told so, and no pass
     // finds `calling` and says that the gateway stopped.
     let returned: Extract<Call, { state: "answered" | "returned" }>;
@@ -516,6 +526,24 @@ export class Relay {
     if (expires !== undefined) return now > expires + CLOCK_SKEW;
     const since = parseTimestamp(time);
     return since !== undefined && now - since > BigInt(MAX_WAITING_SECONDS) * SECOND;
+  }
+
+  /**
+   * Whether the pass lost its hold of the mind's directory while a call
+   * was out, and says so if it did. The request is then the new holder's:
+   * that pass found `calling`, and has told the requester what it found. A
+   * second answer, written by a process that had stood still, would
+   * contradict the first.
+   */
+  #lostDuring(id: string): boolean {
+    if (this.#edges.lost?.() !== true) return false;
+    this.#did.failed.push({
+      packet: id,
+      message:
+        "the pass lost its hold of the mind's directory while the tool was called: " +
+        "it writes and sends nothing more, and what the pass that took over said stands",
+    });
+    return true;
   }
 
   /**

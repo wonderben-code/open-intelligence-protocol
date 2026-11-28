@@ -173,7 +173,7 @@ export class Tools {
   /** How often the gateway tried to connect, whether or not it could. */
   tried = 0;
   /** Called as a call arrives, before the tool does anything: a test looks at what the gateway has written down by then. */
-  onCall: ((tool: string) => void) | undefined;
+  onCall: ((tool: string) => void | Promise<void>) | undefined;
   closed = 0;
   /** Whether the server cannot be reached. */
   down = false;
@@ -194,9 +194,10 @@ export class Tools {
         this.mute
           ? Promise.reject(new Error("it would not say"))
           : Promise.resolve([...this.listed]),
-      call: (tool, args) => {
+      call: async (tool, args) => {
         this.calls.push({ tool, args });
-        this.onCall?.(tool);
+        // What a test does while the call is out is waited for: another pass, say.
+        await this.onCall?.(tool);
         return this.#call(tool, args, given);
       },
       close: () => {

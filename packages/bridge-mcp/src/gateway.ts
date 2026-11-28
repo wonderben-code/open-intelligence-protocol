@@ -349,6 +349,10 @@ export class Gateway {
             held.beat();
             return !held.held || spent?.() === true;
           },
+          lost: () => {
+            held.beat();
+            return !held.held;
+          },
         }).pass();
       } finally {
         try {

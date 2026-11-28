@@ -8,7 +8,7 @@
  * says.
  */
 
-import { existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { type Message, systemClock } from "@oip/client";
@@ -712,6 +712,37 @@ describe("a call of a tool", () => {
     expect(existsSync(join(directory, RELAY_HOLD_FILE))).toBe(false);
     expect(await relay()).toMatchObject({ called: [] });
     await answer("amina");
+  });
+
+  it("answers a request once, though the process stood still in its call: a pass that lost its hold while the tool ran writes and sends nothing more", async () => {
+    const id = await call("amina", "echo", { text: "Pay once." });
+    const made = tools.calls.length;
+    let second: unknown;
+    tools.onCall = async () => {
+      tools.onCall = undefined;
+      // A minute passes for this process without its touching its hold: the file is as old as that.
+      const old = new Date(Date.now() - 60_000);
+      utimesSync(join(directory, RELAY_HOLD_FILE), old, old);
+      // A second process starts, as a supervisor starts one for a process that does not answer.
+      second = await relay();
+    };
+    let first;
+    try {
+      first = await relay();
+    } finally {
+      tools.onCall = undefined;
+    }
+    // The second found that a tool was being called, and told the requester so. It called nothing.
+    expect(second).toMatchObject({ called: [], sent: [{ verb: "error" }] });
+    // The first woke with the result, and found its hold another's.
+    expect(first).toMatchObject({ called: [id], sent: [], receipts: [] });
+    expect(first.failed).toMatchObject([{ packet: id }]);
+    expect(first.failed[0]?.message).toContain("lost its hold");
+    expect(tools.calls).toHaveLength(made + 1);
+    // One answer to one request: what the pass that took over said stands.
+    const got = (await answers("amina")).filter(({ replyTo }) => replyTo === id);
+    expect(got.map(({ verb }) => verb)).toStrictEqual(["error"]);
+    expect(await relay()).toMatchObject({ called: [], sent: [] });
   });
 
   it("is not begun once a pass has had its time: what is left waits for the next", async () => {

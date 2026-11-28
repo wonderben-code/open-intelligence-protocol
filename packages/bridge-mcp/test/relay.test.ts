@@ -2086,6 +2086,37 @@ describe("an answer to a requester that cannot be reached", () => {
       allow({ "*": [amina] });
     }
   });
+
+  it("does not say that an answer is lost which an endpoint took at a later try: what the outbox brought has arrived", async () => {
+    const dora = await place.make("dora-later");
+    const away = {
+      fetch: (request: Request): Promise<Response> =>
+        request.method === "POST" && request.url.includes(dora.slice("did:oip:".length))
+          ? Promise.reject(new TypeError("fetch failed"))
+          : fetch(request),
+    };
+    allow({ "*": [dora] });
+    try {
+      const id = await call("dora-later", "echo", { text: "Reach me a little later." });
+      // Her home is away. The tool ran, and the outbox keeps the answer.
+      const first = await on(away).relay(ENDPOINT);
+      expect(first).toMatchObject({ called: [id], sent: [{ verb: "deliver", to: dora }] });
+      const answer = first.sent[0]?.id;
+      // Ten minutes on her home is back, and the outbox's try is due: the answer arrives. The
+      // outbox holds it no more, and that is not the loss of it.
+      const later = { now: () => BigInt(Date.now() + 600_000) * 1_000_000n };
+      const second = await on({ clock: later }).relay(ENDPOINT);
+      expect(second.lost).toStrictEqual([]);
+      expect(second).toMatchObject({ called: [], failed: [] });
+      const got = await answers("dora-later");
+      expect(got.map(({ verb, replyTo }) => [verb, replyTo])).toStrictEqual([["deliver", id]]);
+      expect(answer).toBeDefined();
+      // And nothing is said of it at the pass after.
+      expect((await on({ clock: later }).relay(ENDPOINT)).lost).toStrictEqual([]);
+    } finally {
+      allow({ "*": [amina] });
+    }
+  });
 });
 
 describe("a request made in a session", () => {

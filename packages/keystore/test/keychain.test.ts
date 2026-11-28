@@ -139,7 +139,9 @@ describe("the keychain of the operating system", () => {
     const lock = keychainLock(keychain, "oip");
     const storage = memoryStorage();
     const keystore = await Keystore.create({ storage, locks: lock, randomness: randomnessOf("k") });
-    expect([...kept.keys()].sort()).toStrictEqual(
+    expect(
+      [...kept.keys()].sort().map((account) => account.slice(0, account.lastIndexOf("/"))),
+    ).toStrictEqual(
       ["agreement", "control", "invocation", "operational"].map(
         (role) => `oip\n${keystore.id}/${role}`,
       ),
@@ -150,7 +152,10 @@ describe("the keychain of the operating system", () => {
     operational.lock();
     expect((await keystore.unlock("operational", lock)).has(publicKey)).toBe(true);
     // Without what the keychain keeps, the role does not open.
-    kept.delete(`oip\n${keystore.id}/control`);
+    for (const account of kept.keys()) {
+      if (account.startsWith(`oip\n${keystore.id}/control/`)) kept.delete(account);
+    }
+    expect(kept.size).toBe(3);
     expect((await refusal(() => keystore.unlock("control", lock))).code).toBe("not-opened");
   });
 });

@@ -111,31 +111,87 @@ describe("a passphrase", () => {
 });
 
 describe("a lock that is the keychain", () => {
-  it("keeps a random key for each role of each keystore, under the keystore's own account", async () => {
+  it("keeps a random key for each sealing, under an account of its own that begins with the keystore's and the role's", async () => {
     const keychain = memoryKeychain();
     const lock = keychainLock(keychain, "oip");
     const randomness = randomnessOf("keychain");
     const one = await lock.fresh(CONTEXT, randomness);
     const other = await lock.fresh({ ...CONTEXT, role: "control" }, randomness);
+    const account = (header: LockHeader) => (header.kind === "keychain" ? header.account : "");
     expect(one.header).toStrictEqual({
       kind: "keychain",
       service: "oip",
-      account: `${CONTEXT.keystore}/operational`,
+      account: account(one.header),
     });
+    // Eight random bytes after the names: eleven characters.
+    expect(account(one.header)).toMatch(
+      new RegExp(`^${CONTEXT.keystore}/operational/[A-Za-z0-9_-]{11}$`),
+    );
+    expect(account(other.header)).toMatch(
+      new RegExp(`^${CONTEXT.keystore}/control/[A-Za-z0-9_-]{11}$`),
+    );
     expect(one.key).toHaveLength(KEY_LENGTH);
     expect(hex(other.key)).not.toBe(hex(one.key));
-    expect([...keychain.kept.keys()].sort()).toStrictEqual([
-      `oip\n${CONTEXT.keystore}/control`,
-      `oip\n${CONTEXT.keystore}/operational`,
-    ]);
-    expect(keychain.kept.get(`oip\n${CONTEXT.keystore}/operational`)).toBe(
-      bytesToBase64url(one.key),
+    expect([...keychain.kept.keys()].sort()).toStrictEqual(
+      [`oip\n${account(other.header)}`, `oip\n${account(one.header)}`].sort(),
     );
+    expect(keychain.kept.get(`oip\n${account(one.header)}`)).toBe(bytesToBase64url(one.key));
     expect(hex(await lock.key(one.header, CONTEXT))).toBe(hex(one.key));
-    // Sealing afresh replaces the key.
+    // Sealing afresh replaces nothing: the key before is there until it is let go of.
     const again = await lock.fresh(CONTEXT, randomness);
+    expect(account(again.header)).not.toBe(account(one.header));
     expect(hex(again.key)).not.toBe(hex(one.key));
-    expect(hex(await lock.key(one.header, CONTEXT))).toBe(hex(again.key));
+    expect(hex(await lock.key(one.header, CONTEXT))).toBe(hex(one.key));
+    expect(hex(await lock.key(again.header, CONTEXT))).toBe(hex(again.key));
+    expect(keychain.kept.size).toBe(3);
+  });
+
+  it("lets go of the key of a header, and of nothing else", async () => {
+    const keychain = memoryKeychain();
+    const lock = keychainLock(keychain, "oip");
+    const randomness = randomnessOf("keychain");
+    const one = await lock.fresh(CONTEXT, randomness);
+    const again = await lock.fresh(CONTEXT, randomness);
+    await keychain.set("mail", "password", "something else the keychain holds");
+    // A header of another service, of another keystore or of another role lets go of nothing.
+    const elsewhere: [LockHeader, typeof CONTEXT][] = [
+      [{ kind: "keychain", service: "mail", account: "password" }, CONTEXT],
+      [one.header, { ...CONTEXT, role: "control" }],
+      [one.header, { ...CONTEXT, keystore: "another" }],
+      [{ kind: "scrypt", n: SCRYPT_MIN_N, r: 8, p: 1, salt: "" }, CONTEXT],
+    ];
+    for (const [header, context] of elsewhere) await lock.forget?.(header, context);
+    await keychainLock(keychain, "other").forget?.(one.header, CONTEXT);
+    expect(keychain.kept.size).toBe(3);
+    await lock.forget?.(one.header, CONTEXT);
+    expect(await refusal(() => lock.key(one.header, CONTEXT))).toBe("not-opened");
+    expect(hex(await lock.key(again.header, CONTEXT))).toBe(hex(again.key));
+    // Letting go twice is letting go once. A passphrase keeps nothing to let go of.
+    await lock.forget?.(one.header, CONTEXT);
+    expect(keychain.kept.size).toBe(2);
+    expect("forget" in quick()).toBe(false);
+  });
+
+  it("opens what an earlier version sealed, under an account that is the keystore's and the role's alone", async () => {
+    const keychain = memoryKeychain();
+    const lock = keychainLock(keychain, "oip");
+    const key = new Uint8Array(KEY_LENGTH).fill(9);
+    const account = `${CONTEXT.keystore}/operational`;
+    await keychain.set("oip", account, bytesToBase64url(key));
+    const header: LockHeader = { kind: "keychain", service: "oip", account };
+    expect(hex(await lock.key(header, CONTEXT))).toBe(hex(key));
+    // An account that only begins alike is another keystore's, or another role's.
+    for (const other of [`${CONTEXT.keystore}/operationals`, `${CONTEXT.keystore}x/operational`]) {
+      await keychain.set("oip", other, bytesToBase64url(key));
+      expect(
+        await refusal(() =>
+          lock.key({ kind: "keychain", service: "oip", account: other }, CONTEXT),
+        ),
+        other,
+      ).toBe("not-opened");
+    }
+    await lock.forget?.(header, CONTEXT);
+    expect(keychain.kept.has(`oip\n${account}`)).toBe(false);
   });
 
   it("is not sent by a stored header to another secret than its own", async () => {
@@ -169,7 +225,7 @@ describe("a lock that is the keychain", () => {
     const keychain = memoryKeychain();
     const lock = keychainLock(keychain, "oip");
     const { header } = await lock.fresh(CONTEXT, randomnessOf("keychain"));
-    const account = `${CONTEXT.keystore}/operational`;
+    const account = header.kind === "keychain" ? header.account : "";
     for (const kept of [
       "",
       "not base64url!",

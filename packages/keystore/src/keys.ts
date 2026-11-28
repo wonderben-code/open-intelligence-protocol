@@ -116,11 +116,13 @@ export function stateOf(handle: RoleKeys): Unlocked {
   return state;
 }
 
-/** Writes the keys as they now stand, replacing the version they were read as. */
-async function write(state: Unlocked, keysChanged: boolean): Promise<void> {
-  const header: SealedHeader = keysChanged
-    ? { ...state.header, generation: state.header.generation + 1 }
-    : state.header;
+/**
+ * Writes the keys as they now stand, replacing the version they were read
+ * as. Every write is counted in the generation: what a key remembers of what
+ * it signed is as much a backup's to hold as the key is.
+ */
+async function write(state: Unlocked): Promise<void> {
+  const header: SealedHeader = { ...state.header, generation: state.header.generation + 1 };
   const plaintext = encodeContent(state.keys);
   try {
     const document = sealDocument(header, state.key, plaintext, state.randomness);
@@ -228,7 +230,7 @@ async function signable(
 async function destroy(state: Unlocked, gone: readonly HeldKey[]): Promise<void> {
   state.keys = state.keys.filter((key) => !gone.includes(key));
   try {
-    await write(state, true);
+    await write(state);
   } catch (error) {
     state.keys = [...state.keys, ...gone];
     throw error;
@@ -251,7 +253,10 @@ export abstract class RoleKeys {
     return STATES.get(this)?.locked ?? true;
   }
 
-  /** How many times the set of keys of this role has changed. */
+  /**
+   * How many times what is stored of this role has changed: its keys, and
+   * what they remember of what they signed.
+   */
   get generation(): number {
     return stateOf(this).header.generation;
   }
@@ -290,7 +295,7 @@ export abstract class RoleKeys {
       const key = newKey(state.role, state.randomness, label);
       state.keys = [...state.keys, key];
       try {
-        await write(state, true);
+        await write(state);
       } catch (error) {
         state.keys = state.keys.filter((held) => held !== key);
         key.privateKey.fill(0);
@@ -372,8 +377,9 @@ export class ControlKeys extends RoleKeys {
   override keys(): ControlKeyInfo[] {
     return stateOf(this).keys.map((key) => ({
       ...infoOf(key),
-      ...(key.signing === undefined ? {} : { signing: key.signing }),
-      ...(key.after === undefined ? {} : { after: key.after }),
+      // Copies: what a key is bound to is not changed through what is said of it.
+      ...(key.signing === undefined ? {} : { signing: copyOf(key.signing) }),
+      ...(key.after === undefined ? {} : { after: { ...key.after } }),
     }));
   }
 
@@ -386,7 +392,7 @@ export class ControlKeys extends RoleKeys {
   pending(): JsonObject[] {
     const events = new Map<string, JsonObject>();
     for (const key of stateOf(this).keys) {
-      if (key.signing !== undefined) events.set(contentId(key.signing), key.signing);
+      if (key.signing !== undefined) events.set(contentId(key.signing), copyOf(key.signing));
     }
     return [...events.values()];
   }
@@ -413,31 +419,34 @@ export class ControlKeys extends RoleKeys {
     created?: string,
   ): Promise<T & { proof: Proof[] }> {
     return changing(this, async (state) => {
-      const named = revealed(event);
+      // The keystore's own copy, read once. What is checked, what a key is bound to and what is
+      // signed are one event, whatever becomes of the caller's object while a write is awaited.
+      const draft = copyOf(event);
+      const named = revealed(draft);
       const held = state.keys.filter((key) => named.includes(key.publicKey));
       if (held.length === 0) {
         throw new KeystoreError("not-found", "none of the control keys the event reveals is held");
       }
       // Before a key is bound: an event that cannot be signed must not take a key with it.
       await signable(
-        event,
+        draft,
         held.map((key) => ({ control: unsigning(key.publicKey) })),
         created,
       );
-      const id = contentId(event);
+      const id = contentId(draft);
       for (const key of held) {
         if (key.signing !== undefined && contentId(key.signing) !== id) {
           throw new KeystoreError("already-signed");
         }
       }
       if (held.some((key) => key.signing === undefined)) {
-        // A copy: what is remembered must not change if the caller's object does.
-        const kept = structuredClone(event) as unknown as JsonObject;
+        // A copy again: what is remembered does not change with what is given back.
+        const kept = copyOf(draft) as unknown as JsonObject;
         for (const key of held) key.signing = kept;
-        await write(state, false);
+        await write(state);
       }
       const signers: EventSigner[] = held.map((key) => ({ control: signerOf(this, key) }));
-      return signEvent(event, signers, created);
+      return signEvent(draft, signers, created);
     });
   }
 
@@ -479,8 +488,22 @@ export class ControlKeys extends RoleKeys {
   unsent(event: object): Promise<void> {
     return changing(this, async (state) => {
       for (const key of signedBy(state, event)) key.signing = undefined;
-      await write(state, false);
+      await write(state);
     });
+  }
+}
+
+/**
+ * The keystore's own copy of something it was given or holds: plain data,
+ * every member read once.
+ *
+ * @throws KeystoreError `argument` if it is not data that can be copied.
+ */
+function copyOf<T extends object>(given: T): T {
+  try {
+    return structuredClone(given);
+  } catch {
+    throw new KeystoreError("argument", "that is not an identity event");
   }
 }
 
@@ -589,7 +612,9 @@ export class InvocationKeys extends RoleKeys {
   ): Promise<T & { proof: Proof[] }> {
     return changing(this, async (state) => {
       const key = found(state, as.publicKey);
-      const { proof: _, ...unsigned } = event as T & { proof?: unknown };
+      // The keystore's own copy, read once: the event whose content ID is remembered for the
+      // position is the event that is signed.
+      const { proof: _, ...unsigned } = copyOf(event) as T & { proof?: unknown };
       const position = positionOf(unsigned);
       await signable(
         unsigned as unknown as T,
@@ -608,7 +633,7 @@ export class InvocationKeys extends RoleKeys {
             );
           }
           key.signed.set(position, id);
-          await write(state, false);
+          await write(state);
         }
       }
       const signer: EventSigner = {

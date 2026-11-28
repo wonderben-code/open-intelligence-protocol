@@ -10,7 +10,7 @@ import { existsSync, readFileSync, renameSync, rmdirSync, statSync, writeFileSyn
 
 import { Mind } from "@oip/client";
 import { keyHash, OipError } from "@oip/core";
-import { KEY_ROLES, Keystore, KeystoreError, type RoleKeys } from "@oip/keystore";
+import { KEY_ROLES, Keystore, KeystoreError, MAX_BACKUP_BYTES, type RoleKeys } from "@oip/keystore";
 import { fileStorage } from "@oip/keystore/node";
 
 import {
@@ -26,9 +26,6 @@ import {
 import { type Command, has, many, one, UsageError } from "../command.ts";
 import { row } from "./describe.ts";
 import { networkDirectory, origins } from "./init.ts";
-
-/** The most bytes of a file that is read as a backup: the keys of one mind are far fewer. */
-const MAX_BACKUP_BYTES = 4 * 1024 * 1024;
 
 export const keysBackup: Command = {
   name: "keys backup",
@@ -219,8 +216,14 @@ export const keysRestore: Command = {
     let signs: boolean;
     let events: number;
     let committed: readonly string[];
+    let silent: readonly string[];
     try {
       const { state } = mind;
+      // A resolver that did not answer may hold an event the others lack. One that says it
+      // knows no such mind has answered.
+      silent = mind.resolved.sources
+        .filter((source) => source.events === undefined && source.failure !== "not-found")
+        .map((source) => source.resolver);
       events = state.seq + 1;
       committed = state.retired || state.controller.kind !== "key" ? [] : state.controller.next;
       try {
@@ -255,13 +258,28 @@ export const keysRestore: Command = {
         ),
         row(
           "identity",
-          changes
-            ? "can change: the backup holds the control keys the log commits to"
-            : "can change no more from this backup: its control keys were used since. A later backup holds the next",
+          !changes
+            ? "can change no more from this backup: its control keys were used since. A later backup holds the next"
+            : silent.length === 0
+              ? "can change: the backup holds the control keys the log commits to"
+              : "can change, by the log as it was served: the backup holds the control keys that log commits to",
         ),
+        ...(changes && silent.length > 0
+          ? [
+              `  ${silent.join(", ")} did not answer, and may hold a later event of the log.`,
+              "  No identity change is made from a restored backup until every resolver has answered.",
+            ]
+          : []),
         "What the mind's client remembered is not restored: publish where it is with `oip publish location`.",
       ],
-      json: { directory: home.dir, mind: address, events, signs, identity: changes },
+      json: {
+        directory: home.dir,
+        mind: address,
+        events,
+        signs,
+        identity: changes,
+        unanswered: silent,
+      },
     };
   },
 };

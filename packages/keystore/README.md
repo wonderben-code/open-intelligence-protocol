@@ -103,7 +103,7 @@ a backup is due for: control, operational, agreement
 | `KeystoreError`, `KeystoreErrorCode`, `KEYSTORE_ERRORS`                                                                                       | The one exception the keystore throws, and its reasons. Nothing secret is ever in one                                                                                                                                                                                                               |
 | `SealedHeader`, `SealedKind`, `SEALED_KINDS`, `FORMAT`                                                                                        | What a sealed document says of itself in the clear, all of it authenticated                                                                                                                                                                                                                         |
 | `SCRYPT_N`, `SCRYPT_MIN_N`, `SCRYPT_MAX_N`, `SCRYPT_R`, `SCRYPT_P`, `SALT_LENGTH`, `KEY_LENGTH`, `MIN_PASSPHRASE_LENGTH`, `MAX_KEYCHAIN_NAME` | The parameters of a lock                                                                                                                                                                                                                                                                            |
-| `NONCE_LENGTH`, `TAG_LENGTH`, `KEYSTORE_ID_LENGTH`, `MAX_DOCUMENT_BYTES`, `MAX_KEYS`, `MAX_LABEL_LENGTH`, `MAX_POSITIONS`                     | The sizes and limits of what is sealed                                                                                                                                                                                                                                                              |
+| `NONCE_LENGTH`, `TAG_LENGTH`, `KEYSTORE_ID_LENGTH`, `MAX_DOCUMENT_BYTES`, `MAX_BACKUP_BYTES`, `MAX_KEYS`, `MAX_LABEL_LENGTH`, `MAX_POSITIONS` | The sizes and limits of what is sealed                                                                                                                                                                                                                                                              |
 
 ## What to know
 
@@ -114,6 +114,7 @@ a backup is due for: control, operational, agreement
 - **Control keys can be kept elsewhere.** Give `controlStorage`, and nothing of them is with the rest: a directory on a disk that is plugged in when it is needed, for instance.
 - **A passphrase is normalised** (NFKC) before it is stretched, so it is the same passphrase however a keyboard composed its characters. It has at least eight characters. The keystore does not judge it further: choose a long one.
 - **The keychain of the operating system keeps a key, not a passphrase.** `keychainLock(await systemKeychain(), "my-app")` seals each role under 32 random bytes that the Keychain of macOS, the Credential Manager of Windows or the Secret Service of a Linux desktop keeps. Install `@napi-rs/keyring` for it: it is an optional peer. A keystore so locked opens for whatever runs as the user while the keychain is unlocked, and a server without a desktop session has no keychain. It is tested in CI against the real keychain of Linux; the macOS and Windows runs of the same tests have not passed yet ([ADR-0019](../../docs/adr/0019-the-system-keychain.md)).
+- **A keychain key is never kept in the place of another.** Each sealing has an account of its own, `<keystore>/<role>/<random>`. When a lock is changed, the key before is deleted only once the role is stored under the new one, so a write that fails loses nothing. A keystore restored from a backup has an identifier of its own: restoring a backup beside the keystore it was made of, under the same keychain, takes nothing from that one.
 - **A lock keeps what it was given.** A `passphrase` lock holds the passphrase while it lives. Let go of it once the keys are unlocked.
 
 ### Control keys
@@ -121,7 +122,7 @@ a backup is due for: control, operational, agreement
 A key-controlled mind's identity event reveals the control keys that sign it and commits to the hashes of the next ones (Layer 1, 3.4). So between two events a keystore holds the keys the next event will reveal, and nothing else of that role.
 
 1. Make the next key with `generate`, and draft the event with `@oip/identity`: it reveals the keys held and commits to the new one.
-2. `sign` it. The keystore first writes down, sealed, which event each key signs. A key so marked signs that event again as often as it is asked, and never another: a second event for one position is duplicity (Layer 1, Section 7).
+2. `sign` it. The keystore takes a copy of the event and works on that: what it checks, what it writes down and what it signs are one event, whatever becomes of the object it was given. It first writes down, sealed, which event each key signs. A key so marked signs that event again as often as it is asked, and never another: a second event for one position is duplicity (Layer 1, Section 7).
 3. Publish it. Then call `published`: the keys that signed are destroyed, and the keys the event commits to remember it (`after`: its position in the log and its content ID).
 
 Before the next event is signed, look at the mind's log as it is served. A log that does not hold, at that position, the event a key comes `after` is not the mind's latest. It verifies all the same, since it is the beginning of the true one: a resolver that was away for the last event serves it. Sign nothing and destroy nothing on its word. `@oip/client` does this for a mind it holds.
@@ -145,8 +146,8 @@ A member signs a collective's identity events with an invocation key (Layer 1, 9
 ### Backups
 
 - **A backup is the one form in which private keys leave a keystore.** It is one sealed document, under a lock of its own. Keep that lock apart from the keystore's.
-- **Back up after every identity event.** The event commits to a control key that was made for it. If the keystore is lost before a backup holds that key, the mind's identity can never change again. `backupDue()` names the roles that have changed since the last backup that was said to be `saved()`, and needs no lock to ask.
-- **A backup holds the keys as they were.** A control key that has signed and been destroyed since is in an older backup still. Before any identity event is signed from a restored keystore, find out what the mind has published, from every place it was published to, and `remove` the control keys the log reveals. A restored control key has no `after`: a backup cannot say how far the log has come since it was made.
+- **Back up after every identity event.** The event commits to a control key that was made for it. If the keystore is lost before a backup holds that key, the mind's identity can never change again. `backupDue()` names the roles that have changed since the last backup that was said to be `saved()`, and needs no lock to ask. What a key remembers counts as a change: a control key bound to an event, and each position an invocation key signs for.
+- **A backup holds the keys as they were.** A control key that has signed and been destroyed since is in an older backup still. Before any identity event is signed from a restored keystore, find out what the mind has published, from every place it was published to, and `remove` the control keys the log reveals. A restored control key has no `after`: a backup cannot say how far the log has come since it was made. An invocation key restored from a backup has forgotten the positions it signed for since. Nothing shows it which they were, and asked to sign another event for one of them it will: replace an invocation key that was restored from a backup older than its last signature.
 
 ### What it does not do
 
@@ -158,11 +159,12 @@ The [threat model](../../docs/threat-models/keystore.md) says more.
 
 ### Limits
 
-| What                                            | Limit                                |
-| ----------------------------------------------- | ------------------------------------ |
-| Work factor of scrypt for a new passphrase lock | 2^17 (128 MiB), with r = 8 and p = 1 |
-| Work factor accepted                            | 2^14 to 2^20                         |
-| Characters in a passphrase, at least            | 8                                    |
-| Keys in one role                                | 256                                  |
-| Positions an invocation key remembers           | 10,000                               |
-| Bytes of a sealed document                      | 4 MiB                                |
+| What                                            | Limit                                                                         |
+| ----------------------------------------------- | ----------------------------------------------------------------------------- |
+| Work factor of scrypt for a new passphrase lock | 2^17 (128 MiB), with r = 8 and p = 1                                          |
+| Work factor accepted                            | 2^14 to 2^20                                                                  |
+| Characters in a passphrase, at least            | 8                                                                             |
+| Keys in one role                                | 256                                                                           |
+| Positions an invocation key remembers           | 10,000                                                                        |
+| Bytes of the sealed document of a role          | 4 MiB: nothing longer is written, and a change that would make one is refused |
+| Bytes of a backup                               | 20 MiB                                                                        |

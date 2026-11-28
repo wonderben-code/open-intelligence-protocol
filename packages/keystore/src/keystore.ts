@@ -45,6 +45,7 @@ import { draw, type Randomness, systemRandomness } from "./randomness.ts";
 import {
   FORMAT,
   KEYSTORE_ID_LENGTH,
+  MAX_BACKUP_BYTES,
   MAX_DOCUMENT_BYTES,
   members,
   openDocument,
@@ -171,7 +172,9 @@ export class Keystore {
 
   /**
    * Makes a keystore from a backup, where there is none. The keys are sealed
-   * afresh under the locks given, which need not be the ones they had.
+   * afresh under the locks given, which need not be the ones they had. It is
+   * a keystore of its own, with an identifier of its own: restoring a backup
+   * beside the keystore it was made of takes nothing from that one.
    *
    * A backup holds the keys as they were when it was made. A control key
    * that has signed and been destroyed since is in it still: before any
@@ -187,10 +190,15 @@ export class Keystore {
    */
   static async restore(options: RestoreOptions): Promise<Keystore> {
     await mustBeEmpty(options);
-    const sealed = readSealed(options.backup);
+    const sealed = readSealed(options.backup, "backup");
     if (sealed.header.role !== "backup") throw new KeystoreError("damaged");
-    const id = sealed.header.keystore;
-    const key = await options.backupLock.key(sealed.header.lock, { keystore: id, role: "backup" });
+    const key = await options.backupLock.key(sealed.header.lock, {
+      keystore: sealed.header.keystore,
+      role: "backup",
+    });
+    // An identifier of its own: a lock keeps what it keeps under the identifier, and the
+    // keystore the backup was made of may be there still, under the same lock.
+    const id = bytesToBase64url(draw(options.randomness ?? systemRandomness, KEYSTORE_ID_LENGTH));
     let plaintext: Uint8Array;
     try {
       plaintext = openDocument(sealed, key);
@@ -198,7 +206,7 @@ export class Keystore {
       key.fill(0);
     }
     try {
-      const parsed = parseJsonBytes(plaintext, { maxLength: MAX_DOCUMENT_BYTES });
+      const parsed = parseJsonBytes(plaintext, { maxLength: MAX_BACKUP_BYTES });
       const content = parsed.ok ? members(parsed.value, ["roles"], ["mind"]) : undefined;
       const roles = members(content?.["roles"], KEY_ROLES);
       const mind = content?.["mind"];
@@ -241,27 +249,40 @@ export class Keystore {
     content: (role: KeyRole) => { generation: number; keys: readonly HeldKey[] },
   ): Promise<Keystore> {
     const randomness = options.randomness ?? systemRandomness;
-    for (const role of KEY_ROLES) {
-      const { header: lock, key } = await lockFor(options.locks, role).fresh(
-        { keystore: meta.id, role },
-        randomness,
-      );
-      const { generation, keys } = content(role);
-      const plaintext = encodeContent(keys);
-      try {
-        const header: SealedHeader = { format: FORMAT, keystore: meta.id, role, generation, lock };
-        const storage =
-          role === "control" ? (options.controlStorage ?? options.storage) : options.storage;
-        await storage.put(role, sealDocument(header, key, plaintext, randomness), undefined);
-      } finally {
-        key.fill(0);
-        plaintext.fill(0);
+    const kept: (() => Promise<void>)[] = [];
+    try {
+      for (const role of KEY_ROLES) {
+        const context = { keystore: meta.id, role };
+        const of = lockFor(options.locks, role);
+        const { header: lock, key } = await of.fresh(context, randomness);
+        kept.push(async () => of.forget?.(lock, context));
+        const { generation, keys } = content(role);
+        const plaintext = encodeContent(keys);
+        try {
+          const header: SealedHeader = {
+            format: FORMAT,
+            keystore: meta.id,
+            role,
+            generation,
+            lock,
+          };
+          const storage =
+            role === "control" ? (options.controlStorage ?? options.storage) : options.storage;
+          await storage.put(role, sealDocument(header, key, plaintext, randomness), undefined);
+        } finally {
+          key.fill(0);
+          plaintext.fill(0);
+        }
       }
+      // Last: a keystore is here once every role of it is.
+      const whole = { id: meta.id, mind: meta.mind, backedUp: {} };
+      const version = await options.storage.put(META, writeMeta(whole), undefined);
+      return new Keystore(options, whole, version);
+    } catch (error) {
+      // No keystore was made. What the locks kept for it opens nothing that will be read.
+      for (const forget of kept) await forget().catch(() => undefined);
+      throw error;
     }
-    // Last: a keystore is here once every role of it is.
-    const whole = { id: meta.id, mind: meta.mind, backedUp: {} };
-    const version = await options.storage.put(META, writeMeta(whole), undefined);
-    return new Keystore(options, whole, version);
   }
 
   /** The keystore's identifier: 16 random bytes, in base64url. It names nothing but this keystore. */
@@ -379,18 +400,25 @@ export class Keystore {
       } finally {
         old.fill(0);
       }
+      const context = { keystore: this.#id, role };
       try {
-        const fresh = await to.fresh({ keystore: this.#id, role }, this.#randomness);
+        const fresh = await to.fresh(context, this.#randomness);
         try {
           const header: SealedHeader = { ...sealed.header, lock: fresh.header };
           const document = sealDocument(header, fresh.key, plaintext, this.#randomness);
           await this.#storageOf(role).put(role, document, version);
+        } catch (error) {
+          // The role is sealed as it was. What the new lock kept for it opens nothing.
+          await to.forget?.(fresh.header, context).catch(() => undefined);
+          throw error;
         } finally {
           fresh.key.fill(0);
         }
       } finally {
         plaintext.fill(0);
       }
+      // Only now: the role is stored under the new lock, and the old one opens nothing stored.
+      await from.forget?.(sealed.header.lock, context).catch(() => undefined);
     } finally {
       this.#unlocked.delete(role);
     }

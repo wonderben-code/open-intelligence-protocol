@@ -114,7 +114,9 @@ describe("the README", () => {
     expect(keystore.MAX_KEYS).toBe(256);
     expect(readme).toMatch(row("Positions an invocation key remembers", "10,000"));
     expect(keystore.MAX_POSITIONS).toBe(10_000);
-    expect(readme).toMatch(row("Bytes of a sealed document", "4 MiB"));
+    expect(readme).toMatch(row("Bytes of the sealed document of a role", "4 MiB"));
     expect(keystore.MAX_DOCUMENT_BYTES).toBe(4 * 2 ** 20);
+    expect(readme).toMatch(row("Bytes of a backup", "20 MiB"));
+    expect(keystore.MAX_BACKUP_BYTES).toBe(20 * 2 ** 20);
   });
 });

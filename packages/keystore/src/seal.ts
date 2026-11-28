@@ -43,8 +43,18 @@ export const NONCE_LENGTH = 24;
 export const TAG_LENGTH = 16;
 /** The length of a keystore's identifier, in bytes. */
 export const KEYSTORE_ID_LENGTH = 16;
-/** The longest sealed document read, in bytes. */
+/** The longest sealed document of a role that is read, or written, in bytes. */
 export const MAX_DOCUMENT_BYTES = 4 * 2 ** 20;
+/**
+ * The longest backup that is read, or made, in bytes. A backup holds the
+ * keys of the four roles in one document, so it may be as long as four of
+ * theirs and a header.
+ */
+export const MAX_BACKUP_BYTES = 5 * MAX_DOCUMENT_BYTES;
+
+/** The longest document of a kind that is read: nothing longer is written. */
+const longest = (kind: SealedKind): number =>
+  kind === "backup" ? MAX_BACKUP_BYTES : MAX_DOCUMENT_BYTES;
 
 /** What is sealed: the keys of a role, or a backup of all of them. */
 export const SEALED_KINDS = [
@@ -85,6 +95,8 @@ export interface Sealed {
  * Seals a plaintext under a key, with the header as associated data.
  *
  * @returns The document, as the bytes a storage keeps.
+ * @throws KeystoreError `argument` if the document would be longer than one
+ *   that is read back: what cannot be read is not written.
  */
 export function sealDocument(
   header: SealedHeader,
@@ -95,11 +107,18 @@ export function sealDocument(
   if (key.length !== KEY_LENGTH) throw new KeystoreError("argument", "a key is 32 bytes");
   const nonce = draw(randomness, NONCE_LENGTH);
   const ciphertext = xchacha20poly1305(key, nonce, associated(header)).encrypt(plaintext);
-  return canonicalBytes({
+  const document = canonicalBytes({
     ...headerValue(header),
     nonce: bytesToBase64url(nonce),
     ciphertext: bytesToBase64url(ciphertext),
   });
+  if (document.length > longest(header.role)) {
+    throw new KeystoreError(
+      "argument",
+      "the keys, with what they remember, would be more than a keystore reads back",
+    );
+  }
+  return document;
 }
 
 /**
@@ -150,12 +169,16 @@ function headerValue(header: SealedHeader): JsonObject {
  * not trusted: every member is checked before anything is derived from it,
  * so that a document cannot ask for more work or memory than a lock allows.
  *
+ * @param kind - What the bytes are taken to be. A backup may be longer than
+ *   the document of a role.
  * @throws KeystoreError `unsupported` if it is of a later format, or asks for
  *   settings this implementation refuses; `damaged` if it is not a sealed
  *   document at all.
  */
-export function readSealed(bytes: Uint8Array): Sealed {
-  const parsed = parseJsonBytes(bytes, { maxLength: MAX_DOCUMENT_BYTES });
+export function readSealed(bytes: Uint8Array, kind: "role" | "backup" = "role"): Sealed {
+  const parsed = parseJsonBytes(bytes, {
+    maxLength: kind === "backup" ? MAX_BACKUP_BYTES : MAX_DOCUMENT_BYTES,
+  });
   if (!parsed.ok) throw new KeystoreError("damaged");
   const document = members(parsed.value, [
     "format",

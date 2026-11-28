@@ -201,6 +201,7 @@ describe("oip keys backup and oip keys restore", () => {
       events: 2,
       signs: true,
       identity: false,
+      unanswered: [],
     });
     const text = await place.oip(
       ["keys", "restore", file("first.backup"), "--local", "--dir", place.dir("stale-too")],
@@ -216,6 +217,41 @@ describe("oip keys backup and oip keys restore", () => {
     expect(refused.err).toContain(
       "the keystore does not hold the control keys the mind's log commits to",
     );
+  });
+
+  it(`${clause("L1 7.4")} says where a resolver did not answer, and changes nothing from the backup until it does`, async () => {
+    // A backup of the keys as they are now: the directory restored above changed the mind last.
+    const latest = file("latest.backup");
+    expect(
+      (await place.oip(["keys", "backup", latest, "--dir", place.dir("restored")], { env })).code,
+    ).toBe(0);
+    const { resolvers } = JSON.parse(readFileSync(join(ada, "config.json"), "utf8")) as {
+      resolvers: string[];
+    };
+    // Restored for a mind that names a second resolver, which does not answer.
+    const absent = "https://absent.oip.localhost";
+    const named = ["--local", "--resolver", resolvers[0] ?? "", "--resolver", absent];
+    const dir = place.dir("half-heard");
+    const restored = await place.oip(
+      ["keys", "restore", latest, ...named, "--dir", dir, "--json"],
+      { env },
+    );
+    expect(restored.err).toBe("");
+    expect(restored.json()).toMatchObject({ mind, identity: true, unanswered: [absent] });
+    const text = await place.oip(
+      ["keys", "restore", latest, ...named, "--dir", place.dir("half-heard-too")],
+      { env },
+    );
+    expect(text.out).toContain(
+      "  identity   can change, by the log as it was served: the backup holds the control keys that log commits to\n" +
+        `  ${absent} did not answer, and may hold a later event of the log.\n` +
+        "  No identity change is made from a restored backup until every resolver has answered.\n",
+    );
+    // The log that was served may be the log as the backup knew it. Nothing is signed on it.
+    const refused = await place.oip(["rotate", "--dir", dir]);
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain("do not say which event they come after");
+    expect(refused.err).toContain(`${absent} did not serve it`);
   });
 
   it("writes nothing where it is given what it cannot use", async () => {

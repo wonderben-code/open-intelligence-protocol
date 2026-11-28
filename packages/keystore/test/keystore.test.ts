@@ -472,6 +472,116 @@ describe(`${clause("L1 3.11", "L1 7.4")} a control key`, () => {
     expect(keys.control.pending()).toStrictEqual([genesis]);
   });
 
+  it("signs the event it was bound to, whatever becomes of the object it was given", async () => {
+    // A storage that lets a test do something once the control keys were written.
+    const inner = memoryStorage();
+    let written: (() => void) | undefined;
+    const storage: KeyStorage = {
+      ...inner,
+      put: async (name, value, expected) => {
+        const version = await inner.put(name, value, expected);
+        if (name === "control") written?.();
+        return version;
+      },
+    };
+    const { keystore, lock } = await made("changing", storage);
+    const keys = await all(keystore, lock);
+    const { genesis } = await founding(keys);
+    const draft = structuredClone(genesis) as typeof genesis & { kind: string };
+    // The caller's object changes while the keystore writes down what the key is bound to.
+    written = () => {
+      draft.kind = "service";
+      written = undefined;
+    };
+    const signed = await keys.control.sign(draft);
+    const { proof: _, ...unsigned } = signed;
+    // What was signed is what was asked for, and what the key remembers: one event.
+    expect(contentId(unsigned)).toBe(contentId(genesis));
+    expect(keys.control.pending()).toStrictEqual([genesis]);
+    expect(verified([signed])).toBe(1);
+    // The other event is another event: the key does not sign it.
+    expect(contentId(draft)).not.toBe(contentId(genesis));
+    expect(await refusal(() => keys.control.sign(draft))).toBe("already-signed");
+  });
+
+  it("is not bound to another event through what the keystore says of it", async () => {
+    const { keystore, lock } = await made();
+    const keys = await all(keystore, lock);
+    const { genesis } = await founding(keys);
+    const signed = await keys.control.sign(genesis);
+    // What `pending`, `keys` and `sign` give out are copies: changing them changes nothing held.
+    const given = [
+      keys.control.pending()[0],
+      keys.control.keys()[0]?.signing,
+      signed as unknown,
+    ] as { kind: string; controller: { next: string[] } }[];
+    expect(given).toHaveLength(3);
+    for (const copy of given) {
+      copy.kind = "service";
+      copy.controller.next.push("more");
+    }
+    const after = keys.control.keys()[1]?.after;
+    expect(after).toBeUndefined();
+    expect(keys.control.pending()).toStrictEqual([genesis]);
+    expect(await keys.control.published(genesis)).toBe(1);
+    // Nor is what a key comes after.
+    const position = keys.control.keys()[0]?.after as { seq: number } | undefined;
+    if (position !== undefined) position.seq = 7;
+    expect(keys.control.keys()[0]?.after).toStrictEqual({ seq: 0, event: contentId(genesis) });
+  });
+
+  it("signs nothing that is not data", async () => {
+    const { keystore, lock } = await made();
+    const keys = await all(keystore, lock);
+    const { genesis } = await founding(keys);
+    const odd = { ...genesis, more: () => "a function" };
+    expect(await refusal(() => keys.control.sign(odd))).toBe("argument");
+    expect(keys.control.pending()).toStrictEqual([]);
+  });
+
+  it("is bound to no event that would make its document longer than is read back", async () => {
+    const { keystore, lock, storage } = await made();
+    const keys = await all(keystore, lock);
+    const first = await keys.control.generate();
+    const second = await keys.control.generate();
+    const third = await keys.control.generate();
+    const fourth = await keys.control.generate();
+    const next = await keys.control.generate();
+    const controller = {
+      keys: [first.publicKey, second.publicKey, third.publicKey, fourth.publicKey],
+      next: [keyHash(next.publicKey)],
+    };
+    // A valid event, under a mebibyte. Remembered once for each key that signs it, it is more
+    // than the four that a keystore reads.
+    const large = draftGenesis(T(0), {
+      kind: "agent",
+      controller,
+      ext: { "example.com": { text: "x".repeat(900_000) } },
+    });
+    const version = (await storage.get("control"))?.version;
+    await expect(keys.control.sign(large)).rejects.toThrow(
+      "would be more than a keystore reads back",
+    );
+    expect(await refusal(() => keys.control.sign(large))).toBe("argument");
+    // Nothing was written, no key is bound, and what is stored opens as before.
+    expect((await storage.get("control"))?.version).toBe(version);
+    expect(keys.control.pending()).toStrictEqual([]);
+    // One key alone signs it: it is the document that is too long, and not the event.
+    const alone = draftGenesis(T(0), {
+      kind: "agent",
+      controller: { keys: [next.publicKey], next: [keyHash(first.publicKey)] },
+      ext: { "example.com": { text: "x".repeat(900_000) } },
+    });
+    expect((await keys.control.sign(alone)).proof).toHaveLength(1);
+    await keys.control.unsent(alone);
+    keys.control.lock();
+    const again = await keystore.unlock("control", lock);
+    expect(again.keys()).toHaveLength(5);
+    // The keys sign an event of an ordinary size.
+    const small = draftGenesis(T(0), { kind: "agent", controller });
+    expect((await again.sign(small)).proof).toHaveLength(4);
+  });
+
   it("remembers the event in storage before it signs, so that a process that stops cannot sign another", async () => {
     const { keystore, lock, storage } = await made();
     const keys = await all(keystore, lock);
@@ -626,6 +736,36 @@ describe(`${clause("L1 3.11", "L1 7.4")} a control key`, () => {
         "argument",
       );
     }
+  });
+});
+
+describe("an invocation key that is given an object that changes", () => {
+  it("signs the event whose position it remembered", async () => {
+    const inner = memoryStorage();
+    let written: (() => void) | undefined;
+    const storage: KeyStorage = {
+      ...inner,
+      put: async (name, value, expected) => {
+        const version = await inner.put(name, value, expected);
+        if (name === "invocation") written?.();
+        return version;
+      },
+    };
+    const { keystore, lock } = await made("changing", storage);
+    const keys = await all(keystore, lock);
+    const invocation = await keys.invocation.generate();
+    const as = { publicKey: invocation.publicKey, member: MEMBER, versionId: `0-${HEAD}` };
+    const event = { oip: "1", type: "Update", mind: CLUB, seq: 1, prev: HEAD, created: T(5) };
+    const draft = structuredClone(event) as typeof event & { homes?: string[] };
+    written = () => {
+      draft.homes = ["https://elsewhere.example"];
+      written = undefined;
+    };
+    const signed = await keys.invocation.sign(draft as never, as);
+    const { proof: _, ...unsigned } = signed as { proof: unknown };
+    expect(contentId(unsigned)).toBe(contentId(event));
+    // The other event is for the same position, and is not signed.
+    expect(await refusal(() => keys.invocation.sign(draft as never, as))).toBe("already-signed");
   });
 });
 

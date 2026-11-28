@@ -19,6 +19,7 @@ import {
   KEY_ROLES,
   keychainLock,
   Keystore,
+  type KeyStorage,
   KeystoreError,
   type Lock,
   memoryStorage,
@@ -98,7 +99,9 @@ describe("a backup", () => {
       backupLock: quick("the backup passphrase"),
       randomness: randomnessOf("restored"),
     });
-    expect(restored.id).toBe(keystore.id);
+    // A keystore of its own: what a lock keeps for it is kept apart from the first one's.
+    expect(restored.id).not.toBe(keystore.id);
+    expect(restored.id).toMatch(/^[A-Za-z0-9_-]{22}$/);
     expect(restored.mind).toBe(MIND);
     const again = await all(restored, lock);
     expect(publicKeys(again)).toStrictEqual(publicKeys(keys));
@@ -190,18 +193,118 @@ describe("a backup", () => {
     expect(await keystore.backupDue()).toStrictEqual(["control", "agreement"]);
     await (await keystore.backup(keys, quick())).saved();
     expect(await keystore.backupDue()).toStrictEqual([]);
-    // What a key remembers of what it signed changes no set of keys.
+    // What a key remembers of what it signed is a backup's to hold too: restored without it,
+    // the key signs another event for the position.
     const [first, next] = keys.control.keys();
-    await keys.control.sign(
-      draftGenesis(T(0), {
-        kind: "agent",
-        controller: {
-          keys: [first?.publicKey ?? ""],
-          next: [keyHash(next?.publicKey ?? "")],
-        },
-      }),
-    );
+    const genesis = draftGenesis(T(0), {
+      kind: "agent",
+      controller: {
+        keys: [first?.publicKey ?? ""],
+        next: [keyHash(next?.publicKey ?? "")],
+      },
+    });
+    await keys.control.sign(genesis);
+    expect(await keystore.backupDue()).toStrictEqual(["control"]);
+    // Asked to sign the same event again, the key has nothing new to remember.
+    const generation = keys.control.generation;
+    await keys.control.sign(genesis);
+    expect(keys.control.generation).toBe(generation);
+    await (await keystore.backup(keys, quick())).saved();
     expect(await keystore.backupDue()).toStrictEqual([]);
+    const [invocation] = keys.invocation.keys();
+    const head = contentId({ an: "event" });
+    const event = {
+      oip: "1",
+      type: "Update",
+      mind: mindAddress(contentId({ a: "club" })),
+      seq: 1,
+      prev: head,
+      created: T(5),
+    } as const;
+    const as = { publicKey: invocation?.publicKey ?? "", member: MIND, versionId: `0-${head}` };
+    await keys.invocation.sign(event, as);
+    expect(await keystore.backupDue()).toStrictEqual(["invocation"]);
+    const remembered = keys.invocation.generation;
+    await keys.invocation.sign(event, as);
+    expect(keys.invocation.generation).toBe(remembered);
+  });
+
+  it("is restored beside the keystore it was made of, under the same keychain, and takes nothing from it", async () => {
+    const keychain = memoryKeychain();
+    const lock = keychainLock(keychain, "oip");
+    const keystore = await Keystore.create({ storage: memoryStorage(), locks: lock });
+    const keys = await all(keystore, lock);
+    const first = await keys.control.generate();
+    // The backup is sealed by the keychain too, as the keystore is.
+    const backup = await keystore.backup(keys, lock);
+    // A key made after the backup: it is in the first keystore alone.
+    const later = await keys.control.generate();
+    lockAll(keys);
+    expect(keychain.kept.size).toBe(5);
+    // Tried out, as an owner should: restored to another place on the same machine.
+    const restored = await Keystore.restore({
+      storage: memoryStorage(),
+      locks: lock,
+      backup: backup.bytes,
+      backupLock: lock,
+    });
+    expect(keychain.kept.size).toBe(9);
+    // The first keystore opens as before, every role of it, and holds the key made since.
+    for (const role of KEY_ROLES) (await keystore.unlock(role, lock)).lock();
+    const control = await keystore.unlock("control", lock);
+    expect(control.keys().map((key) => key.publicKey)).toStrictEqual([
+      first.publicKey,
+      later.publicKey,
+    ]);
+    control.lock();
+    // The copy holds what the backup held, under keys of its own.
+    const copy = await restored.unlock("control", lock);
+    expect(copy.keys().map((key) => key.publicKey)).toStrictEqual([first.publicKey]);
+    // A second backup takes nothing from the first: both are restored.
+    const again = await all(keystore, lock);
+    const second = await keystore.backup(again, lock);
+    for (const bytes of [backup.bytes, second.bytes]) {
+      await Keystore.restore({
+        storage: memoryStorage(),
+        locks: quick(),
+        backup: bytes,
+        backupLock: lock,
+      });
+    }
+  });
+
+  it("leaves nothing in the keychain where a keystore could not be made or restored", async () => {
+    const keychain = memoryKeychain();
+    const lock = keychainLock(keychain, "oip");
+    const failingAt = (nth: number): KeyStorage => {
+      const inner = memoryStorage();
+      let puts = 0;
+      return {
+        ...inner,
+        put: (name, value, expected) =>
+          ++puts === nth
+            ? Promise.reject(new Error("the disk is full"))
+            : inner.put(name, value, expected),
+      };
+    };
+    // The third role cannot be written, and then the note that says a keystore is here.
+    for (const nth of [3, 5]) {
+      await expect(Keystore.create({ storage: failingAt(nth), locks: lock })).rejects.toThrow(
+        "the disk is full",
+      );
+      expect(keychain.kept.size, String(nth)).toBe(0);
+    }
+    const { keystore, keys } = await filled();
+    const backup = await keystore.backup(keys, quick());
+    await expect(
+      Keystore.restore({
+        storage: failingAt(2),
+        locks: lock,
+        backup: backup.bytes,
+        backupLock: quick(),
+      }),
+    ).rejects.toThrow("the disk is full");
+    expect(keychain.kept.size).toBe(0);
   });
 
   it("opens under its own lock and no other", async () => {
@@ -264,6 +367,55 @@ describe("the lock of a role", () => {
     // And back again.
     await keystore.changeLock("operational", next, lock);
     expect((await keystore.unlock("operational", lock)).keys()).toStrictEqual([operational]);
+  });
+
+  it("lets go of the key the keychain kept for it, once the role is stored under the new one", async () => {
+    const keychain = memoryKeychain();
+    const lock = keychainLock(keychain, "oip-test");
+    const keystore = await Keystore.create({ storage: memoryStorage(), locks: lock });
+    const before = new Map(keychain.kept);
+    expect(before.size).toBe(4);
+    // A new key from the same keychain: the one before is gone, and no other is touched.
+    await keystore.changeLock("control", lock, lock);
+    expect(keychain.kept.size).toBe(4);
+    const gone = [...before.keys()].filter((account) => !keychain.kept.has(account));
+    expect(gone).toHaveLength(1);
+    expect(gone[0]).toContain(`${keystore.id}/control/`);
+    for (const role of KEY_ROLES) (await keystore.unlock(role, lock)).lock();
+    // To a passphrase: the keychain keeps nothing more for the role.
+    await keystore.changeLock("control", lock, quick());
+    expect(keychain.kept.size).toBe(3);
+    (await keystore.unlock("control", quick())).lock();
+  });
+
+  it("is as it was where the change could not be written: the key it had is kept, and the new one let go of", async () => {
+    const inner = memoryStorage();
+    let failing = false;
+    const storage: KeyStorage = {
+      ...inner,
+      put: (name, value, expected) =>
+        failing
+          ? Promise.reject(new Error("ENOSPC: no space left on device"))
+          : inner.put(name, value, expected),
+    };
+    const keychain = memoryKeychain();
+    const lock = keychainLock(keychain, "oip-test");
+    const keystore = await Keystore.create({ storage, locks: lock });
+    const before = new Map(keychain.kept);
+    failing = true;
+    await expect(keystore.changeLock("control", lock, lock)).rejects.toThrow("ENOSPC");
+    failing = false;
+    // The keychain holds what it held, and the role opens.
+    expect(keychain.kept).toStrictEqual(before);
+    (await keystore.unlock("control", lock)).lock();
+    // A keychain that cannot let go does not undo a change that was written.
+    const stubborn = keychainLock(
+      { ...keychain, delete: () => Promise.reject(new Error("the keychain is locked")) },
+      "oip-test",
+    );
+    await keystore.changeLock("control", stubborn, stubborn);
+    (await keystore.unlock("control", lock)).lock();
+    expect(keychain.kept.size).toBe(5);
   });
 
   it("is not changed by one who cannot open the role, or while the role is unlocked", async () => {

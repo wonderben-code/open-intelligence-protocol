@@ -73,6 +73,7 @@ export { type Randomness, systemRandomness } from "./randomness.ts";
 export {
   FORMAT,
   KEYSTORE_ID_LENGTH,
+  MAX_BACKUP_BYTES,
   MAX_DOCUMENT_BYTES,
   NONCE_LENGTH,
   SEALED_KINDS,

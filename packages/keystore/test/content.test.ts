@@ -30,6 +30,8 @@ import {
   KeystoreError,
   type KeyStorage,
   type Lock,
+  MAX_BACKUP_BYTES,
+  MAX_DOCUMENT_BYTES,
   MAX_KEYS,
   MAX_POSITIONS,
   memoryStorage,
@@ -319,6 +321,88 @@ describe("the keys that are sealed", () => {
     );
     // Another key of the role is not full.
     expect((await invocation.sign(event, as(other?.publicKey))).proof).toHaveLength(1);
+  });
+});
+
+describe("a document that has grown as long as one may be", () => {
+  /** An invocation role whose one key remembers so much that its document is `short` bytes short of the longest. */
+  async function nearlyFull(short: number) {
+    const context = await filled();
+    const padded = (pad: number) =>
+      resealed(context, "invocation", (content) => ({
+        keys: [{ ...content.keys[0], signed: { [`${CLUB}#0`]: "x".repeat(pad) } }],
+      }));
+    const length = async () => (await context.storage.get("invocation"))?.value.length ?? 0;
+    // Sealed once to learn what the rest of the document takes, and again to the length wanted.
+    const first = 3_000_000;
+    await padded(first);
+    const spare = MAX_DOCUMENT_BYTES - short - (await length());
+    await padded(first + Math.floor((spare * 3) / 4));
+    expect(MAX_DOCUMENT_BYTES - (await length())).toBeLessThan(short + 8);
+    expect(await length()).toBeLessThanOrEqual(MAX_DOCUMENT_BYTES);
+    return context;
+  }
+
+  it("takes no more: a key remembers no position that could not be read back, and signs nothing for it", async () => {
+    const context = await nearlyFull(64);
+    const keys = await context.keystore.unlock("invocation", context.lock);
+    const [key] = keys.keys();
+    const as = { publicKey: key?.publicKey ?? "", member: MEMBER, versionId: `0-${HEAD}` };
+    const event = { oip: "1", type: "Update", mind: CLUB, seq: 1, prev: HEAD, created: T(5) };
+    const version = (await context.storage.get("invocation"))?.version;
+    await expect(keys.sign(event as never, as)).rejects.toThrow(
+      "would be more than a keystore reads back",
+    );
+    // Nothing was written. The key does not hold the position against another event for it:
+    // it signed neither.
+    expect((await context.storage.get("invocation"))?.version).toBe(version);
+    expect(await refusal(() => keys.sign({ ...event, created: T(6) } as never, as))).toBe(
+      "argument",
+    );
+    keys.lock();
+    // What is stored opens as before.
+    (await context.keystore.unlock("invocation", context.lock)).lock();
+  });
+
+  it("is not made longer by a change of its lock", async () => {
+    // The document just fits. A lock whose header is longer would make one that is not read.
+    const context = await nearlyFull(16);
+    const before = (await context.storage.get("invocation"))?.version;
+    const longer = keychainLock(memoryKeychain(), "a-service-with-a-long-name".repeat(4));
+    expect(
+      await refusal(() => context.keystore.changeLock("invocation", context.lock, longer)),
+    ).toBe("argument");
+    expect((await context.storage.get("invocation"))?.version).toBe(before);
+    (await context.keystore.unlock("invocation", context.lock)).lock();
+  });
+
+  it("goes into a backup with the documents of the other roles, which is longer and is restored", async () => {
+    const context = await nearlyFull(4096);
+    await resealed(context, "control", (content) => ({
+      keys: [{ ...content.keys[0], signing: { pad: "x".repeat(2_000_000) } }],
+    }));
+    const keys: AllKeys = {
+      control: await context.keystore.unlock("control", context.lock),
+      operational: await context.keystore.unlock("operational", context.lock),
+      invocation: await context.keystore.unlock("invocation", context.lock),
+      agreement: await context.keystore.unlock("agreement", context.lock),
+    };
+    const backup = await context.keystore.backup(keys, quick());
+    expect(backup.bytes.length).toBeGreaterThan(MAX_DOCUMENT_BYTES);
+    expect(backup.bytes.length).toBeLessThanOrEqual(MAX_BACKUP_BYTES);
+    const lock = keychainLock(memoryKeychain(), "oip-restored");
+    const restored = await Keystore.restore({
+      storage: memoryStorage(),
+      locks: lock,
+      backup: backup.bytes,
+      backupLock: quick(),
+      randomness: randomnessOf("restored"),
+    });
+    const control = await restored.unlock("control", lock);
+    expect(control.pending()).toStrictEqual([{ pad: "x".repeat(2_000_000) }]);
+    // A document of a role is still read at its own length, and a backup at no more than its.
+    expect(() => readSealed(backup.bytes)).toThrow(KeystoreError);
+    expect(() => readSealed(new Uint8Array(MAX_BACKUP_BYTES + 1), "backup")).toThrow(KeystoreError);
   });
 });
 

@@ -32,6 +32,7 @@ describe("the README", () => {
         "Config",
         "Custody",
         "Hold",
+        "InSession",
         "KeptPacket",
         "KeptRecord",
         "Machine",

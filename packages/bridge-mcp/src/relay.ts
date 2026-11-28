@@ -45,6 +45,7 @@ import {
   type JsonObject,
   type JsonValue,
   MEDIA_TYPE,
+  OipError,
   parseRecordRef,
   parseTimestamp,
 } from "@oip/core";
@@ -180,6 +181,18 @@ const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 const text = (body: string): Part => ({ mediaType: "text/plain", body });
+
+/**
+ * Whether a reading failed because what was to be read is more than a
+ * client reads: a feed of more entries, a log that rests on more logs. It
+ * will be so at every later reading. A feed that lists more Revocations
+ * than one reading fetches is another matter: the next reading goes on
+ * where this one stopped.
+ */
+const beyondReading = (error: unknown): boolean =>
+  error instanceof OipError &&
+  error.code === "too-large" &&
+  error.clause === "implementation limit";
 
 /**
  * A stranger's words, quoted so that nothing in them reads as the
@@ -443,7 +456,25 @@ export class Relay {
     }
     // The requester's authority: its own, and that of the mind it was sent for, where a chain
     // of delegations that covers sending says so (Layer 1, 11.2) and stands now.
-    const minds = await this.#authority(kept, policy, asked.tool);
+    let minds: string[];
+    try {
+      minds = await this.#authority(kept, policy, asked.tool);
+    } catch (error) {
+      if (!beyondReading(error)) throw error;
+      // What is more than a client reads is so at the next pass too, and at every pass after
+      // it. The request is not left to wait until it is too old: it is told now, and why.
+      this.#did.declined.push(id);
+      await this.#answer(kept, {
+        state: "answered",
+        verb: "decline",
+        content: [
+          text(
+            "The gateway cannot tell whether the delegation you ask under stands: the feed of the mind that delegated, or a record it would have to read, is larger than this gateway reads. The tool was not called.",
+          ),
+        ],
+      });
+      return;
+    }
     if (!allows(policy, asked.tool, minds)) {
       this.#did.declined.push(id);
       await this.#answer(kept, {
@@ -691,10 +722,22 @@ export class Relay {
     await this.#finish(kept, answered, true);
   }
 
-  /** Whether a Receipt of the mind's is on its feed already. A feed too long to read does not say. */
+  /**
+   * Whether a Receipt of the mind's is on its feed already.
+   *
+   * A feed that is longer than a client reads does not say, and will not at
+   * the next pass either. The Receipt is published then. Where it was on
+   * the feed already it has a second entry, which a record may have (Layer
+   * 1, 10.2); the other way its request would never be answered.
+   */
   async #onFeed(id: string): Promise<boolean> {
-    const { feed } = await this.#mind.lookup.feed(this.#mind.address);
-    return feed.entries.some(({ entry }) => entry.object === id);
+    try {
+      const { feed } = await this.#mind.lookup.feed(this.#mind.address);
+      return feed.entries.some(({ entry }) => entry.object === id);
+    } catch (error) {
+      if (beyondReading(error)) return false;
+      throw error;
+    }
   }
 
   /** Publishes the Receipt of a call, if it has one, brings the answer to the requester, and is done with the request. */

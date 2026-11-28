@@ -124,6 +124,36 @@ async function answer(
 
 const text = (body: string): unknown => ({ mediaType: "text/plain", body });
 
+/**
+ * A network on which one mind's feed is longer than any client reads: each
+ * page of it is full, and says that another follows.
+ */
+function endless(mind: string): (request: Request) => Promise<Response> {
+  let page: Promise<{ type: string; body: { entries: unknown[] } }> | undefined;
+  return async (request) => {
+    const url = new URL(request.url);
+    if (!url.pathname.endsWith(`/mind/${mind.slice("did:oip:".length)}/feed`)) {
+      return fetch(request);
+    }
+    page ??= fetch(`${url.origin}${url.pathname}?limit=1`).then(async (served) => ({
+      type: served.headers.get("content-type") ?? "",
+      body: (await served.json()) as { entries: unknown[] },
+    }));
+    const { type, body } = await page;
+    const [first] = body.entries;
+    if (first === undefined) throw new Error("the mind has no feed to make longer");
+    const after = Number(url.searchParams.get("after") ?? "-1");
+    return new Response(
+      JSON.stringify({
+        ...body,
+        entries: Array.from({ length: 100 }, () => first),
+        next: after + 100,
+      }),
+      { headers: { "content-type": type } },
+    );
+  };
+}
+
 beforeAll(async () => {
   place = await new Place().start();
   await place.make("gateway", { kind: "service" });
@@ -601,6 +631,45 @@ describe("the operator's checks", () => {
       // With the feed there again, it is judged and called.
       expect(await relay()).toMatchObject({ called: [unjudged], failed: [] });
       expect((await answers("boris")).map(({ verb }) => verb)).toStrictEqual(["deliver"]);
+    } finally {
+      keepRecords(opened);
+      opened.mind.close();
+      allow({ "*": [amina] });
+    }
+  });
+
+  it(`${clause("L1 11.5")} tell a delegate at once where the feed of the mind that delegated is longer than the gateway reads: its request does not wait until it is too old`, async () => {
+    const opened = await place.mind("firm");
+    try {
+      allow({ "*": [firm, amina] });
+      const delegation = await opened.mind.delegate({
+        delegate: boris,
+        command: "/oip/send",
+        expires: "2099-01-01T00:00:00Z",
+      });
+      // The firm's feed has an entry at least.
+      await opened.mind.publishRecord(delegation);
+      const id = await call(
+        "boris",
+        "echo",
+        { text: "For the firm, whose feed is long." },
+        { onBehalfOf: { mind: firm, chain: [delegation] } },
+      );
+      const made = tools.calls.length;
+      const long = new Gateway(place.where("gateway", { fetch: endless(firm) }), {
+        connect: tools.connect,
+      });
+      expect(await long.relay(ENDPOINT)).toMatchObject({ called: [], declined: [id], failed: [] });
+      expect(tools.calls).toHaveLength(made);
+      expect(await answer("boris")).toStrictEqual({
+        verb: "decline",
+        replyTo: id,
+        content: text(
+          "The gateway cannot tell whether the delegation you ask under stands: the feed of the mind that delegated, or a record it would have to read, is larger than this gateway reads. The tool was not called.",
+        ),
+      });
+      // It was answered: nothing of it waits for a pass that could read the feed.
+      expect(await relay()).toMatchObject({ called: [], sent: [], failed: [] });
     } finally {
       keepRecords(opened);
       opened.mind.close();
@@ -1401,14 +1470,20 @@ describe("a Commitment the bridged mind entered into", () => {
 });
 
 describe("a Receipt the bridged mind published", () => {
-  it(`${clause("L2 10.2")} has one entry in the mind's feed, whatever stops the pass after it is published`, async () => {
+  /**
+   * A request that was answered with a Receipt, put back as a pass leaves
+   * it that published the Receipt and stopped before it wrote down that it
+   * had: the request waits still, with its answer and its Receipt written
+   * down.
+   */
+  async function publishedAndStopped(words: string) {
     const hers = await place.mind("amina");
     const proposed = await hers.mind.commitment({
       parties: [
         { mind: amina, role: "creditor", required: true },
         { mind: bridged, role: "debtor", required: true },
       ],
-      promise: "The server echoes for Amina, and says so once.",
+      promise: `The server echoes for Amina, and says so once: ${words}`,
       terms: {},
     });
     keepRecords(hers);
@@ -1418,7 +1493,7 @@ describe("a Receipt the bridged mind published", () => {
     keepRecords(its);
     its.mind.close();
 
-    const id = await call("amina", "echo", { text: "Said once." }, { context: { refs: [ref] } });
+    const id = await call("amina", "echo", { text: words }, { context: { refs: [ref] } });
     // The request as it waits, while the tool is called.
     const pending = new Store<unknown>(join(directory, "pending"));
     let waited: unknown;
@@ -1440,8 +1515,6 @@ describe("a Receipt the bridged mind published", () => {
       return feed.entries.filter(({ entry }) => entry.object === contentId(receipt)).length;
     };
     expect(await entries()).toBe(1);
-    // A pass that published the Receipt, and stopped before it wrote down that it had: the
-    // request waits still, with its answer and its Receipt written down.
     pending.put(id, waited);
     new Store<unknown>(join(directory, "calls")).put(id, {
       state: "answered",
@@ -1449,12 +1522,38 @@ describe("a Receipt the bridged mind published", () => {
       content: [result],
       receipt,
     });
+    return { ref, receipt, parts, entries };
+  }
+
+  it(`${clause("L2 10.2")} has one entry in the mind's feed, whatever stops the pass after it is published`, async () => {
+    const { ref, receipt, parts, entries } = await publishedAndStopped("Said once.");
     const made = tools.calls.length;
     const again = await relay();
     expect(again).toMatchObject({ called: [], receipts: [{ id: contentId(receipt), about: ref }] });
     expect(tools.calls).toHaveLength(made);
     // The feed said that it had the Receipt, and it was not given a second entry.
     expect(await entries()).toBe(1);
+    expect((await answer("amina")).content).toStrictEqual({ parts });
+    expect(await relay()).toMatchObject({ called: [], sent: [], receipts: [] });
+  });
+
+  it(`${clause("L1 10.2")} is published again where the mind's feed is longer than is read, and cannot say that it has it: the request is answered, and waits for no feed`, async () => {
+    const { ref, receipt, parts, entries } = await publishedAndStopped(
+      "Said, and the feed is long.",
+    );
+    const made = tools.calls.length;
+    const long = new Gateway(place.where("gateway", { fetch: endless(bridged) }), {
+      connect: tools.connect,
+    });
+    const again = await long.relay(ENDPOINT);
+    expect(again).toMatchObject({
+      called: [],
+      failed: [],
+      receipts: [{ id: contentId(receipt), about: ref }],
+    });
+    expect(tools.calls).toHaveLength(made);
+    // The Receipt has a second entry, which a record may have. It is one Receipt still.
+    expect(await entries()).toBe(2);
     expect((await answer("amina")).content).toStrictEqual({ parts });
     expect(await relay()).toMatchObject({ called: [], sent: [], receipts: [] });
   });

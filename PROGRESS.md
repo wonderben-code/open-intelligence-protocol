@@ -100,7 +100,7 @@ Reviews are made by fresh agents, which were not to be had between 19 and 21 Nov
 - **A retired mind was not `deactivated` to whoever asked by version**, which is how every proof names its key (item 7).
 - **Nothing was tried for ever, in words only.** A request now expires, an agent or server that is away is asked once in a pass, and a slow one holds up nobody else.
 
-Queued from the reviews, for the closure round: what the client's first-sight fix changes for a packet seen long before its date (B20), a sentence in the documentation of the functions that "never throw" (B24), and how many records a mind holds for good (B5, for the performance pass of M12).
+Queued from the reviews, for the closure round: what the client's first-sight fix changes for a packet seen long before its date (B20), a sentence in the documentation of the functions that "never throw" (B24), how many records a mind holds for good (B5, for the performance pass of M12), and Revocations in a feed of more than 10,000 entries (D13): a gateway declines what rests on a delegation of a mind with such a feed, because it cannot read the feed whole. A home that serves the Revocations of a feed alone would lift that, and is a matter for an OEP; a reading kept between requests would lift it for this client.
 
 **What the reviews of the fixes found** ([the record](reviews/build/M9-bridge.md), [ADR-0036](docs/adr/0036-what-the-second-gateway-reviews-changed.md)). Two more fresh reviews read the fixes. Neither called the milestone ready: seven findings of High severity, all in what the fixes had added. All seven are fixed, with most of the findings below them. What is still open is listed at the end of the record, and is owed before M9 closes.
 

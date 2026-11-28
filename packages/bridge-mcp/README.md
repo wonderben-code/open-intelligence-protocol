@@ -137,7 +137,7 @@ The gateway holds the server's credentials, so whoever it calls a tool for uses 
 - A request has the authority of its sender. A request sent for another mind has that mind's authority too, where the sender's proof carries a chain of delegations that lets it send for that mind (Layer 1, 11.2).
 - A delegation must stand when the gateway acts. Before it calls a tool for such a request, the gateway reads the feeds of the delegations' authors for Revocations (Layer 1, 11.5), and asks the rule of Layer 1, 11.4 of that moment. A delegation that was taken back, has run out, or is of a mind that has retired gives no authority, even to a request that arrived before. Whose feed is read, the delegation itself says: the address a reference to it begins with is whoever wrote the reference.
 - The policy is asked before anything is read. Where a tool is open neither to a request's sender nor to the mind it was sent for, the request is declined at once, and no feed is read for it.
-- The reading keeps to the pass's time, and fetches 64 Revocations of one feed at most. Only a Revocation of a delegation the request rests on is kept. Where a feed cannot be read in that time, the request waits, behind those that were tried less often.
+- The reading keeps to the pass's time, and fetches 64 Revocations of one feed at most. Only a Revocation of a delegation the request rests on is kept. Where a feed cannot be read in that time, the request waits, behind those that were tried less often. A feed of more entries than a client reads (10,000) is another matter: it will be as long at the next pass. A request that rests on a delegation of such a mind is declined at once, and told why.
 
 `bridge` writes the file with nobody in it. Until the operator names a mind, the gateway calls no tool for anybody. A policy that cannot be read stops the relay for that server: the requests wait, and no tool is called on a guess.
 
@@ -213,7 +213,7 @@ The Receipt has outcome `progress`, and a statement of what the gateway saw: tha
 
 The Receipt's evidence is one item of kind `hash`, whose `ref` is the request and whose `digest` is of the body that was returned: of the body's canonical form, or of its bytes where it is JSON text. The requester holds that body, so it can check the digest.
 
-The Receipt is published in the bridged mind's feed, once. With a Receipt, the content of the `deliver` packet has two parts: the result, and the Receipt.
+The Receipt is published in the bridged mind's feed, once. (After a stop, the feed is asked whether it has the Receipt. A bridged mind whose feed has more entries than a client reads cannot be asked: its Receipt is published again, and may have a second entry there, as Layer 1, 10.2 lets a record have.) With a Receipt, the content of the `deliver` packet has two parts: the result, and the Receipt.
 
 ## What it does not do
 

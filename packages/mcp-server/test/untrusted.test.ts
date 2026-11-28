@@ -51,6 +51,11 @@ describe(`${clause("L0 2.2")} what another mind wrote`, () => {
       `one${char(0x0a)}two${B}u001b[2J${B}u202ethree${B}u0007${B}u000d${B}u2028`,
     );
     expect(acted(shown(hostile))).toBe(false);
+    // And every mark that shows nothing of its own: a text spelt in variation selectors is
+    // one a person does not see and a model reads.
+    expect(shown(`plain${char(0xfe0f)}${char(0xe0100)}${char(0x34f)}text`)).toBe(
+      `plain${B}ufe0f${B}udb40${B}udd00${B}u034ftext`,
+    );
   });
 
   it("is cut where it is long, with how much is missing", () => {

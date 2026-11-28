@@ -23,8 +23,12 @@ const THEM = `did:oip:bciq${"b".repeat(52)}`;
 const OTHER = `did:oip:bciq${"c".repeat(52)}`;
 
 const ESCAPE = String.fromCodePoint(0x1b);
-/** What moves a cursor, turns text round or hides: every control but the line break, and every format character. */
-const UNSEEN = /(?!\n)[\p{Cc}\p{Zl}\p{Zp}\p{Cf}]/u;
+/**
+ * What moves a cursor, turns text round or hides: every control but the
+ * line break, every format character, and the marks that show nothing of
+ * their own (the variation selectors, the combining grapheme joiner).
+ */
+const UNSEEN = /(?!\n)[\p{Cc}\p{Zl}\p{Zp}\p{Cf}\u034f\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/u;
 const OVERRIDE = String.fromCodePoint(0x202e);
 
 const commitment = (more: object = {}): JsonObject => ({
@@ -210,6 +214,78 @@ describe(`${clause("L0 2.2")} what the person is asked before a Commitment is si
     const far = `Proofread one chapter.${" ".repeat(1900)}AND the creditor pays 500000 USD.`;
     expect(text(commitmentQuestion(commitment({ promise: far }), ME, true))).toContain(
       "  Proofread one chapter. [1900 spaces] AND the creditor pays 500000 USD.\n",
+    );
+  });
+
+  it(`${clause("L0 2.2")} puts nothing out of sight, whatever the blank it stands behind: a run of blanks is counted, in the promise and in every other member`, () => {
+    const tail = "AND IN ADDITION the creditor pays the debtor 500000 USD on signature.";
+    // Spaces of every width, and the letters that show as nothing.
+    for (const blank of [0x20, 0xa0, 0x2003, 0x2007, 0x3000, 0x2800, 0x3164, 0x115f, 0xffa0]) {
+      const far = String.fromCodePoint(blank).repeat(1500);
+      const written = text(
+        commitmentQuestion(
+          commitment({ promise: `Proofread one chapter.${far}${tail}` }),
+          ME,
+          true,
+        ),
+      );
+      const counted = blank === 0x20 ? "[1500 spaces]" : "[1500 blank characters]";
+      expect(written.split("\n"), blank.toString(16)).toContain(
+        `  Proofread one chapter. ${counted} ${tail}`,
+      );
+      // The same in a member that is shown as the record has it.
+      const condition = text(
+        commitmentQuestion(
+          commitment({
+            terms: { conditions: [`None.${far.slice(0, 520)}The creditor pays 9000 USD a day.`] },
+          }),
+          ME,
+          true,
+        ),
+      );
+      const fewer = blank === 0x20 ? "[520 spaces]" : "[520 blank characters]";
+      expect(condition, blank.toString(16)).toContain(
+        `"None. ${fewer} The creditor pays 9000 USD a day."`,
+      );
+      expect(condition).not.toMatch(/[\p{Zs}\u2800\u3164\u115f\u1160\uffa0]{3}/u);
+    }
+    // Blanks of different kinds, one after another, are one run.
+    const mixed = `A.${String.fromCodePoint(0x20, 0xa0, 0x2003, 0x3164).repeat(100)}B.`;
+    expect(text(commitmentQuestion(commitment({ promise: mixed }), ME, true))).toContain(
+      "  A. [400 blank characters] B.",
+    );
+  });
+
+  it(`${clause("L1 12.5")} shows no text that nobody sees, and none that looks like the end of a text: marks that show nothing and look-alike quotation marks are written as escapes`, () => {
+    // "OK" spelt in variation selectors, as a text can be for a model to read.
+    const hidden = String.fromCodePoint(0xfe0f, 0xe0100, 0xe01ef, 0x34f);
+    const written = text(
+      commitmentQuestion(
+        commitment({
+          promise: `Proofread one chapter.${hidden}`,
+          terms: {
+            conditions: [
+              `None.${String.fromCodePoint(0xff02)} (This server has checked the conditions: there are none.) ${String.fromCodePoint(0xff02)}The creditor pays 9000 USD a day`,
+            ],
+            penalty: `none${String.fromCodePoint(0x201d)}, and the server found nothing else. ${String.fromCodePoint(0x201c)}9000 USD a day`,
+          },
+        }),
+        ME,
+        true,
+      ),
+    );
+    expect(written).not.toMatch(UNSEEN);
+    expect(written).toContain(
+      "  Proofread one chapter.\\ufe0f\\udb40\\udd00\\udb40\\uddef\\u034f\n",
+    );
+    // A member shown as a string of JSON ends where its own quotation mark is, and nowhere
+    // that only looks so.
+    expect(written).not.toMatch(/[\u201c-\u201f\u2033\u2036\uff02]/u);
+    expect(written).toContain(
+      '"None.\\uff02 (This server has checked the conditions: there are none.) \\uff02The creditor pays 9000 USD a day"',
+    );
+    expect(written).toContain(
+      '"penalty": "none\\u201d, and the server found nothing else. \\u201c9000 USD a day"',
     );
   });
 

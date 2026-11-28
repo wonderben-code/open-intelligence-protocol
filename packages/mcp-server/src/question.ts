@@ -25,7 +25,7 @@
 import { contentId } from "@oip/core";
 import { asciiJson, jsonText } from "@oip/local";
 
-import { type JsonObject, printable } from "./text.ts";
+import { type JsonObject, printable, withoutQuoteLookalikes, withoutRuns } from "./text.ts";
 
 /** The longest text shown whole, in characters: a promise, a statement. */
 export const MAX_WORDS = 2000;
@@ -49,10 +49,11 @@ const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
  * A text of another's, on one line: with every character that would break
  * the line, move a cursor, reorder or hide written as its escape, and a run
  * of blanks counted and not shown, so that nothing stands far off to the
- * right where nobody looks.
+ * right where nobody looks. A blank is whatever shows as one: a space of
+ * any width, and the letters that show as nothing.
  */
 function line(text: string): string {
-  return printable(text).replace(/ {3,}/gu, (blanks) => ` [${String(blanks.length)} spaces] `);
+  return withoutRuns(printable(text));
 }
 
 /** A text of another's that is shown whole, or not at all. */
@@ -69,7 +70,9 @@ function words(text: string, what: string): string {
 function shown(member: unknown, what: string): string {
   let text: string;
   try {
-    text = printable(jsonText(member));
+    // As the record has it, and as a person can read it: runs of blanks are counted in a
+    // value as they are in the promise, and nothing in a text looks like the end of it.
+    text = withoutRuns(withoutQuoteLookalikes(printable(jsonText(member))));
   } catch {
     throw new Unshowable(`${what} is nothing that can be written down`);
   }

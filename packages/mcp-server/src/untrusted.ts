@@ -24,7 +24,7 @@
  */
 
 import type { JsonValue } from "@oip/core";
-import { printable } from "@oip/local";
+import { printable } from "./text.ts";
 
 /** The longest text of another mind that is given whole, in characters. */
 export const MAX_TEXT = 4000;

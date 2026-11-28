@@ -80,7 +80,7 @@ What a pass does, it does once. A packet is written down before the client notes
 
 One `serve` runs from a gateway's directory at a time: it holds the directory (`serve.hold`), and a second is refused. A hold that nobody has touched for 30 seconds was left by a process that ended, and is taken over.
 
-Nothing is tried for ever. A request that could not be passed on before its `expires`, or within a day where it names none, is answered with an `error`. An agent that cannot be reached is asked once in a pass. Under `serve`, a pass for one agent takes 30 seconds at most, and eight agents are relayed for side by side.
+Nothing is tried for ever. A request that could not be passed on before its `expires`, or within a day where it names none, is answered with an `error`. An agent that cannot be reached is asked once in a pass. Under `serve`, each agent has a turn of its own: its next pass begins a round's time after its own last pass ended, whatever the others take, and eight agents are relayed for side by side. A pass begins nothing more once it has had 30 seconds. What is under way then, a request to an agent or to a home, ends as it ends.
 
 ### What the gateway's minds reach
 
@@ -99,7 +99,7 @@ A mind asks to be served by listing its card in its profile:
 The mind's ID is its address without `did:oip:`. The gateway serves no mind that has not asked. For a mind that has, it serves two things under `https://gateway.example/a2a/<the mind's ID>`:
 
 - the Agent Card, made of the mind's profile: each capability is a skill, and the gateway supplies the version, the interface and the media types (Layer 0, 3.2);
-- the JSON-RPC binding of A2A 1.0: `SendMessage`, `GetTask`, `ListTasks` and `CancelTask`.
+- the JSON-RPC binding of A2A 1.0: `SendMessage`, `GetTask`, `ListTasks` and `CancelTask`. The interface is at the mind's URL, with or without a slash after it.
 
 An A2A client has no mind, so the gateway's own mind speaks for it. Each message is a packet of the gateway's with verb `request`, in a session the gateway opens with the mind for each A2A context. The packet's goal says that it carries the words of an A2A client, its thread is the task's ID, and its references name the A2A message. The mind answers as it answers any packet.
 

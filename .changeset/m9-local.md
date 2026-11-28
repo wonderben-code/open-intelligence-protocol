@@ -15,3 +15,9 @@ What every gateway does, in one place (Layer 0, Section 1).
 - `withBridged` refuses a directory whose `Genesis` names another gateway, protocol or endpoint than it was asked for.
 
 The A2A gateway had the first three, and the gateway for MCP servers needs them all.
+
+Later in the milestone:
+
+- `hold`: of two processes that find a hold left behind, one takes it over. The hold is looked at again once the take-over is one process's alone.
+- `Machine.delivery` gives a mind the limits of a delivery, and `Arrivals.retry(spent)` tries the outbox with the time a pass has left. `Arrivals` no longer tries the outbox each time it reads the mailbox.
+- `Store.count` and `Store.stamps` say how many files a store has and when each changed, without reading them, and `Store.read` reads one by its file name. A key with half a surrogate pair has a file name of its own.

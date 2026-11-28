@@ -5,6 +5,7 @@
 ```ts
 
 import type { Clock } from '@oip/client';
+import type { DeliveryLimits } from '@oip/client';
 import { Fetch } from '@oip/client';
 import { Instant } from '@oip/core';
 import { JsonObject } from '@oip/core';
@@ -24,6 +25,7 @@ export class Arrivals {
     constructor(opened: Opened, dir: string);
     done(id: string): void;
     has(id: string): boolean;
+    retry(spent?: () => boolean): Promise<number>;
     waiting(): Promise<KeptPacket[]>;
 }
 
@@ -168,6 +170,7 @@ export function lookupOptions(context: Where, config: Config): LookupOptions;
 // @public
 export interface Machine {
     readonly clock?: Clock;
+    readonly delivery?: DeliveryLimits;
     readonly env: Readonly<Record<string, string | undefined>>;
     readonly fetch?: Fetch;
     readonly home: string;
@@ -262,10 +265,20 @@ export class Store<T> {
         key: string;
         value: T;
     }[];
+    count(): number;
     delete(key: string): void;
     get(key: string): T | undefined;
     has(key: string): boolean;
+    nameOf(key: string): string;
     put(key: string, value: T): void;
+    read(file: string): {
+        key: string;
+        value: T;
+    } | undefined;
+    stamps(): {
+        readonly file: string;
+        readonly stamp: string;
+    }[];
 }
 
 // @public

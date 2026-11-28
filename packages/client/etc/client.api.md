@@ -161,6 +161,12 @@ export interface Delivery {
 }
 
 // @public
+export interface DeliveryLimits {
+    readonly endpoints?: number;
+    readonly ms?: number;
+}
+
+// @public
 export interface DidLike {
     readonly alsoKnownAs?: unknown;
     readonly id?: unknown;
@@ -337,6 +343,9 @@ export const MAX_QUEUED = 1000;
 export const MAX_RESULTS = 100;
 
 // @public
+export const MAX_REVOCATIONS_READ = 64;
+
+// @public
 export interface MemberOptions {
     readonly invocation: Lock;
 }
@@ -385,7 +394,7 @@ export class Mind {
     }): Promise<IdentityState>;
     foundCollective(fields: NewCollective, options: MemberOptions): Promise<IdentityEvent>;
     hold(record: unknown, seen?: Sightings): string;
-    holdRevocations(record: unknown): Promise<number>;
+    holdRevocations(record: unknown, reading?: RevocationReading): Promise<number>;
     intent(fields: Fields<Intent>, acting?: Acting): Promise<Intent>;
     leaveSession(session: string): Promise<boolean>;
     listen(options: ListenOptions): Listening;
@@ -416,7 +425,7 @@ export class Mind {
         readonly successor?: string;
         readonly reason?: string;
     }): Promise<IdentityState>;
-    retry(): Promise<Retried[]>;
+    retry(how?: RetryOptions): Promise<Retried[]>;
     revoke(delegation: Delegation): Promise<Revocation>;
     revokeKey(key: string, options: ControlOptions & {
         readonly compromisedSince?: string;
@@ -438,6 +447,7 @@ export class Mind {
 
 // @public
 export interface MindOptions extends LookupOptions {
+    readonly delivery?: DeliveryLimits;
     readonly instance?: string;
     readonly keystore: Keystore;
     readonly lock: Lock;
@@ -540,6 +550,7 @@ export interface Received {
 // @public
 export interface ReceiveOptions {
     readonly keep?: (accepted: readonly Received[]) => void | Promise<void>;
+    readonly retry?: boolean;
 }
 
 // @public
@@ -577,6 +588,18 @@ export interface Retried {
     readonly expired: boolean;
     readonly id: string;
     readonly waiting: number;
+}
+
+// @public
+export interface RetryOptions {
+    readonly only?: "due";
+    readonly spent?: () => boolean;
+}
+
+// @public
+export interface RevocationReading {
+    readonly most?: number;
+    readonly spent?: () => boolean;
 }
 
 // @public

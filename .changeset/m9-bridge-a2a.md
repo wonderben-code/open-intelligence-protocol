@@ -13,6 +13,10 @@ What the independent review of the gateway changed ([ADR-0034](../docs/adr/0034-
 - A Receipt is brought to the requester, and is not published in the bridged mind's feed (OEP-0006, item 10). Its statement holds the agent's name for the task, quoted, and none of the agent's words. Those are content of the packet, each part with its digest in the Receipt's evidence.
 - One `serve` runs from a gateway's directory at a time (`serve.hold`).
 - The gateway's minds send their answers under the guard of `@oip/server`. `OIP_BRIDGE_FETCH_ALLOW` names further address ranges for a test network.
-- A request is not passed on past its `expires`, or after a day where it names none. An agent that cannot be reached is asked once in a pass. A pass for one agent takes 30 seconds at most, and eight agents are relayed for side by side.
+- A request is not passed on past its `expires`, or after a day where it names none. An agent that cannot be reached is asked once in a pass. Under `serve`, each agent has a turn of its own, eight are relayed for side by side, and a pass begins nothing more once it has had 30 seconds.
 - What a task ended with is gathered once and written down before its Receipt is signed.
 - The served side keeps 4,096 tasks for a mind at most, sweeps a context that is idle for a day, takes `application/json` alone, and has timeouts for headers and requests. A card has 8 signatures at most.
+- A pass holds its bridged mind's directory (`RELAY_HOLD_FILE`), as a pass of the MCP gateway does, and asks the hold before each piece of its work.
+- A bridged mind brings an answer to three endpoints of a requester at most, for twelve seconds (`DELIVERY`). What no endpoint took is tried again last in a pass, with the time that is left.
+- The served side waits for no message that is on its way: one mind whose endpoints say nothing keeps no other mind's answers. An answer that finds no task while a message is leaving is kept for the next reading, for a minute at most.
+- A task holds 128 messages and 2 MiB of what was said and delivered (`MAX_TASK_MESSAGES`, `MAX_TASK_SIZE`). A message a task has no room for is refused, and a mind that sends more ends its task. A listing reads only the tasks it gives.

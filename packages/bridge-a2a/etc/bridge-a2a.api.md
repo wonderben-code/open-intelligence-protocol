@@ -200,6 +200,12 @@ export interface CardSignatures {
 }
 
 // @public
+export const DELIVERY: {
+    readonly endpoints: 3;
+    readonly ms: 12000;
+};
+
+// @public
 export class Fault extends Error {
     constructor(code: number, reason: string | undefined, message: string);
     readonly code: number;
@@ -368,6 +374,12 @@ export const MAX_PARTS = 32;
 export const MAX_REQUEST_BYTES = 1048576;
 
 // @public
+export const MAX_TASK_MESSAGES = 128;
+
+// @public
+export const MAX_TASK_SIZE: number;
+
+// @public
 export const MAX_TASKS = 4096;
 
 // @public
@@ -429,6 +441,7 @@ export interface Reach {
     readonly ask: Ask;
     readonly get: Get;
     readonly machine: Machine;
+    readonly passMs?: number;
 }
 
 // @public
@@ -443,6 +456,9 @@ export function readCard(bytes: Uint8Array): Validation<ReadCard>;
 
 // @public
 export function readMessage(value: unknown): A2aMessage;
+
+// @public
+export const RELAY_HOLD_FILE = "relay.hold";
 
 // @public
 export interface Relayed {

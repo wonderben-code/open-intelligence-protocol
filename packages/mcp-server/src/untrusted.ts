@@ -52,9 +52,16 @@ const written = (text: string): number => JSON.stringify(text).length;
 
 /** How much of one piece of another mind's data a copy gives: the length of a text and of a name, the number of values, and how deep. */
 export interface Limits {
+  /** The longest text given whole, in characters. A longer one is cut, with a note. */
   readonly text: number;
+  /** The longest name of a member given whole, in characters. */
   readonly name: number;
+  /** The most values given, those inside other values counted with them. */
   readonly values: number;
+  /**
+   * How many arrays and objects deep the data is followed. What lies deeper is left out, with a
+   * note.
+   */
   readonly depth: number;
 }
 

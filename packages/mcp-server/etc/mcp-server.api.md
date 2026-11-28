@@ -52,13 +52,9 @@ export const INSTRUCTIONS: string;
 
 // @public
 export interface Limits {
-    // (undocumented)
     readonly depth: number;
-    // (undocumented)
     readonly name: number;
-    // (undocumented)
     readonly text: number;
-    // (undocumented)
     readonly values: number;
 }
 

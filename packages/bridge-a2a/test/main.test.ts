@@ -708,6 +708,109 @@ describe("oip-bridge-a2a serve", () => {
     }
   });
 
+  it("goes so far to bring a client's message to the mind it is for, and no further: a few of the endpoints the mind wrote, its mailbox the last of them", async () => {
+    const base = "https://gateway.example/a2a";
+    const named = await place.make("named", { kind: "person" });
+    const id = named.slice("did:oip:".length);
+    const opened = await place.mind("named");
+    try {
+      await opened.mind.publishProfile({
+        name: "Named",
+        interfaces: { a2a: `${base}/${id}/.well-known/agent-card.json` },
+      });
+      // Five endpoints of its own at which nobody is, ahead of the mailbox at its home.
+      const mailbox = opened.mind.resolved.location?.record.endpoints ?? [];
+      expect(mailbox.map(({ binding }) => binding)).toContain("mailbox");
+      await opened.mind.publishLocation({
+        endpoints: [
+          ...[0, 1, 2, 3, 4].map((n) => ({
+            binding: "https",
+            url: `https://e${String(n)}.away.example`,
+            priority: n,
+          })),
+          ...mailbox.map((endpoint) => ({ ...endpoint, priority: 9 })),
+        ],
+      });
+    } finally {
+      opened.mind.close();
+    }
+    const tried: string[] = [];
+    const ran = host();
+    const code = await main(
+      [
+        ...["--dir", join(place.root, "gateway"), "serve"],
+        ...["--base", base, "--port", "0", "--host", "127.0.0.1"],
+      ],
+      ran.process,
+      {
+        ...reach(),
+        machine: place.machine({
+          fetch: (asked) => {
+            if (!new URL(asked.url).hostname.endsWith(".away.example")) return fetch(asked);
+            tried.push(asked.url);
+            return Promise.reject(new TypeError("fetch failed"));
+          },
+        }),
+      },
+    );
+    if (typeof code === "number") throw new Error(`the program ended: ${ran.err()}`);
+    try {
+      const [, port = ""] = /on port (\d+)\n/u.exec(ran.err()) ?? [];
+      const reply = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+        httpRequest(
+          {
+            host: "127.0.0.1",
+            port: Number(port),
+            path: `/a2a/${id}`,
+            method: "POST",
+            headers: { "content-type": "application/json", "a2a-version": "1.0" },
+          },
+          (response) => {
+            const chunks: Buffer[] = [];
+            response.on("data", (chunk: Buffer) => chunks.push(chunk));
+            response.on("end", () => {
+              resolve({ status: response.statusCode ?? 0, body: Buffer.concat(chunks).toString() });
+            });
+          },
+        )
+          .on("error", reject)
+          .end(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              method: "SendMessage",
+              params: {
+                message: {
+                  messageId: "m-1",
+                  role: "ROLE_USER",
+                  parts: [{ text: "Are you there?" }],
+                },
+                configuration: { returnImmediately: true },
+              },
+            }),
+          );
+      });
+      expect(reply.status).toBe(200);
+      expect(JSON.parse(reply.body)).toMatchObject({ result: { task: {} } });
+      // Three endpoints are tried for one packet, as for what a bridged mind sends: two of
+      // the mind's own, and its mailbox. The other three are not asked.
+      expect(tried).toStrictEqual([
+        "https://e0.away.example/inbox",
+        "https://e1.away.example/inbox",
+      ]);
+      const mind = await place.mind("named");
+      try {
+        const { received } = await mind.mind.receive();
+        expect(received.map(({ packet }) => packet.purpose.verb)).toStrictEqual(["request"]);
+      } finally {
+        mind.mind.close();
+      }
+    } finally {
+      ran.stop();
+      await code.ended;
+    }
+  });
+
   it("does not start to serve on a port that is taken, and says so", async () => {
     const taken = createServer();
     await new Promise<void>((resolve) => taken.listen(0, "127.0.0.1", resolve));

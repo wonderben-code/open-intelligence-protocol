@@ -1218,6 +1218,72 @@ describe("the edges of sending and receiving", () => {
     });
   });
 
+  it(`${clause("L1 15.3")} tries a mailbox last, whatever it tried before: so many endpoints ahead of it, or the time they take, do not keep it from being tried`, async () => {
+    const ada = await at_(ONE);
+    const bob = await at_(TWO);
+    const silent = [1, 2, 3].map((place) => `https://silent-${String(place)}.example`);
+    const mailbox = mailboxOf(TWO, bob.mind);
+    await bob.mind.publishLocation({
+      endpoints: [
+        ...silent.map((url, priority) => ({ binding: "https" as const, url, priority })),
+        { binding: "mailbox", url: mailbox, priority: 9 },
+      ],
+    });
+    const posts = (from: number): string[] =>
+      world.asked.slice(from).filter((asked) => asked.startsWith("POST"));
+    const open = async (delivery: { endpoints?: number; ms?: number }): Promise<Mind> => {
+      ada.mind.close();
+      ada.mind = await Mind.open({ ...ada.options, delivery });
+      return ada.mind;
+    };
+    // Three endpoints are tried, and three stand ahead of the mailbox: the third that is
+    // tried is the mailbox, which takes the packet.
+    let limited = await open({ endpoints: 3 });
+    let before = world.asked.length;
+    expect((await limited.send(hello([bob.mind.address]))).deliveries[0]).toMatchObject({
+      stored: true,
+      endpoint: mailbox,
+    });
+    expect(posts(before)).toStrictEqual([
+      `POST ${silent[0] ?? ""}/inbox`,
+      `POST ${silent[1] ?? ""}/inbox`,
+      `POST ${mailbox}`,
+    ]);
+    // With one endpoint to try, it is the mailbox: the one that takes a packet when no other
+    // endpoint does.
+    limited = await open({ endpoints: 1 });
+    before = world.asked.length;
+    await limited.send(hello([bob.mind.address]));
+    expect(posts(before)).toStrictEqual([`POST ${mailbox}`]);
+    // Twelve seconds, where a try at an endpoint nobody is at takes all it is given: a third
+    // of the time is kept for the mailbox. The first has eight seconds, the second none, and
+    // the mailbox is tried in what was kept.
+    limited = await open({ endpoints: 3, ms: 12_000 });
+    world.before = (request) => {
+      if (request.method !== "POST" || request.url === mailbox) return;
+      world.clock.at += 8_000_000_000n;
+    };
+    before = world.asked.length;
+    expect((await limited.send(hello([bob.mind.address]))).deliveries[0]).toMatchObject({
+      stored: true,
+      endpoint: mailbox,
+    });
+    world.before = undefined;
+    expect(posts(before)).toStrictEqual([`POST ${silent[0] ?? ""}/inbox`, `POST ${mailbox}`]);
+    // A recipient that names its mailbox among the first few has it tried in its place.
+    await bob.mind.publishLocation({
+      endpoints: [
+        { binding: "https", url: silent[0] ?? "", priority: 0 },
+        { binding: "mailbox", url: mailbox, priority: 1 },
+        { binding: "https", url: silent[1] ?? "", priority: 2 },
+      ],
+    });
+    limited = await open({ endpoints: 2 });
+    before = world.asked.length;
+    await limited.send(hello([bob.mind.address]));
+    expect(posts(before)).toStrictEqual([`POST ${silent[0] ?? ""}/inbox`, `POST ${mailbox}`]);
+  });
+
   it("leaves what waits in the outbox alone in a reading that is told to, and tries it for as long as it is given", async () => {
     const ada = await at_(ONE);
     const bob = await at_(TWO);

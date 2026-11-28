@@ -53,7 +53,15 @@ import {
   OipError,
   parseTimestamp,
 } from "@oip/core";
-import { Arrivals, asciiJson, type KeptPacket, type Opened, recordText, Store } from "@oip/local";
+import {
+  answeredIn,
+  Arrivals,
+  asciiJson,
+  type KeptPacket,
+  type Opened,
+  recordText,
+  Store,
+} from "@oip/local";
 
 import {
   A2aError,
@@ -539,15 +547,11 @@ export class Relay {
       content: more.length === 0 ? first : { parts: [first, ...more] },
       replyTo: request,
     };
-    if (session !== undefined) {
-      // Layer 0, 3.1: a context is a session. What is said of a request of a session is said in it,
-      // to everyone in it (Layer 1, 14.3), if the mind holds the session still.
-      const held = (await this.#mind.sessions()).find((view) => view.id === session);
-      if (held !== undefined) {
-        const others = held.session.participants.filter((mind) => mind !== this.#mind.address);
-        message = { ...message, to: others, session };
-      }
-    }
+    // Layer 0, 3.1: a context is a session. What is said of a request of a session is said in it,
+    // to everyone in it (Layer 1, 14.3), if the mind holds the session still and it is one of
+    // few minds. In any other case the requester is answered, and nobody else.
+    const within = await answeredIn(this.#mind, session);
+    if (within !== undefined) message = { ...message, ...within };
     const sent = await this.#mind.send(message);
     this.#did.sent.push({ id: sent.id, verb, to: requester });
     // `Mind.send` does not throw where no endpoint took the packet: it says so of each

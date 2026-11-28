@@ -12,7 +12,15 @@ import { join } from "node:path";
 
 import { contentId, type JsonObject, sha256, sha256Digest } from "@oip/core";
 import { judgeRecord } from "@oip/identity";
-import { Home, Kept, type Machine, openMind, Store, UsageError } from "@oip/local";
+import {
+  Home,
+  Kept,
+  type Machine,
+  MAX_SESSION_OTHERS,
+  openMind,
+  Store,
+  UsageError,
+} from "@oip/local";
 import type { Packet } from "@oip/schema";
 import { clause } from "@oip/testkit";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -1633,6 +1641,75 @@ describe("a pass that cannot do all of its work", () => {
     await inbox();
     await inbox("bilal");
   });
+
+  it(`${clause("L1 14.3")} answers in a session of few minds, for an hour, and whoever asked alone in a session of many: a session is whatever its opener wrote`, async () => {
+    await inbox();
+    // Minds nobody has made: whoever opens a session names whom it likes (Layer 1, 14.1).
+    const nobody = (at: number): string =>
+      `did:oip:bciqd${"abcdefghijklmnop"[at % 16] ?? "a"}${"a".repeat(49)}a`;
+    /** Amina asks in a session with so many others beside the bridged mind and herself. */
+    const asks = async (strangers: number): Promise<{ session: string; request: string }> => {
+      const hers = await place.mind("amina");
+      try {
+        const others = [bridged, ...Array.from({ length: strangers }, (_, at) => nobody(at))];
+        const session = (await hers.mind.openSession(others)).id;
+        const sent = await hers.mind.send({
+          to: others,
+          verb: "request",
+          content: { mediaType: "text/plain", body: "hello" },
+          session,
+          queue: false,
+        });
+        return { session, request: sent.id };
+      } finally {
+        hers.mind.close();
+      }
+    };
+    /** What the bridged mind's answer to a request says of whom it is for, as it was signed. */
+    const answerTo = async (request: string) => {
+      const hers = await place.mind("amina");
+      try {
+        const read = await hers.mind.receive();
+        const found = read.received.find(({ packet }) => packet.replyTo === request);
+        return found === undefined
+          ? undefined
+          : { to: found.packet.to, session: found.packet.session, expires: found.packet.expires };
+      } finally {
+        hers.mind.close();
+      }
+    };
+    expect(MAX_SESSION_OTHERS).toBe(8);
+    // Eight others, Amina among them: the answer is the session's, and says until when it may
+    // be delivered. One that said nothing of it was kept, and tried, for as long as it took.
+    const few = await asks(MAX_SESSION_OTHERS - 1);
+    expect(await relay()).toMatchObject({ passed: [few.request], untaken: [] });
+    const within = await answerTo(few.request);
+    expect(within).toMatchObject({ session: few.session });
+    expect(within?.to).toHaveLength(MAX_SESSION_OTHERS);
+    expect(within?.expires).toBeDefined();
+    // Nine others: the answer goes to whoever asked, outside the session, and to nobody else.
+    // No packet of the bridged mind's goes to minds a stranger named.
+    const many = await asks(MAX_SESSION_OTHERS);
+    expect(await relay()).toMatchObject({ passed: [many.request], untaken: [], lost: [] });
+    const alone = await answerTo(many.request);
+    expect(alone).toMatchObject({ to: [amina] });
+    expect(alone?.session).toBeUndefined();
+    expect(alone?.expires).toBeDefined();
+    // What waits in the bridged mind's outbox is the one answer in the session of few, for the
+    // seven that are not there, and it says until when. Nothing waits for the nine.
+    const theirs = await openMind({ edges: place.machine(), dir: agentDir(LEXIS) });
+    try {
+      const waiting = await theirs.mind.outbox();
+      expect(waiting).toHaveLength(1);
+      expect(waiting[0]?.packet).toMatchObject({ session: few.session });
+      expect(waiting[0]?.packet.expires).toBeDefined();
+      expect(waiting[0]?.to).toHaveLength(MAX_SESSION_OTHERS - 1);
+    } finally {
+      theirs.mind.close();
+    }
+    await relay();
+    await inbox();
+  }, 60_000);
 
   it(`${clause("L0 1.4")} signs for what a task ended with as it first saw it, though the requester answers a question of the task before the Receipt is signed`, async () => {
     await inbox();

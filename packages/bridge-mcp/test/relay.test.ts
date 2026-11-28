@@ -19,7 +19,15 @@ import {
   problemDetails,
   sha256Digest,
 } from "@oip/core";
-import { Arrivals, fileNameOf, keepRecords, openMind, Store, UsageError } from "@oip/local";
+import {
+  Arrivals,
+  fileNameOf,
+  keepRecords,
+  MAX_SESSION_OTHERS,
+  openMind,
+  Store,
+  UsageError,
+} from "@oip/local";
 import { clause } from "@oip/testkit";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -2024,4 +2032,66 @@ describe("a request made in a session", () => {
       expect(delivered).toHaveLength(1);
     }
   });
+
+  it(`${clause("L1 14.3")} is answered in a session of few minds, for an hour, and to whoever asked alone in a session of many: a session is whatever its opener wrote`, async () => {
+    // Minds nobody has made: whoever opens a session names whom it likes (Layer 1, 14.1).
+    const nobody = (at: number): string =>
+      `did:oip:bciqd${"abcdefghijklmnop"[at % 16] ?? "a"}${"a".repeat(49)}a`;
+    /** Amina asks in a session with so many others beside the bridged mind and herself. */
+    const asks = async (strangers: number, text: string): Promise<string> => {
+      const opened = await place.mind("amina");
+      try {
+        const others = [bridged, ...Array.from({ length: strangers }, (_, at) => nobody(at))];
+        const session = (await opened.mind.openSession(others)).id;
+        await opened.mind.send({
+          to: others,
+          verb: "request",
+          session,
+          queue: false,
+          content: { mediaType: "application/json", body: { tool: "echo", arguments: { text } } },
+        });
+        return session;
+      } finally {
+        keepRecords(opened);
+        opened.mind.close();
+      }
+    };
+    /** The packets of the bridged mind that Amina was brought, as they were signed. */
+    const brought = async (): Promise<{ to: unknown; session?: string; expires?: string }[]> => {
+      const opened = await place.mind("amina");
+      try {
+        const read = await opened.mind.receive();
+        return read.received
+          .filter(({ from }) => from === bridged)
+          .map(({ packet }) => ({
+            to: packet.to,
+            ...(packet.session === undefined ? {} : { session: packet.session }),
+            ...(packet.expires === undefined ? {} : { expires: packet.expires }),
+          }));
+      } finally {
+        keepRecords(opened);
+        opened.mind.close();
+      }
+    };
+    expect(MAX_SESSION_OTHERS).toBe(8);
+    // Eight others, Amina among them: the answer is the session's, and says until when it
+    // may be delivered, as an answer outside a session does. One that said nothing of it was
+    // kept and tried for days.
+    const few = await asks(MAX_SESSION_OTHERS - 1, "To the eight of us.");
+    expect((await relay()).called).toHaveLength(1);
+    const [within] = await brought();
+    expect(within).toMatchObject({ session: few });
+    expect(within?.to).toHaveLength(MAX_SESSION_OTHERS);
+    expect(within?.expires).toBeDefined();
+    // Nine others: the answer goes to whoever asked, outside the session, and to nobody else.
+    // No packet of the bridged mind's goes to minds a stranger named.
+    await asks(MAX_SESSION_OTHERS, "To the nine of us.");
+    const did = await relay();
+    expect(did.called).toHaveLength(1);
+    const [alone] = await brought();
+    expect(alone).toMatchObject({ to: [amina] });
+    expect(alone).not.toHaveProperty("session");
+    expect(alone?.expires).toBeDefined();
+    expect(did.lost).toStrictEqual([]);
+  }, 60_000);
 });

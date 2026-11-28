@@ -50,6 +50,7 @@ import {
   parseTimestamp,
 } from "@oip/core";
 import {
+  answeredIn,
   Arrivals,
   asciiJson,
   keepRecords,
@@ -842,15 +843,11 @@ export class Relay {
       content: more.length === 0 ? first : { parts: [first, ...more] },
       replyTo: kept.id,
     };
-    if (session !== undefined) {
-      // What is said of a request of a session is said in it, to everyone in it (Layer 1,
-      // 14.3), if the mind holds the session still.
-      const held = (await this.#mind.sessions()).find((view) => view.id === session);
-      if (held !== undefined) {
-        const others = held.session.participants.filter((mind) => mind !== this.#mind.address);
-        message = { ...message, to: others, session };
-      }
-    }
+    // What is said of a request of a session is said in it, to everyone in it (Layer 1, 14.3),
+    // if the mind holds the session still and it is one of few minds. In any other case
+    // whoever asked is answered, and nobody else.
+    const within = await answeredIn(this.#mind, session);
+    if (within !== undefined) message = { ...message, ...within };
     const sent = await this.#mind.send(message);
     this.#did.sent.push({ id: sent.id, verb: answered.verb, to: kept.from });
     for (const { to, stored, queued, failure } of sent.deliveries) {

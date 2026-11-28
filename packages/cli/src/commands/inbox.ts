@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Ekram Alam and the Open Intelligence Protocol contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import type { Inbox, SessionEvent } from "@oip/client";
+import { type Inbox, type SessionEvent, systemClock } from "@oip/client";
+import type { Instant } from "@oip/core";
 
-import { counted, keepRecords, type Opened, withMind } from "@oip/local";
+import { counted, inOrderOfArrival, keepRecords, type Opened, withMind } from "@oip/local";
 
 import { type Command, has, type Result, UsageError } from "../command.ts";
 import { row } from "./describe.ts";
@@ -71,14 +72,12 @@ export function besides(inbox: Inbox): string[] {
 }
 
 /** What one reading of the mailboxes came to: the packets, kept, and what else was found. */
-function said(opened: Opened, inbox: Inbox, all: boolean): Result {
-  const fresh = inbox.received.map((received, nth) => keptOf(received, nth));
+function said(opened: Opened, inbox: Inbox, all: boolean, read: Instant): Result {
+  const fresh = inbox.received.map((received, nth) => keptOf(received, nth, read));
   // Kept before it is shown: a mailbox gives a packet once.
   for (const kept of fresh) opened.inbox.put(kept.id, kept);
-  const kept = opened.inbox
-    .all()
-    .flatMap(({ value }) => keptFrom(value) ?? [])
-    .sort((one, other) => (one.time < other.time ? -1 : one.time > other.time ? 1 : 0));
+  // In the order they came, which is the mailbox's and this machine's to say.
+  const kept = inOrderOfArrival(opened.inbox.all().flatMap(({ value }) => keptFrom(value) ?? []));
   const shown: readonly KeptPacket[] = all ? kept : fresh;
   const more = besides(inbox);
   return {
@@ -126,14 +125,16 @@ export const inbox: Command = {
     const all = has(given, "all");
     return withMind(context, async (opened) => {
       const { mind } = opened;
-      const first = said(opened, await mind.receive(), all);
+      // The moment of a reading, by this machine's clock: the same for all it found.
+      const now = (): Instant => (context.edges.clock ?? systemClock).now();
+      const first = said(opened, await mind.receive(), all, now());
       if (!has(given, "listen")) return first;
       context.say(first);
       const listening = mind.listen({
         received: (arrived) => {
           // What is held now is written down now: the command may be stopped at any time.
           keepRecords(opened);
-          context.say(said(opened, arrived, false));
+          context.say(said(opened, arrived, false, now()));
         },
       });
       await Promise.race([context.edges.stopped(), listening.closed]);

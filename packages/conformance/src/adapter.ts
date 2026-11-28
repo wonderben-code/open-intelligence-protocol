@@ -81,7 +81,9 @@ export interface LogIntake {
  * or a no.
  */
 export interface NetworkAnswer<T> {
+  /** Whether the case's claim holds. */
   readonly holds: boolean;
+  /** What the implementation worked out on the way. The method that answers says what it is. */
   readonly value: T;
 }
 
@@ -241,10 +243,18 @@ export interface ConformanceAdapter {
 
 /** What the creator of a proof chooses (core 5.2). The record's type fixes the purpose. */
 export interface ProofRequest {
+  /** The key reference the proof names (core 6.2). */
   readonly verificationMethod: string;
+  /** The proof's `created`: a timestamp. */
   readonly created: string;
+  /** The server's nonce, in an `authentication` proof (Layer 1, 13.3). */
   readonly challenge?: string;
+  /** The server's origin, in an `authentication` proof (Layer 1, 13.3). */
   readonly domain?: string;
+  /**
+   * What the proof relies on to count for another mind: one delegation chain,
+   * or one charter (core 5.2).
+   */
   readonly authority?: readonly unknown[];
 }
 

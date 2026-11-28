@@ -45,10 +45,13 @@ export interface WireOptions {
 
 /** A request as it is sent. */
 export interface WireRequest {
+  /** The HTTP method. */
   readonly method: string;
   /** The path and query, from the implementation's origin. */
   readonly path: string;
+  /** The headers, each a name and a value: those of a signature too, where the request is signed. */
   readonly headers: readonly (readonly [string, string])[];
+  /** The body, if the request has one. */
   readonly body?: Uint8Array;
 }
 
@@ -58,6 +61,7 @@ export interface WireAsking {
   readonly body?: unknown;
   /** The body's media type. `application/oip+json` unless given. */
   readonly type?: string;
+  /** Headers to send besides those the client adds. */
   readonly headers?: Readonly<Record<string, string>>;
   /** The mind that signs the request (Layer 1, 13.3). */
   readonly signedBy?: WireMind;
@@ -67,9 +71,13 @@ export interface WireAsking {
 
 /** An answer, read in full. */
 export interface WireAnswer {
+  /** The HTTP status. */
   readonly status: number;
+  /** The headers of the response. */
   readonly headers: Headers;
+  /** The body, as it came. */
   readonly bytes: Uint8Array;
+  /** The body, read as UTF-8. */
   readonly text: string;
   /** The body as JSON, or `undefined` if it is not JSON. */
   readonly json: unknown;
@@ -85,10 +93,13 @@ export interface WireStreamEvent {
 
 /** An open server-sent event stream. */
 export interface WireStream {
+  /** The HTTP status of the response the stream came in. */
   readonly status: number;
+  /** The headers of that response. */
   readonly headers: Headers;
   /** The next event, or `undefined` if none comes within `timeoutMs` or the stream has ended. */
   next(timeoutMs?: number): Promise<WireStreamEvent | undefined>;
+  /** Ends the stream. */
   close(): void;
 }
 
@@ -102,7 +113,9 @@ export interface WireSocket {
   readonly protocol: string;
   /** The next message or the close, or `undefined` if neither comes within `timeoutMs`. */
   next(timeoutMs?: number): Promise<WireFrame | undefined>;
+  /** Sends a text message. */
   send(text: string): void;
+  /** Closes the socket. */
   close(): void;
 }
 

@@ -9,6 +9,10 @@ import type { VectorCase, Vectors } from "./vectors.ts";
 
 /** An independent judge of cases in the vectors' format, such as the Python checker. */
 export interface Judge {
+  /**
+   * Gives the judge's verdict on one case: whether its claim holds, and what
+   * went wrong if the judge could not process it.
+   */
   judge(vectorCase: unknown): Promise<{ readonly holds: boolean; readonly error?: string }>;
 }
 
@@ -24,9 +28,13 @@ export type Agreement = "same" | "no-laxer";
 
 /** A case on which the two implementations disagree. */
 export interface Disagreement {
+  /** The case. */
   readonly case: VectorCase;
+  /** Whether the claim holds for this implementation. */
   readonly implementation: boolean;
+  /** Whether the claim holds for the judge. */
   readonly judge: boolean;
+  /** What the judge said went wrong, if it could not process the case. */
   readonly judgeError?: string;
 }
 

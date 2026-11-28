@@ -27,7 +27,9 @@ export function loadVectors(file = join(VECTORS_DIRECTORY, "vectors.json")): Vec
 
 /** The Python checker's verdict on one case. */
 export interface Verdict {
+  /** The case's name, as the checker echoes it. `null` where it read none. */
   readonly name: string | null;
+  /** The case's kind, as the checker echoes it. `null` where it read none. */
   readonly kind: string | null;
   /** Whether the case's claim holds, as `claimHolds` defines it. */
   readonly holds: boolean;
@@ -41,6 +43,7 @@ export interface Verdict {
   readonly error?: string;
 }
 
+/** How the Python checker is run. */
 export interface PythonJudgeOptions {
   /** The Python interpreter. Default `python3`. */
   readonly python?: string;

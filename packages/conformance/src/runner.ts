@@ -30,10 +30,15 @@ import {
  */
 export type Outcome = "pass" | "fail" | "pending";
 
+/** What came of one case, or of one check of the positive part. */
 export interface CaseResult {
+  /** The list the case is in, or `positive` for a check of the positive part. */
   readonly section: Section | "positive";
+  /** The kind of the case, or `reproduce` for a check of the positive part. */
   readonly kind: CaseKind | "reproduce";
+  /** The name of the case, or of the check. */
   readonly name: string;
+  /** Whether it passed, failed or is pending. */
   readonly outcome: Outcome;
   /** For a failure, what was required and what happened. */
   readonly detail?: string;
@@ -354,6 +359,7 @@ function resigner(
 
 /** One check of the positive part of the vectors: values an implementation must reproduce. */
 export interface PositiveCheck {
+  /** What the check is of, in words: its name in a report. */
   readonly name: string;
   /** The milestone of the reference implementation in which the check turns green. */
   readonly milestone: string;

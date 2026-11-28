@@ -20,6 +20,7 @@ export type Seen = Readonly<Record<string, string>>;
 
 /** What every must-accept case, negative case and control has in common. */
 export interface CaseBase {
+  /** The case's name. No two cases of one list share one. */
   readonly name: string;
   /** Why the case must be accepted or rejected. Controls have none: they are their negative case, corrected. */
   readonly reason?: string;
@@ -38,43 +39,61 @@ export interface CaseBase {
 
 /** The identity log in `log` verifies (must-accept, control) or does not (negative). */
 export interface LogCase extends CaseBase {
+  /** Marks the case as one of the kind `log`. */
   readonly kind: "log";
+  /** The identity log that is judged. */
   readonly log: Log;
 }
 
 /** `record` counts for `mind` (must-accept, control) or does not (negative). */
 export interface CountsForCase extends CaseBase {
+  /** Marks the case as one of the kind `countsFor`. */
   readonly kind: "countsFor";
+  /** The record that is judged. */
   readonly record: JsonObject;
+  /** The address of the mind the record counts for, or does not. */
   readonly mind: string;
 }
 
 /** The packet in `record` does not count as sent on `mind`'s behalf (negative). */
 export interface SentForCase extends CaseBase {
+  /** Marks the case as one of the kind `sentFor`. */
   readonly kind: "sentFor";
+  /** The packet that is judged. */
   readonly record: JsonObject;
+  /** The address of the mind the packet does not count as sent for. */
   readonly mind: string;
 }
 
 /** The status of `of`, given `records` at time `at`, is `expect`. */
 export interface StatusCase extends CaseBase {
+  /** Marks the case as one of the kind `status`. */
   readonly kind: "status";
+  /** The record whose status is asked. */
   readonly of: JsonObject;
+  /** The records the status is computed from. */
   readonly records: readonly JsonObject[];
+  /** The time of computation: a timestamp. */
   readonly at: string;
+  /** The status that must be computed (Layer 2, Section 8). */
   readonly expect: string;
 }
 
 /** The assurance level (Layer 0, 1.3) of the profile in `record` is `expect`. */
 export interface AssuranceCase extends CaseBase {
+  /** Marks the case as one of the kind `assurance`. */
   readonly kind: "assurance";
+  /** The profile whose assurance level is asked. */
   readonly record: JsonObject;
+  /** The level that must be found: `native`, `bridged` or `claimed`. */
   readonly expect: string;
 }
 
 /** `record` is malformed (negative). */
 export interface RecordCase extends CaseBase {
+  /** Marks the case as one of the kind `record`. */
   readonly kind: "record";
+  /** The value that is judged. It need not be an object. */
   readonly record: unknown;
 }
 
@@ -85,7 +104,9 @@ export interface RecordCase extends CaseBase {
  * depth of nesting.
  */
 export interface JsonCase extends CaseBase {
+  /** Marks the case as one of the kind `json`. */
   readonly kind: "json";
+  /** The text that is judged. */
   readonly text: string;
 }
 
@@ -95,15 +116,21 @@ export interface JsonCase extends CaseBase {
  * equivocation and nothing left over.
  */
 export interface FeedCase extends CaseBase {
+  /** Marks the case as one of the kind `feed`. */
   readonly kind: "feed";
+  /** The address of the mind whose feed it is. */
   readonly author: string;
+  /** The values the verifier holds as entries of the feed. They need not all be entries. */
   readonly entries: readonly unknown[];
 }
 
 /** `checkpoint` is valid for the feed that `entries` verify as (Layer 1, 10.5). */
 export interface CheckpointCase extends CaseBase {
+  /** Marks the case as one of the kind `checkpoint`. */
   readonly kind: "checkpoint";
+  /** The `Checkpoint` that is judged. */
   readonly checkpoint: JsonObject;
+  /** The values the verifier holds as entries of the feed. */
   readonly entries: readonly unknown[];
 }
 
@@ -113,9 +140,13 @@ export interface CheckpointCase extends CaseBase {
  * the packet before is not part of the case.
  */
 export interface ReceiveCase extends CaseBase {
+  /** Marks the case as one of the kind `receive`. */
   readonly kind: "receive";
+  /** What arrived: a `Packet` or a `Forwarded` record. */
   readonly arrived: JsonObject;
+  /** The address of the mind that receives it. */
   readonly receiver: string;
+  /** The time on the receiver's clock: a timestamp. */
   readonly at: string;
   /** The receiver's duplicate-detection window, in seconds. An hour if absent. */
   readonly window?: number;
@@ -130,9 +161,13 @@ export interface ReceiveCase extends CaseBase {
  * given.
  */
 export interface ChainCase extends CaseBase {
+  /** Marks the case as one of the kind `chain`. */
   readonly kind: "chain";
+  /** The session's `Session` record. */
   readonly session: JsonObject;
+  /** The packets, in the order they arrive. */
   readonly packets: readonly JsonObject[];
+  /** The address of the participant that receives them. */
   readonly receiver: string;
 }
 
@@ -142,24 +177,35 @@ export interface ChainCase extends CaseBase {
  * seen none of them used (Layer 1, 13.3).
  */
 export interface HelloCase extends CaseBase {
+  /** Marks the case as one of the kind `hello`. */
   readonly kind: "hello";
+  /** The `Hello` that is judged. */
   readonly hello: JsonObject;
+  /** The server's own origin. */
   readonly origin: string;
+  /** The challenges the server has issued and not seen used, each with the time it issued it. */
   readonly issued: Readonly<Record<string, string>>;
+  /** The time on the server's clock: a timestamp. */
   readonly at: string;
 }
 
 /** The `Ack` is signed by its author and acknowledges `packet` for one of its recipients (Layer 1, 13.2). */
 export interface AckCase extends CaseBase {
+  /** Marks the case as one of the kind `ack`. */
   readonly kind: "ack";
+  /** The `Ack` that is judged. */
   readonly ack: JsonObject;
+  /** The packet it acknowledges, or does not. */
   readonly packet: JsonObject;
 }
 
 /** `record` is the current location record of its author, among itself and `records` (Layer 1, 15.2). */
 export interface LocationCase extends CaseBase {
+  /** Marks the case as one of the kind `location`. */
   readonly kind: "location";
+  /** The location record that is current, or is not. */
   readonly record: JsonObject;
+  /** The other location records the verifier holds. */
   readonly records?: readonly JsonObject[];
 }
 
@@ -169,10 +215,15 @@ export interface LocationCase extends CaseBase {
  * feed entries in `entries`.
  */
 export interface ParticipantCase extends CaseBase {
+  /** Marks the case as one of the kind `participant`. */
   readonly kind: "participant";
+  /** The profile that is current, or is not. */
   readonly record: JsonObject;
+  /** The other profiles the verifier holds. */
   readonly records?: readonly JsonObject[];
+  /** The location records the verifier holds. */
   readonly locations?: readonly JsonObject[];
+  /** The feed entries the verifier holds. */
   readonly entries?: readonly unknown[];
 }
 
@@ -187,6 +238,7 @@ export type NetworkCase =
   | LocationCase
   | ParticipantCase;
 
+/** A case of the vectors, of whichever kind. */
 export type VectorCase =
   | LogCase
   | CountsForCase
@@ -215,36 +267,51 @@ export const CASE_KINDS = [
   "location",
   "participant",
 ] as const;
+/** A kind of case. */
 export type CaseKind = (typeof CASE_KINDS)[number];
 
 /** The three lists of cases. */
 export const SECTIONS = ["valid", "negative", "controls"] as const;
+/** One of the three lists of cases. */
 export type Section = (typeof SECTIONS)[number];
 
 /** A status the positive part of the vectors expects, by the names of records in `cases`. */
 export interface ExpectedStatus {
+  /** The name, in `cases`, of the record whose status is expected. */
   readonly of: string;
+  /** The names, in `cases`, of the records the status is computed from. */
   readonly records: readonly string[];
+  /** The time of computation: a timestamp. */
   readonly at: string;
+  /** The status expected (Layer 2, Section 8). */
   readonly expect: string;
 }
 
 /** A test key. Every key in the vectors derives from a public seed and must never be used for anything real. */
 export interface TestKey {
+  /**
+   * The seed the key is made from, in hexadecimal: 32 bytes, which are the
+   * private key. It is public.
+   */
   readonly seed_hex: string;
+  /** The public key, as a Multikey string. */
   readonly multikey: string;
+  /** `X25519` for an agreement key. An Ed25519 key has no `type`. */
   readonly type?: string;
 }
 
 /** `vectors.json`. */
 export interface Vectors {
+  /** The revision of the specification the vectors are of: its date. */
   readonly spec_revision: string;
+  /** The status the vectors give themselves, such as `draft`. */
   readonly status: string;
   /**
    * The verifier's view that every case starts from: the names, in `cases`,
    * of the identity logs and the records it holds.
    */
   readonly baseline: { readonly logs: readonly string[]; readonly records: readonly string[] };
+  /** The test keys, each by its label. */
   readonly keys: Readonly<Record<string, TestKey>>;
   /** The positive part: records, logs, addresses, DID documents and expected values, by name. */
   readonly cases: Readonly<Record<string, unknown>>;

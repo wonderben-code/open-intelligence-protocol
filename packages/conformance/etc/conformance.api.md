@@ -14,11 +14,8 @@ import { UpdateFields } from '@oip/identity';
 
 // @public
 export interface AckCase extends CaseBase {
-    // (undocumented)
     readonly ack: JsonObject;
-    // (undocumented)
     readonly kind: "ack";
-    // (undocumented)
     readonly packet: JsonObject;
 }
 
@@ -30,11 +27,8 @@ export type Answer = boolean | typeof NOT_JUDGED;
 
 // @public
 export interface AssuranceCase extends CaseBase {
-    // (undocumented)
     readonly expect: string;
-    // (undocumented)
     readonly kind: "assurance";
-    // (undocumented)
     readonly record: JsonObject;
 }
 
@@ -46,37 +40,28 @@ export interface CaseBase {
     readonly branches?: readonly LogCopy[];
     readonly extraLogs?: readonly Log[];
     readonly extraRecords?: readonly JsonObject[];
-    // (undocumented)
     readonly name: string;
     readonly reason?: string;
     readonly seen?: Seen;
 }
 
-// @public (undocumented)
+// @public
 export type CaseKind = (typeof CASE_KINDS)[number];
 
-// @public (undocumented)
+// @public
 export interface CaseResult {
     readonly detail?: string;
-    // (undocumented)
     readonly kind: CaseKind | "reproduce";
-    // (undocumented)
     readonly name: string;
-    // (undocumented)
     readonly outcome: Outcome;
-    // (undocumented)
     readonly section: Section | "positive";
 }
 
 // @public
 export interface ChainCase extends CaseBase {
-    // (undocumented)
     readonly kind: "chain";
-    // (undocumented)
     readonly packets: readonly JsonObject[];
-    // (undocumented)
     readonly receiver: string;
-    // (undocumented)
     readonly session: JsonObject;
 }
 
@@ -92,11 +77,8 @@ export interface ChainReading {
 
 // @public
 export interface CheckpointCase extends CaseBase {
-    // (undocumented)
     readonly checkpoint: JsonObject;
-    // (undocumented)
     readonly entries: readonly unknown[];
-    // (undocumented)
     readonly kind: "checkpoint";
 }
 
@@ -145,45 +127,31 @@ export interface ConformanceAdapter {
 
 // @public
 export interface CountsForCase extends CaseBase {
-    // (undocumented)
     readonly kind: "countsFor";
-    // (undocumented)
     readonly mind: string;
-    // (undocumented)
     readonly record: JsonObject;
 }
 
 // @public
 export interface Disagreement {
-    // (undocumented)
     readonly case: VectorCase;
-    // (undocumented)
     readonly implementation: boolean;
-    // (undocumented)
     readonly judge: boolean;
-    // (undocumented)
     readonly judgeError?: string;
 }
 
 // @public
 export interface ExpectedStatus {
-    // (undocumented)
     readonly at: string;
-    // (undocumented)
     readonly expect: string;
-    // (undocumented)
     readonly of: string;
-    // (undocumented)
     readonly records: readonly string[];
 }
 
 // @public
 export interface FeedCase extends CaseBase {
-    // (undocumented)
     readonly author: string;
-    // (undocumented)
     readonly entries: readonly unknown[];
-    // (undocumented)
     readonly kind: "feed";
 }
 
@@ -198,15 +166,10 @@ export function formatReport(report: WireReport): string;
 
 // @public
 export interface HelloCase extends CaseBase {
-    // (undocumented)
     readonly at: string;
-    // (undocumented)
     readonly hello: JsonObject;
-    // (undocumented)
     readonly issued: Readonly<Record<string, string>>;
-    // (undocumented)
     readonly kind: "hello";
-    // (undocumented)
     readonly origin: string;
 }
 
@@ -239,9 +202,7 @@ export function indexerProfile(options: IndexerOptions): Promise<WireReport>;
 
 // @public
 export interface JsonCase extends CaseBase {
-    // (undocumented)
     readonly kind: "json";
-    // (undocumented)
     readonly text: string;
 }
 
@@ -250,7 +211,6 @@ export type JsonObject = Readonly<Record<string, unknown>>;
 
 // @public
 export interface Judge {
-    // (undocumented)
     judge(vectorCase: unknown): Promise<{
         readonly holds: boolean;
         readonly error?: string;
@@ -265,11 +225,8 @@ export function loadVectors(file?: string): Vectors;
 
 // @public
 export interface LocationCase extends CaseBase {
-    // (undocumented)
     readonly kind: "location";
-    // (undocumented)
     readonly record: JsonObject;
-    // (undocumented)
     readonly records?: readonly JsonObject[];
 }
 
@@ -278,9 +235,7 @@ export type Log = readonly JsonObject[];
 
 // @public
 export interface LogCase extends CaseBase {
-    // (undocumented)
     readonly kind: "log";
-    // (undocumented)
     readonly log: Log;
 }
 
@@ -320,9 +275,7 @@ export function namedRecord(vectors: Vectors, name: string): JsonObject;
 
 // @public
 export interface NetworkAnswer<T> {
-    // (undocumented)
     readonly holds: boolean;
-    // (undocumented)
     readonly value: T;
 }
 
@@ -340,15 +293,10 @@ export function parseVectors(value: unknown): Vectors;
 
 // @public
 export interface ParticipantCase extends CaseBase {
-    // (undocumented)
     readonly entries?: readonly unknown[];
-    // (undocumented)
     readonly kind: "participant";
-    // (undocumented)
     readonly locations?: readonly JsonObject[];
-    // (undocumented)
     readonly record: JsonObject;
-    // (undocumented)
     readonly records?: readonly JsonObject[];
 }
 
@@ -358,7 +306,6 @@ export const POSITIVE_CHECKS: readonly PositiveCheck[];
 // @public
 export interface PositiveCheck {
     readonly milestone: string;
-    // (undocumented)
     readonly name: string;
     run(adapter: ConformanceAdapter, vectors: Vectors): string[] | undefined;
 }
@@ -371,15 +318,10 @@ export function positiveRecords(vectors: Vectors): {
 
 // @public
 export interface ProofRequest {
-    // (undocumented)
     readonly authority?: readonly unknown[];
-    // (undocumented)
     readonly challenge?: string;
-    // (undocumented)
     readonly created: string;
-    // (undocumented)
     readonly domain?: string;
-    // (undocumented)
     readonly verificationMethod: string;
 }
 
@@ -390,7 +332,7 @@ export class PythonJudge {
     judge(vectorCase: unknown): Promise<Verdict>;
 }
 
-// @public (undocumented)
+// @public
 export interface PythonJudgeOptions {
     readonly python?: string;
     readonly script?: string;
@@ -407,14 +349,10 @@ export function readArguments(args: readonly string[]): WireCommand | string;
 
 // @public
 export interface ReceiveCase extends CaseBase {
-    // (undocumented)
     readonly arrived: JsonObject;
-    // (undocumented)
     readonly at: string;
     readonly holdsChain?: boolean;
-    // (undocumented)
     readonly kind: "receive";
-    // (undocumented)
     readonly receiver: string;
     readonly window?: number;
 }
@@ -427,9 +365,7 @@ export interface Received {
 
 // @public
 export interface RecordCase extends CaseBase {
-    // (undocumented)
     readonly kind: "record";
-    // (undocumented)
     readonly record: unknown;
 }
 
@@ -454,7 +390,7 @@ export function runVectors(adapter: ConformanceAdapter, vectors: Vectors): CaseR
 // @public
 export function runWire(profile: WireProfile, options: WireOptions & HostOptions & IndexerOptions): Promise<WireReport>;
 
-// @public (undocumented)
+// @public
 export type Section = (typeof SECTIONS)[number];
 
 // @public
@@ -465,11 +401,8 @@ export type Seen = Readonly<Record<string, string>>;
 
 // @public
 export interface SentForCase extends CaseBase {
-    // (undocumented)
     readonly kind: "sentFor";
-    // (undocumented)
     readonly mind: string;
-    // (undocumented)
     readonly record: JsonObject;
 }
 
@@ -480,15 +413,10 @@ export type SignedEvent = IdentityEvent & {
 
 // @public
 export interface StatusCase extends CaseBase {
-    // (undocumented)
     readonly at: string;
-    // (undocumented)
     readonly expect: string;
-    // (undocumented)
     readonly kind: "status";
-    // (undocumented)
     readonly of: JsonObject;
-    // (undocumented)
     readonly records: readonly JsonObject[];
 }
 
@@ -497,18 +425,15 @@ export function tally(results: readonly CaseResult[]): Record<Outcome, number>;
 
 // @public
 export interface TestKey {
-    // (undocumented)
     readonly multikey: string;
-    // (undocumented)
     readonly seed_hex: string;
-    // (undocumented)
     readonly type?: string;
 }
 
 // @public
 export const USAGE: string;
 
-// @public (undocumented)
+// @public
 export type VectorCase = LogCase | CountsForCase | SentForCase | StatusCase | AssuranceCase | RecordCase | JsonCase | NetworkCase;
 
 // @public
@@ -519,12 +444,9 @@ export interface Vectors {
     };
     readonly cases: Readonly<Record<string, unknown>>;
     readonly controls: readonly VectorCase[];
-    // (undocumented)
     readonly keys: Readonly<Record<string, TestKey>>;
     readonly negative: readonly VectorCase[];
-    // (undocumented)
     readonly spec_revision: string;
-    // (undocumented)
     readonly status: string;
     readonly valid: readonly VectorCase[];
 }
@@ -536,9 +458,7 @@ export const VECTORS_DIRECTORY: string;
 export interface Verdict {
     readonly error?: string;
     readonly holds: boolean;
-    // (undocumented)
     readonly kind: string | null;
-    // (undocumented)
     readonly name: string | null;
     readonly value?: unknown;
 }
@@ -567,21 +487,16 @@ export const WIRE_PROFILES: readonly WireProfile[];
 
 // @public
 export interface WireAnswer {
-    // (undocumented)
     readonly bytes: Uint8Array;
-    // (undocumented)
     readonly headers: Headers;
     readonly json: unknown;
-    // (undocumented)
     readonly status: number;
-    // (undocumented)
     readonly text: string;
 }
 
 // @public
 export interface WireAsking {
     readonly body?: unknown;
-    // (undocumented)
     readonly headers?: Readonly<Record<string, string>>;
     readonly signature?: {
         readonly created?: Instant;
@@ -694,33 +609,25 @@ export interface WireReport {
 
 // @public
 export interface WireRequest {
-    // (undocumented)
     readonly body?: Uint8Array;
-    // (undocumented)
     readonly headers: readonly (readonly [string, string])[];
-    // (undocumented)
     readonly method: string;
     readonly path: string;
 }
 
 // @public
 export interface WireSocket {
-    // (undocumented)
     close(): void;
     next(timeoutMs?: number): Promise<WireFrame | undefined>;
     readonly protocol: string;
-    // (undocumented)
     send(text: string): void;
 }
 
 // @public
 export interface WireStream {
-    // (undocumented)
     close(): void;
-    // (undocumented)
     readonly headers: Headers;
     next(timeoutMs?: number): Promise<WireStreamEvent | undefined>;
-    // (undocumented)
     readonly status: number;
 }
 

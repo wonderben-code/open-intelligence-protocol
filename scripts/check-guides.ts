@@ -34,6 +34,7 @@
  * It needs the repository built (`pnpm build`): `oip` is the built command.
  *
  *   --links   ask only where the links lead, and run nothing
+ *   <text>    look only at the guides whose path has this text in it
  */
 
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
@@ -289,8 +290,10 @@ if (process.argv[1] === import.meta.filename) {
   }
   let ran = 0;
   let failed = 0;
+  const only = process.argv.slice(2).filter((argument) => !argument.startsWith("--"));
   for (const path of guides(GUIDES)) {
     const name = relative(repoRoot, path);
+    if (only.length > 0 && !only.some((part) => name.includes(part))) continue;
     const text = readFileSync(path, "utf8");
     const dead = deadLinks(text, path);
     if (dead.length > 0) {

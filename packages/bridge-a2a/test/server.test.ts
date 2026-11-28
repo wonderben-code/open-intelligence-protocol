@@ -1890,6 +1890,238 @@ describe("what a gateway that serves keeps to, whoever asks", () => {
     await minaAnswers(() => ({ verb: "decline", ...text("Never mind.") }));
   });
 
+  /** The mind says something in a task. The gateway has not read it yet. */
+  async function minaSays(
+    task: string,
+    saying: Pick<Message, "verb" | "content">,
+  ): Promise<string> {
+    const opened = await place.mind("mina");
+    try {
+      // What reached the mind is read, so that nothing later finds it again.
+      await opened.mind.receive();
+      return (await opened.mind.send({ ...saying, to: [own], thread: task })).id;
+    } finally {
+      opened.mind.close();
+    }
+  }
+
+  /**
+   * A front that reads its mailbox while one thing its mind does is under
+   * way: what a mind said by then is brought to its task in the middle of
+   * what the front was doing.
+   */
+  function readingDuring(what: "send" | "receipt", sent: Message[] = []): Front {
+    const racing: Front = frontWith({
+      send: async (given: Message) => {
+        sent.push(given);
+        const done = await gateway.mind.send(given);
+        if (what === "send") await racing.pump();
+        return done;
+      },
+      receipt: async (given: Parameters<Opened["mind"]["receipt"]>[0]) => {
+        const done = await gateway.mind.receipt(given);
+        if (what === "receipt") await racing.pump();
+        return done;
+      },
+    });
+    return racing;
+  }
+
+  /** A task that a client was told of at once, and the mind it is asked of, as a front serves it. */
+  async function begun(racing: Front, words: string) {
+    const task = taskOf(
+      await ask("SendMessage", {
+        message: message(words),
+        configuration: { returnImmediately: true },
+      }),
+    );
+    const served = await racing.served(id);
+    if (served === undefined) throw new Error("the mind is served");
+    return { task, served };
+  }
+
+  const textsOf = (task: { history: readonly { parts: readonly unknown[] }[] }): unknown[] =>
+    task.history.map((said) => (said.parts[0] as { text?: string }).text);
+
+  it.each(["receipt", "send"] as const)(
+    `${clause("L0 3.1")} cancels no task that the mind ended while the cancelling was under way: what the mind delivered stands (read during the %s)`,
+    async (what) => {
+      const told: Message[] = [];
+      const racing = readingDuring(what, told);
+      const { task, served } = await begun(racing, `Translate, before I change my mind (${what}).`);
+      await minaSays(task.id, { verb: "deliver", ...text("The work.") });
+      await expect(racing.cancel(served, task.id)).rejects.toMatchObject({
+        code: -32002,
+        message: "The task has ended, and cannot be cancelled.",
+      });
+      // The task was not written from what was read of it before the wait.
+      expect(racing.get(served, task.id)).toMatchObject({
+        state: "TASK_STATE_COMPLETED",
+        artifacts: [{ parts: [{ text: "The work." }] }],
+      });
+      // A task that ended before the mind was to be told is not told of as cancelled.
+      expect(told).toHaveLength(what === "receipt" ? 0 : 1);
+    },
+  );
+
+  it.each(["receipt", "send"] as const)(
+    "writes down a cancelled task as it is kept when it is cancelled: what the mind said meanwhile is in it (read during the %s)",
+    async (what) => {
+      const racing = readingDuring(what);
+      const { task, served } = await begun(racing, `Translate, or not (${what}).`);
+      await minaSays(task.id, { verb: "request", ...text("Into which language?") });
+      const cancelled = await racing.cancel(served, task.id);
+      expect(cancelled.state).toBe("TASK_STATE_CANCELED");
+      expect(textsOf(cancelled)).toStrictEqual([
+        `Translate, or not (${what}).`,
+        "Into which language?",
+      ]);
+      // Nothing is asked in a task that is cancelled, and nothing of the cancelling is left.
+      expect(cancelled).not.toHaveProperty("question");
+      expect(cancelled).not.toHaveProperty("cancelling");
+      expect(racing.get(served, task.id)).toStrictEqual(cancelled);
+    },
+  );
+
+  it("tells one Receipt of a task that two cancel at once, and cancels it once", async () => {
+    const told: Message[] = [];
+    const racing = readingDuring("send", told);
+    const { task, served } = await begun(racing, "Translate, we may both change our minds.");
+    const both = await Promise.allSettled([
+      racing.cancel(served, task.id),
+      racing.cancel(served, task.id),
+    ]);
+    expect(both.map(({ status }) => status).sort()).toStrictEqual(["fulfilled", "rejected"]);
+    expect(both.find(({ status }) => status === "rejected")).toMatchObject({
+      reason: { code: -32002 },
+    });
+    const receipts = told.map((given) => contentId((given.content as { body: JsonObject }).body));
+    expect(receipts).toHaveLength(2);
+    expect(receipts[1]).toBe(receipts[0]);
+    expect(racing.get(served, task.id).state).toBe("TASK_STATE_CANCELED");
+    await minaAnswers(() => undefined);
+  });
+
+  it(`${clause("L0 3.1")} adds no message to a task that the mind ended while the message was on its way: the task is as the mind ended it`, async () => {
+    const racing = readingDuring("send");
+    const { task, served } = await begun(racing, "Translate the deed.");
+    await minaSays(task.id, { verb: "deliver", ...text("The deed in English.") });
+    await expect(
+      racing.send(
+        served,
+        {
+          messageId: "m-late",
+          role: "ROLE_USER",
+          parts: [{ text: "Into English." }],
+          taskId: task.id,
+        },
+        { returnImmediately: true },
+      ),
+    ).rejects.toMatchObject({
+      code: -32004,
+      message:
+        "The task ended while the message was on its way to the mind. The mind has the message, and the task does not: a message begins a new one.",
+    });
+    const kept = racing.get(served, task.id);
+    expect(kept).toMatchObject({
+      state: "TASK_STATE_COMPLETED",
+      artifacts: [{ parts: [{ text: "The deed in English." }] }],
+    });
+    expect(textsOf(kept)).toStrictEqual(["Translate the deed."]);
+    await minaAnswers(() => undefined);
+  });
+
+  it(`${clause("L0 3.2")} keeps what the mind asked while a message was on its way: the message answered the question before it, and the next one answers this`, async () => {
+    const began = await exchange({ message: message("Translate the will.") }, () => ({
+      verb: "request",
+      ...text("Into which language?"),
+    }));
+    const task = taskOf(began.reply);
+    const [first] = began.answers;
+    const second = await minaSays(task.id, { verb: "request", ...text("And by when?") });
+    const racing = readingDuring("send");
+    const served = await racing.served(id);
+    if (served === undefined) throw new Error("the mind is served");
+    const went = await racing.send(
+      served,
+      {
+        messageId: "m-between",
+        role: "ROLE_USER",
+        parts: [{ text: "Into English." }],
+        taskId: task.id,
+      },
+      { returnImmediately: true },
+    );
+    if (!("task" in went))
+      throw new Error("a message that goes on with a task is answered with it");
+    // The task asks still: what it asks now is what the mind asked last.
+    expect(went.task).toMatchObject({ state: "TASK_STATE_INPUT_REQUIRED", question: second });
+    expect(textsOf(went.task)).toStrictEqual([
+      "Translate the will.",
+      "Into which language?",
+      "And by when?",
+      "Into English.",
+    ]);
+    expect(racing.get(served, task.id)).toStrictEqual(went.task);
+    const between = await minaAnswers(() => undefined);
+    expect(between.reached[0]?.packet.replyTo).toBe(first);
+    const last = await exchange({ message: message("By Friday.", { taskId: task.id }) }, () => ({
+      verb: "deliver",
+      ...text("The will in English."),
+    }));
+    expect(last.reached[0]?.packet.replyTo).toBe(second);
+    expect(taskOf(last.reply).status.state).toBe("TASK_STATE_COMPLETED");
+  });
+
+  it("adds no message to a task that was filled while the message was on its way, and says so", async () => {
+    const book = new Book(join(gateway.home.dir, "front"));
+    const began = await exchange({ message: message("Translate the charter.") }, () => ({
+      verb: "request",
+      ...text("Into which language?"),
+    }));
+    const task = taskOf(began.reply);
+    const filling: Front = frontWith({
+      send: async (given: Message) => {
+        const done = await gateway.mind.send(given);
+        const kept = book.get(mina, task.id);
+        if (kept === undefined) throw new Error("the task is kept");
+        // The mind said as much meanwhile as one task holds.
+        book.put({
+          ...kept,
+          history: Array.from({ length: MAX_TASK_MESSAGES }, (_, n) => ({
+            messageId: `m-${String(n)}`,
+            role: "ROLE_AGENT" as const,
+            parts: [{ text: "More." }],
+          })),
+        });
+        return done;
+      },
+    });
+    const served = await filling.served(id);
+    if (served === undefined) throw new Error("the mind is served");
+    await expect(
+      filling.send(
+        served,
+        {
+          messageId: "m-over",
+          role: "ROLE_USER",
+          parts: [{ text: "Into English." }],
+          taskId: task.id,
+        },
+        { returnImmediately: true },
+      ),
+    ).rejects.toMatchObject({
+      code: -32004,
+      message:
+        "The task was filled while the message was on its way to the mind. The mind has the message, and the task does not: a message begins a new one.",
+    });
+    const kept = book.get(mina, task.id);
+    expect(kept?.history).toHaveLength(MAX_TASK_MESSAGES);
+    // The task asks what it asked: nothing of the message is written in it.
+    expect(kept).toMatchObject({ state: "TASK_STATE_INPUT_REQUIRED", question: began.answers[0] });
+    await minaAnswers(() => ({ verb: "decline", ...text("Too much.") }));
+  });
+
   it(`${clause("core 1.1")} takes a client's text that no record holds as text that one does, and bytes in either alphabet of base64`, async () => {
     const noncharacter = String.fromCodePoint(0xfffe);
     const { reply, reached } = await exchange(

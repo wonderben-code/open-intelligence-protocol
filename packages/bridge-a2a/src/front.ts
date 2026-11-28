@@ -354,16 +354,37 @@ export class Front {
             request: sent.id,
             announced: false,
           }
-        : {
-            // What the mind asked has its answer now: the task is at work again.
-            ...without(before, "question"),
-            state: "TASK_STATE_WORKING",
-            at,
-            history: [...before.history, said],
-          };
+        : this.#goneOn(this.get(mind, id), before, said, at);
     this.#book.put(task);
     this.#book.sent(sent.id, id);
     return task;
+  }
+
+  /**
+   * A task that a client's message goes on with, once the mind has the
+   * message. The mind may have answered while the message was on its way,
+   * so the task is the one that is kept now, not the one that was read
+   * before the sending: what the mind said meanwhile stands.
+   *
+   * @throws Fault if the task ended meanwhile, or has no room left for the message.
+   */
+  #goneOn(now: Held, before: Held, said: A2aMessage, at: string): Held {
+    if (isTerminal(now.state)) {
+      // A task that has ended does not change (A2A, 3.1.1), whatever is said after.
+      throw unsupported(
+        "The task ended while the message was on its way to the mind. The mind has the message, and the task does not: a message begins a new one.",
+      );
+    }
+    if (!hasRoom(now, said)) {
+      throw unsupported(
+        "The task was filled while the message was on its way to the mind. The mind has the message, and the task does not: a message begins a new one.",
+      );
+    }
+    const history = [...now.history, said];
+    // The mind asked anew meanwhile: that question is not the one this message answered.
+    if (now.question !== before.question) return { ...now, at, history };
+    // What the mind asked has its answer now: the task is at work again.
+    return { ...without(now, "question"), state: "TASK_STATE_WORKING", at, history };
   }
 
   /**
@@ -450,31 +471,44 @@ export class Front {
    * @throws Fault if there is no such task, or it has ended.
    */
   async cancel(mind: ServedMind, id: string): Promise<Held> {
-    const task = this.get(mind, id);
-    if (isTerminal(task.state)) throw taskNotCancelable();
+    let task = this.#cancelable(mind, id);
     const own = this.#opened.mind;
-    // Layer 0, 1.4: what the gateway observed, and no more. It is signed once: a cancelling
-    // that could not be told and is asked for again is told with the Receipt it has.
-    const receipt =
-      task.cancelling ??
-      (await own.receipt({
+    let receipt = task.cancelling;
+    if (receipt === undefined) {
+      // Layer 0, 1.4: what the gateway observed, and no more. A cancelling that could not be
+      // told and is asked for again is told with the Receipt it has.
+      const signed = await own.receipt({
         about: formatRecordRef(own.address, task.request),
         outcome: "cancelled",
         statement: `The gateway observed an A2A client cancel task ${asciiJson(task.id)}.`,
-      }));
-    if (task.cancelling === undefined) this.#book.put({ ...task, cancelling: receipt });
+      });
+      // The mind may have answered while the Receipt was signed. The task is read again after
+      // every wait: what is written is the task as it is kept now, with the cancelling added.
+      // Where another cancelling of it was written down meanwhile, that one's Receipt is told.
+      task = this.#cancelable(mind, id);
+      receipt = task.cancelling ?? signed;
+      this.#book.put({ ...task, cancelling: receipt });
+    }
     await this.#say(task, {
       verb: "inform",
       content: carried(receipt),
     });
     const cancelled: Held = {
-      ...without(task, "question", "cancelling"),
+      ...without(this.#cancelable(mind, id), "question", "cancelling"),
       state: "TASK_STATE_CANCELED",
       at: this.#now(),
     };
     this.#book.put(cancelled);
     this.#wake(id);
     return cancelled;
+  }
+
+  /** A task that can be cancelled still, as it is kept now. @throws Fault if there is none, or it has ended. */
+  #cancelable(mind: ServedMind, id: string): Held {
+    const task = this.get(mind, id);
+    // A task that has ended has its end: a mind that delivered was not cancelled.
+    if (isTerminal(task.state)) throw taskNotCancelable();
+    return task;
   }
 
   /**

@@ -115,7 +115,7 @@ An A2A client has no mind, so the gateway's own mind speaks for it. Each message
 | A packet with verb `inform`            | A message, and no task. If a task was told of already, it completes |
 | A Receipt of its own about the request | The task `completed`, `failed` or `canceled`, as the outcome says   |
 
-`CancelTask` tells the mind with a Receipt of the gateway's, with outcome `cancelled`, that says what the gateway observed.
+`CancelTask` tells the mind with a Receipt of the gateway's, with outcome `cancelled`, that says what the gateway observed. A task that the mind ended while the cancelling was on its way is not cancelled: its end stands, with what the mind delivered, and the client is told that the task has ended. A message that goes on with a task is treated the same way: where the task ended while the message was on its way, the client is told that the mind has the message and the task does not.
 
 A client waits for the mind for a minute at most. After that it is given the task as it stands, and asks again with `GetTask`.
 

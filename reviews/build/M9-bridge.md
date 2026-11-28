@@ -141,7 +141,7 @@ Between them: seven findings of High severity, all in what the fixes had added. 
 | C8 | Medium | The golden vectors do not hold that the gateway's entry is for this mind's `Genesis` | **Fixed**, but for one case. Two negative cases with their controls: the entry is for another mind's genesis, and the entry is no well-formed record. Both implementations already refused them. A case of an entry by a delegate of the gateway is owed. |
 | C9 | Medium | A second Receipt is signed for one task where the requester answers after the task has ended | **Fixed.** A task whose end is written down is not followed anew. What was written down is brought as it stands. |
 | C10 | Low | An agent's words are set unquoted in a sentence of the gateway's | **Fixed.** What an agent says of its refusal is a quoted string of JSON wherever the gateway repeats it. |
-| C11        | Low      | The served side writes a task from what it read before it waited                                                                                              | **Open.** Owed.                                                                                                                                                                                                                                              |
+| C11 | Low | The served side writes a task from what it read before it waited | **Fixed.** A task is read again after every wait. A cancelling does not cancel a task that the mind ended meanwhile, and is refused as the cancelling of any ended task is. A message that goes on with a task is added to the task as it is kept once the mind has it: a task that ended or was filled meanwhile refuses it and says that the mind has it, and a question the mind asked meanwhile stays the task's question. Two that cancel one task at once tell one Receipt. |
 | C12 | Low | A `serve --base` that cannot open the gateway's keys leaves its hold behind | **Fixed.** A start that cannot begin releases its hold. |
 | C13 | Low | DID resolver: where the name has a `?`, the parameters of the request's query are dropped | **Fixed.** The two are one list, before the fragment. A DID URL with `versionId` more than once is refused. |
 | C14 | Low | Documents that say what is not so | **Fixed.** "A pass takes 30 seconds at most" is corrected in the README, the threat model and the changeset, and ADR-0036 corrects ADR-0034. The rows A5 and A16 of this record and the row of the threat model that named no test are corrected. C4 and C6 made the other two true. |
@@ -185,7 +185,7 @@ CodeQL reported 22 alerts on the same run, in code of M2 to M11. They are not ye
 
 ## Still owed
 
-- **The findings above that are open or partly fixed**: C7, the last case of C8, C11, D10 and D13.
+- **The findings above that are open or partly fixed**: C7, the last case of C8, D10 and D13.
 - **A sentence of Layer 0** on the verb that answers a request a gateway could not act on before it expired. Both gateways answer `error`, and the specification does not say (review D).
 - **A third review**, of the fixes to the reviews of the fixes, by a fresh agent, until a review finds nothing that changes an answer.
 - **The mutation score** of the M9 packages (85% or more).

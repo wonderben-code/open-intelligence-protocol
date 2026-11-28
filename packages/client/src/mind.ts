@@ -1143,6 +1143,20 @@ export class Mind {
   }
 
   /**
+   * Whether a proof by `signer` on a record counts for `principal` through
+   * a delegation or a charter role (Layer 2, 5.2; 7.1, items 2 and 4).
+   *
+   * The author of a Commitment is one of its parties, or acts for one so. A
+   * Commitment whose author is neither is never accepted, whoever signs it
+   * after. `countsFor` says whether a record counts for a mind by any
+   * route, a proof of the mind's own key among them: it does not say whose
+   * proof makes it count.
+   */
+  actsFor(record: unknown, signer: string, principal: string): Promise<boolean> {
+    return this.#dealings.actsFor(record, signer, principal);
+  }
+
+  /**
    * For each of several minds, whether a record counts for it, as
    * `countsFor` says of one. The logs of the minds the record names are
    * fetched once for all of them: asking of each party of a Commitment in

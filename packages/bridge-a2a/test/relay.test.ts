@@ -1455,6 +1455,126 @@ describe("a pass that cannot do all of its work", () => {
     await inbox();
   });
 
+  it(`${clause("L0 3.1", "L0 1.4")} sends the end of a task whose question no endpoint took, and counts its Receipt as brought when the end was taken, not the question`, async () => {
+    await inbox();
+    const asking = await send(bridged, "ask");
+    // The agent asks for more, and her host is away: the outbox holds the question.
+    const first = await relay(LEXIS, aminaAway("unreachable"));
+    expect(first).toMatchObject({
+      passed: [asking],
+      sent: [{ verb: "request", to: amina }],
+      untaken: [{ request: asking, to: amina }],
+      open: 1,
+      kept: 0,
+    });
+    const task = lexis.last;
+    const kept = (): JsonObject | undefined => tasksOf(LEXIS).get(task.id);
+    expect(kept()).toMatchObject({
+      question: first.sent[0]?.id,
+      sent: { packet: first.sent[0]?.id },
+    });
+    // The agent ends the task with no answer, as one does that stops waiting. Her host is
+    // away still. The end is sent now: it does not wait for as long as the outbox holds the
+    // question. No endpoint takes it, so it is kept, and its Receipt is not counted.
+    task.status = { state: "TASK_STATE_COMPLETED" };
+    const second = await relay(LEXIS, aminaAway("unreachable"));
+    expect(second.sent.map(({ verb, to }) => [verb, to])).toStrictEqual([["deliver", amina]]);
+    expect(second).toMatchObject({
+      receipts: [],
+      untaken: [{ request: asking, to: amina }],
+      open: 0,
+      kept: 1,
+    });
+    const end = second.sent[0]?.id;
+    expect(kept()).toMatchObject({ settled: { outcome: "fulfilled" }, sent: { packet: end } });
+    // Her host is back, and what the outbox holds is due: the question and the end. Her
+    // taking of the question is not her taking of the end. The Receipt is counted once, for
+    // the end, and she holds it.
+    const third = await relay(LEXIS, { clock: on(600_000) });
+    expect(third).toMatchObject({
+      receipts: [{ outcome: "fulfilled", about: asking }],
+      untaken: [],
+      open: 0,
+      kept: 0,
+    });
+    expect(kept()).toBeUndefined();
+    const brought = await inbox();
+    const ended = brought.find(({ id }) => id === end);
+    expect(ended).toMatchObject({ verb: "deliver", replyTo: asking });
+    expect(ended?.parts.some(({ mediaType }) => mediaType === "application/oip+json")).toBe(true);
+    // Her answer to the question of a task that has ended goes on with nothing, and is not
+    // taken for a new request.
+    const question = brought.find(({ verb }) => verb === "request");
+    if (question !== undefined) {
+      const late = await send(bridged, "German", { verb: "inform", replyTo: question.id });
+      expect(await relay()).toMatchObject({ passed: [], ignored: [late] });
+    }
+    await inbox();
+  });
+
+  it(`${clause("L0 3.1")} goes on with a task where its requester answers an earlier copy of a question that was asked again`, async () => {
+    await inbox();
+    const asking = await send(bridged, "ask");
+    // The question is sent, and her endpoint is said to refuse it: what no endpoint took is
+    // asked again. She may hold the first copy all the same, where an endpoint took it and
+    // the answer to the post was lost.
+    const first = await relay(LEXIS, aminaAway("refusing"));
+    const firstCopy = first.sent.find(({ verb }) => verb === "request")?.id ?? "";
+    const key =
+      tasksOf(LEXIS)
+        .all()
+        .find(({ value }) => value["request"] === asking)?.key ?? "";
+    due(tasksOf(LEXIS), key);
+    const second = await relay();
+    const secondCopy = second.sent.find(({ verb }) => verb === "request")?.id ?? "";
+    expect(secondCopy).not.toBe(firstCopy);
+    expect(tasksOf(LEXIS).get(key)).toMatchObject({ question: secondCopy, earlier: [firstCopy] });
+    // She answers the first copy. It goes on with the task, as an answer to the second would.
+    const asked = lexis.asked.length;
+    const reply = await send(bridged, "German", { verb: "inform", replyTo: firstCopy });
+    expect(await relay()).toMatchObject({ passed: [reply], ignored: [], failed: [], open: 0 });
+    expect(lexis.asked.slice(asked).find(({ method }) => method === "SendMessage")).toMatchObject({
+      params: { message: { taskId: key } },
+    });
+    // Neither copy is a question any more: a second answer, to the other copy, is nothing
+    // the agent is asked.
+    const twice = await send(bridged, "French", { verb: "inform", replyTo: secondCopy });
+    expect(await relay()).toMatchObject({ passed: [], ignored: [twice] });
+    await inbox();
+  });
+
+  it("lets a requester that has not taken what it was sent stand behind the others, and says a refusal once", async () => {
+    await inbox();
+    await inbox("bilal");
+    // Amina's endpoints take nothing. She asks three times, and Bilal asks after her.
+    const hers = [
+      await send(bridged, "translate"),
+      await send(bridged, "translate"),
+      await send(bridged, "translate"),
+    ];
+    const his = await send(bridged, "translate", { from: "bilal" });
+    const calls: string[] = [];
+    const counted = lexis.asked.length;
+    const did = await relay(LEXIS, aminaAway("refusing"));
+    for (const { method, params } of lexis.asked.slice(counted)) {
+      if (method === "SendMessage")
+        calls.push((params["message"] as { messageId: string }).messageId);
+    }
+    // Her first is passed on, since nothing was kept for her yet. From then on something is,
+    // and what she asked besides stands behind his, though it came before.
+    expect(calls).toStrictEqual([hers[0], his, hers[1], hers[2]]);
+    expect(did.passed).toStrictEqual([hers[0], his, hers[1], hers[2]]);
+    expect((await inbox("bilal")).map(({ replyTo }) => replyTo)).toStrictEqual([his]);
+    // What is said once is tried once: a refusal waits in no outbox.
+    const answers = new Store<JsonObject>(join(agentDir(LEXIS), "answers"));
+    for (const { key } of answers.all()) answers.delete(key);
+    for (const { key, value } of tasksOf(LEXIS).all()) {
+      if (hers.includes(value["request"] as string)) tasksOf(LEXIS).delete(key);
+    }
+    await relay();
+    await inbox();
+  });
+
   it("reads the mailbox and follows its tasks before it brings again what no endpoint took: who asks has a pass's time first", async () => {
     await inbox();
     await inbox("bilal");

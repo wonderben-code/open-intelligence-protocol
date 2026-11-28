@@ -32,3 +32,11 @@ After the third review ([ADR-0041](../docs/adr/0041-what-the-third-gateway-revie
 - What the outbox gave up is not counted as brought. A question, a refusal and the gateway's own words that no endpoint took are kept as an answer is.
 - `RelayEdges.lost`: a pass that lost its hold while it waited writes, signs and sends nothing more.
 - A task that has had its last message is delivered to all the same, and the gateway's own mind has the bound on a delivery that the bridged minds have.
+
+After the fourth review ([ADR-0043](../docs/adr/0043-what-the-fourth-gateway-review-changed.md)):
+
+- A bridged mind answers in a session of at most eight other participants, for an hour, and whoever asked alone, outside the session, in a larger one.
+- Sixteen of an agent's open tasks may be one requester's (`MAX_OPEN_FOR_ONE`). What a requester asks stands behind what the others ask from the moment something is kept for it, and a refusal is sent once.
+- The note of a question that no endpoint took is let go when its task ends: the end is sent at once, and its Receipt is counted when the end was taken. The last eight copies of a question that is asked again are questions of its task (`MAX_QUESTION_COPIES`).
+- The served side tries what waits in the gateway's own outbox at each reading of its mailbox. A client's message may be brought for an hour (`MESSAGE_SECONDS`), and one that can be brought no more ends its task. One place of a task's 128 messages is kept for the mind.
+- `Relayed.lost` names what could not be brought in thirty days too, and `serve` logs a line for each thing lost (`passLines`).

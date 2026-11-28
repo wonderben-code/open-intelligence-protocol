@@ -143,7 +143,8 @@ export interface DeliveryLimits {
   /**
    * The most endpoints of the recipient that are tried, in the order its
    * location record gives them. A location record has 32 at most, and the
-   * recipient wrote it. Default: all of them.
+   * recipient wrote it. Where the recipient has a mailbox beyond these, the
+   * last of them is that mailbox (Layer 1, 15.3). Default: all of them.
    */
   readonly endpoints?: number;
   /**
@@ -151,7 +152,8 @@ export interface DeliveryLimits {
    * take. No further endpoint is tried after it, and a try that is under
    * way is given up when it ends: the delivery of one packet to one
    * recipient takes this long at most, once the recipient is looked up.
-   * Default: no such time.
+   * Where other endpoints are tried before a mailbox, an equal share of the
+   * time is kept for the mailbox. Default: no such time.
    */
   readonly ms?: number;
 }

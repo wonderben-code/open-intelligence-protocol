@@ -140,19 +140,38 @@ export function withoutRuns(text: string, json = false): string {
 
 /**
  * What looks like the quotation mark of JSON and is not it: the marks that
- * Unicode lists as confusable with it. Inside a value that is shown as a
- * string of JSON, one of these would end the string to the eye, and what
- * follows would read as words of the server's.
+ * Unicode lists as confusable with it (`confusables.txt`: those whose
+ * skeleton is two apostrophes or more), and a few it does not list. Inside
+ * a value that is shown as a string of JSON, one of these would end the
+ * string to the eye, and what follows would read as words of the server's.
  */
 const LIKE_A_QUOTE =
-  /[\u02ba\u02dd\u02ee\u02f6\u05f2\u05f4\u1cd3\u201c-\u201f\u2033\u2036\u275d\u275e\u3003\u301d-\u301f\uff02]/gu;
+  /[\u02ba\u02dd\u02ee\u02f6\u05f2\u05f4\u1cd3\u201c-\u201f\u2033\u2034\u2036\u2037\u2057\u275d\u275e\u3003\u301d-\u301f\uff02]/gu;
 /**
- * What looks like an apostrophe. Two of them side by side read as a
+ * What looks like an apostrophe: every character whose skeleton, in
+ * Unicode's list, is the apostrophe. Two of them side by side read as a
  * quotation mark, so the first of two is written as an escape.
  */
-const LIKE_AN_APOSTROPHE = "'`\\u00b4\\u02b9\\u02bc\\u02c8\\u2018-\\u201b\\u2032\\u2035\\uff07";
+const LIKE_AN_APOSTROPHE =
+  // The two that are combining marks stand first: each is a member of the class by itself.
+  "\\u{16f51}\\u{16f52}'`\\u00b4\\u02b9\\u02bb-\\u02be\\u02c8\\u02ca\\u02cb\\u02f4\\u0384\\u055a\\u055b" +
+  "\\u055d\\u05d9\\u05f3\\u07f4\\u07f5\\u144a\\u16cc\\u1fbd\\u1fbf\\u1ffe\\u2018-\\u201b\\u2032\\u2035" +
+  "\\u2cff\\ua78b\\ua78c\\uff07\\uff40\\u{1e94b}";
 const FIRST_OF_TWO = new RegExp(`[${LIKE_AN_APOSTROPHE}](?=[${LIKE_AN_APOSTROPHE}])`, "gu");
+/**
+ * A combining mark with no letter to stand on: after a blank, after the
+ * mark that opens or closes a string, or first of all. On a blank a mark
+ * draws what it likes, and two strokes above a blank are a quotation mark.
+ */
+const MARK_ON_NOTHING = new RegExp(`(?<=^|[${BLANK}\\s"])\\p{M}`, "gu");
 
-/** A text of JSON with every look-alike of its quotation mark written as an escape. */
+/**
+ * A text of JSON with every look-alike of its quotation mark written as an
+ * escape. The lists are Unicode's, and a courtesy: a font may draw what no
+ * list has. What says whose text a line is, is the words it begins with.
+ */
 export const withoutQuoteLookalikes = (text: string): string =>
-  text.replace(LIKE_A_QUOTE, escaped).replace(FIRST_OF_TWO, escaped);
+  text
+    .replace(LIKE_A_QUOTE, escaped)
+    .replace(FIRST_OF_TWO, escaped)
+    .replace(MARK_ON_NOTHING, escaped);

@@ -201,10 +201,18 @@ describe("what one task holds", () => {
     const talkative = task("t-talk", {
       history: Array.from({ length: MAX_TASK_MESSAGES - 1 }, () => said("More.")),
     });
-    expect(hasRoom(talkative, said("And more."))).toBe(true);
-    expect(hasRoom({ ...talkative, history: [...talkative.history, said("x")] }, said("y"))).toBe(
-      false,
-    );
+    // One place of them is kept for the mind: a client's message does not take the last, so
+    // that the mind's answer in words has room, and the task does not fail for want of it.
+    expect(hasRoom(talkative, said("And more."))).toBe(false);
+    expect(hasRoom(talkative, said("And more."), "message")).toBe(false);
+    expect(hasRoom(talkative, said("The mind's last word."), "word")).toBe(true);
+    const oneFewer = { ...talkative, history: talkative.history.slice(1) };
+    expect(hasRoom(oneFewer, said("A client's last message."))).toBe(true);
+    const full = { ...talkative, history: [...talkative.history, said("x")] };
+    expect(hasRoom(full, said("y"))).toBe(false);
+    expect(hasRoom(full, said("y"), "word")).toBe(false);
+    // What a mind delivers is no message: a task that has had its last can be delivered to.
+    expect(hasRoom(full, [{ text: "delivered" }], "delivery")).toBe(true);
     // As much as a task holds, in a few long messages or in what was delivered.
     const long = "x".repeat(MAX_TASK_SIZE / 2);
     const heavy = task("t-heavy", { history: [said(long)] });

@@ -10,7 +10,9 @@
  * recipient has not yet said where it is), the packet is kept in the
  * client's memory with the recipients it still owes. It is tried again when
  * the client next reads, and when it is asked to, each time after a longer
- * wait, until it has arrived or can no longer be accepted.
+ * wait, until it has arrived or can no longer be accepted. A packet that
+ * states no time after which it is refused, as one of a session may, is
+ * kept for seven days from when it was written.
  *
  * What is kept is the packet as it was signed. It is sealed anew each time
  * it is sent, to the recipient's agreement key as it then stands.
@@ -66,6 +68,14 @@ const FIRST_WAIT = 30n * SECOND;
 const LONGEST_WAIT = 3600n * SECOND;
 /** Layer 1, 12.4: how far past its `expires` a packet is still accepted. */
 const CLOCK_SKEW = 300n * SECOND;
+/**
+ * How long a packet that states no `expires` is kept, from when it was
+ * written: as long as any packet may be delivered for (Layer 1, 12.1), and
+ * no longer. A packet of a session may state none. Kept for ever, one that
+ * a stranger had a mind address to hosts that say nothing was tried every
+ * hour for as long as the mind ran.
+ */
+export const KEPT_WITHOUT_EXPIRES = 7n * 24n * 3600n * SECOND;
 
 const NAME = "client-out-";
 const nameOf = (id: string): string => NAME + id.slice(4, 25);
@@ -213,21 +223,28 @@ export class Outbox {
       const id = contentId(packet);
       const now = clock.now();
       try {
-        const expires = packet.expires === undefined ? undefined : parseTimestamp(packet.expires);
+        const made = parseTimestamp(packet.created);
+        const expires =
+          packet.expires === undefined
+            ? made === undefined
+              ? undefined
+              : made + KEPT_WITHOUT_EXPIRES
+            : parseTimestamp(packet.expires);
         if (expires !== undefined && expires + CLOCK_SKEW < now) {
-          // Nobody would accept it now (12.4): it is not sent, and not kept.
+          // Nobody would accept it now (12.4), or it has waited as long as a packet may: it is
+          // not sent, and not kept.
           await memory.forget(name, held.version);
           retried.push({ id, deliveries: [], waiting: 0, expired: true });
           continue;
         }
         if (!all && held.value.next > now) continue;
-        const deliveries: D[] = [];
+        // Side by side, as a packet is first brought: a packet for many recipients costs a try
+        // the time of one delivery, and not that time for each of them. One after another, a
+        // packet for sixty-four minds that say nothing held a pass for a quarter of an hour.
+        const deliveries = await Promise.all(to.map(({ mind }) => deliver(packet, mind, sealed)));
         const owed: { mind: string; failure: string }[] = [];
-        for (const { mind } of to) {
-          const delivery = await deliver(packet, mind, sealed);
-          deliveries.push(delivery);
+        for (const { to: mind, stored, failure } of deliveries) {
           // One that is now refused for what it is, is given up: sending it again changes nothing.
-          const { stored, failure } = delivery;
           if (!stored && mayPass(failure)) owed.push({ mind, failure });
         }
         if (owed.length === 0) {

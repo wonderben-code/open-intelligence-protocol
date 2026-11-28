@@ -106,15 +106,21 @@ export function sizeOf(task: Pick<Held, "history" | "artifacts">): number {
  * delivered. A message is one of so many, and a delivery is not a message:
  * a task that has had its last message can still be delivered to.
  *
- * @param as - What the thing is added as. Default: a message.
+ * One place among the messages is kept for the mind. Where a client's
+ * message took the last one, the mind's answer in words had no room: the
+ * task failed, and said that the mind had sent more than is kept.
+ *
+ * @param as - What the thing is added as: a client's `message`, which is
+ *   the default, the mind's `word`, or a `delivery`.
  */
 export function hasRoom(
   task: Pick<Held, "history" | "artifacts">,
   more: unknown,
-  as: "message" | "delivery" = "message",
+  as: "message" | "word" | "delivery" = "message",
 ): boolean {
+  const places = as === "message" ? MAX_TASK_MESSAGES - 1 : MAX_TASK_MESSAGES;
   return (
-    (as === "delivery" || task.history.length < MAX_TASK_MESSAGES) &&
+    (as === "delivery" || task.history.length < places) &&
     sizeOf(task) + JSON.stringify(more).length <= MAX_TASK_SIZE
   );
 }

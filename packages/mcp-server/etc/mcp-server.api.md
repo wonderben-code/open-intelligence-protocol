@@ -24,7 +24,7 @@ export type Asking = {
 };
 
 // @public
-export function commitmentQuestion(record: JsonObject, self: string, cosigning: boolean): Asking;
+export function commitmentQuestion(record: JsonObject, self: string, cosigning: boolean, ofAnOffer?: boolean): Asking;
 
 // @public
 export interface Confirming {
@@ -54,6 +54,8 @@ export const INSTRUCTIONS: string;
 export interface Limits {
     // (undocumented)
     readonly depth: number;
+    // (undocumented)
+    readonly name: number;
     // (undocumented)
     readonly text: number;
     // (undocumented)
@@ -178,7 +180,7 @@ export interface Tool {
 export const TOOLS: readonly Tool[];
 
 // @public
-export function unspoken(statements: readonly JsonValue[], record: JsonValue): string[];
+export function unspoken(statements: readonly JsonValue[], given: JsonValue): string[];
 
 // @public
 export interface Untrusted {

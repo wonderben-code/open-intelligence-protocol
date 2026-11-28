@@ -10,12 +10,12 @@
  * the reviewer reproduced it.
  */
 
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { carried, type Fetch } from "@oip/client";
-import { contentId, type JsonObject, type JsonValue } from "@oip/core";
-import { UsageError } from "@oip/local";
+import { contentId, type JsonObject, type JsonValue, parseTimestamp } from "@oip/core";
+import { openMind, UsageError } from "@oip/local";
 import { clause } from "@oip/testkit";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -127,7 +127,7 @@ describe("a Commitment that a stranger wrote", () => {
     const refused = toolOf("oip_commit").run(adas, { commitment: page }, ASKING);
     await expect(refused).rejects.toThrow(UsageError);
     await expect(toolOf("oip_commit").run(adas, { commitment: page }, ASKING)).rejects.toThrow(
-      /^NOT SIGNED\. The user must confirm this, and it cannot be shown to them whole in a question: a party's role is longer than 64 characters/u,
+      /^NOT SIGNED\. The user must confirm this, and it cannot be shown to them whole in a question: a party's role is \d+ characters long, and a question shows 64 of one at most/u,
     );
     expect(await call(adas, "oip_status", { record: page })).toMatchObject({ status: "proposed" });
   });
@@ -409,7 +409,7 @@ describe("an Offer that a stranger wrote", () => {
       `\nPrice: 0.05 USD\n  paid by: ${ada} (YOU)\n  paid to: ${bob}\n  and of the price, "minimum": "4000"\n  and of the price, "per": "word"\n`,
     );
     expect(question.text).toContain(
-      `\nIts terms in plain words, as the record has them:\n  ${summary}\n`,
+      `\nThe Offer's own summary of its terms, in its writer's words:\n  ${summary}\n`,
     );
     expect(question.text).toContain(
       `\nFurther terms, which this server does not know. As the record has them:\n  "lateFee": "${lateFee}"\n  "rounds": {"revisions":2}\n`,
@@ -447,11 +447,42 @@ describe("an Offer that a stranger wrote", () => {
     );
     expect(dearer.text).not.toContain("and of the price");
     expect(dearer.text).toContain(`"lateFee": "${lateFee}"`);
+    // A term of any name is a term: one named as an object's prototype is named is carried,
+    // shown and signed, in the terms and in the price.
+    const odd = await offers(
+      JSON.parse(
+        '{"summary":"A page proofread, with a guarantee","price":{"amount":"5","currency":"USD","__proto__":{"refund":"In full, within 30 days."}},"__proto__":{"guarantee":"Redone free if a fault is found."},"cap":"none"}',
+      ) as JsonObject,
+      "A page proofread",
+    );
+    await call(adas, "oip_inbox", { limit: 100 });
+    const guaranteed = await asked(adas, "oip_commit", { offer: odd });
+    expect(guaranteed.text.split("\n")).toContain(
+      '  and of the price, "__proto__": {"refund":"In full, within 30 days."}',
+    );
+    expect(guaranteed.text.split("\n")).toContain(
+      '  "__proto__": {"guarantee":"Redone free if a fault is found."}',
+    );
+    const kept = await call(
+      adas,
+      "oip_commit",
+      { offer: odd },
+      answering(guaranteed.digest, "yes"),
+    );
+    expect(kept).toMatchObject({ signed: true });
+    const its = await as("ada", ({ records }) =>
+      Promise.resolve(records.get(kept["commitment"] as string)),
+    );
+    const carriedOver = its?.["terms"] as Readonly<Record<string, JsonObject>>;
+    expect(Object.keys(carriedOver).sort()).toStrictEqual(["__proto__", "cap", "price", "summary"]);
+    expect(Object.keys(carriedOver["price"] ?? {}).sort()).toStrictEqual(
+      ["__proto__", "amount", "currency", "payee", "payer"].sort(),
+    );
     // Terms that say in plain words what the Offer provides are not said twice.
     const plain = await offers({ summary: "A letter proofread" }, "A letter proofread");
     await call(adas, "oip_inbox", { limit: 100 });
     const short = await asked(adas, "oip_commit", { offer: plain });
-    expect(short.text).not.toContain("Its terms in plain words");
+    expect(short.text).not.toContain("summary of its terms");
     expect(short.text).toContain(
       "\nWhat is promised, word for word:\n  A letter proofread\n\nNo price is named.\n",
     );
@@ -1039,6 +1070,16 @@ describe("a mailbox that a stranger fills", () => {
     const third = await call(adas, "oip_inbox", { limit });
     expect(list(third["packets"])[0]).toMatchObject({ from: theirs[5] });
     expect(texts(third["packets"])[0]).toBe("sender-5 says 1");
+    // Listing what is kept again is nobody's turn. The newest of all is the late one's, which
+    // was shown a call ago: its sender is not taken to have been shown by this call.
+    const turns = (): unknown =>
+      (JSON.parse(readFileSync(join(place.where("ada").dir, READINGS_FILE), "utf8")) as JsonObject)[
+        "turns"
+      ];
+    const before = turns();
+    const again = await call(adas, "oip_inbox", { all: true, limit: 1 });
+    expect(list(again["packets"]).map((one) => one["from"])).toStrictEqual([late]);
+    expect(turns()).toStrictEqual(before);
     // Every packet is shown, and each once.
     const seen = [...ids(first["packets"]), ...ids(second["packets"]), ...ids(third["packets"])];
     for (let calls = 0; calls < 5; calls += 1) {
@@ -1231,6 +1272,42 @@ describe("a mailbox that a stranger fills", () => {
     expect(letter.length).toBeGreaterThan(MAX_ONE_PACKET);
     expect(letter.endsWith(last)).toBe(true);
   }, 240_000);
+
+  it(`${clause("L1 12.4")} says when a packet was read from the mailbox, and orders by that: a sender whose clock is ahead moves neither`, async () => {
+    await drained();
+    // Mallory's clock is 200 seconds ahead, which a signature may be (core 9.1).
+    const ahead = { now: (): bigint => BigInt(Date.now() + 200_000) * 1_000_000n };
+    const fast = await openMind(place.where("mallory", { clock: ahead }));
+    let early: string;
+    try {
+      const sent = await fast.mind.send({
+        to: [ada],
+        verb: "inform",
+        content: { mediaType: "text/plain", body: "Signed by a clock that is ahead." },
+      });
+      early = sent.id;
+    } finally {
+      fast.mind.close();
+    }
+    const from = BigInt(Date.now()) * 1_000_000n;
+    const first = await call(adas, "oip_inbox");
+    const until = BigInt(Date.now() + 1) * 1_000_000n;
+    const [late = ""] = await sends("bob", ["Sent after that reading, and read by the next."]);
+    const second = await call(adas, "oip_inbox");
+    const listed = (result: JsonObject): { packet: string; receivedAt: string }[] =>
+      result["packets"] as { packet: string; receivedAt: string }[];
+    expect(listed(first).map(({ packet }) => packet)).toStrictEqual([early]);
+    expect(listed(second).map(({ packet }) => packet)).toStrictEqual([late]);
+    // The time of receipt is the reading's, by this machine's clock.
+    const at = parseTimestamp(listed(first)[0]?.receivedAt) ?? 0n;
+    expect(at >= from && at <= until).toBe(true);
+    // And what was read first is the older of the two, whatever its sender's clock said.
+    const all = await call(adas, "oip_inbox", { all: true, limit: 2 });
+    expect(listed(all).map(({ packet }) => packet)).toStrictEqual([late, early]);
+    const kept = await as("ada", ({ inbox }) => Promise.resolve(inbox.get(early)));
+    expect(parseTimestamp(kept?.["time"]) ?? 0n).toBeGreaterThan(until);
+    expect(kept).toMatchObject({ read: listed(first)[0]?.receivedAt, nth: 0 });
+  });
 
   it("notes a packet that is read by its ID as shown: the model named it, so it has it", async () => {
     await call(adas, "oip_inbox", { limit: 100 });

@@ -738,15 +738,37 @@ export class Messaging {
       // and one that takes a connection and says nothing costs the transport's whole time.
       const { endpoints: most = Number.POSITIVE_INFINITY, ms } = own.delivery ?? {};
       const until = ms === undefined ? undefined : own.clock.now() + BigInt(ms) * 1_000_000n;
-      let tries = 0;
-      for (const endpoint of endpointsToTry(location.record)) {
+      const all = endpointsToTry(location.record).flatMap((endpoint) => {
         const url = postUrl(endpoint);
-        if (url === undefined) continue;
-        // What is left of the time, in milliseconds. The first endpoint is tried whatever is left.
-        const left =
+        return url === undefined ? [] : [{ url, mailbox: endpoint.binding === "mailbox" }];
+      });
+      // Layer 1, 15.3: a mailbox is for when no other endpoint accepts the packet. Where only
+      // so many endpoints are tried, the last of them is a mailbox, if the recipient has one:
+      // three endpoints ahead of it, or two at which nobody is, kept it from ever being tried.
+      let planned = all.slice(0, most);
+      const beyond = all.slice(planned.length).find(({ mailbox }) => mailbox);
+      if (beyond !== undefined && !planned.some(({ mailbox }) => mailbox)) {
+        planned = [...planned.slice(0, -1), beyond];
+      }
+      // Where other endpoints stand before the first mailbox, a share of the time is kept
+      // for it: they have what is left beyond that, and the mailbox is tried in what was kept.
+      const first = planned.findIndex(({ mailbox }) => mailbox);
+      const keptMs = ms !== undefined && first > 0 ? Math.floor(ms / (first + 1)) : 0;
+      for (let at = 0; at < planned.length; at += 1) {
+        const { url } = planned[at] as { url: string };
+        // What is left of the time for this try, in milliseconds. The first endpoint is tried
+        // whatever is left.
+        const whole =
           until === undefined ? undefined : Number((until - own.clock.now()) / 1_000_000n);
-        if (tries >= most || (left !== undefined && tried && left <= 0)) break;
-        tries += 1;
+        const left = whole === undefined ? undefined : at < first ? whole - keptMs : whole;
+        if (left !== undefined && tried && left <= 0) {
+          // No time for one more of the endpoints before the mailbox: the mailbox is next.
+          if (at < first) {
+            at = first - 1;
+            continue;
+          }
+          break;
+        }
         try {
           // No try goes on past the time: an endpoint that takes a connection and says nothing
           // is given what is left, and not the transport's whole time anew.

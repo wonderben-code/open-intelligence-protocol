@@ -19,9 +19,11 @@ import {
   backupLockOf,
   type Config,
   Home,
+  inOrderOfArrival,
   Kept,
   keptFrom,
   keptOf,
+  type KeptPacket,
   lockOf,
   lookupOptions,
   type Machine,
@@ -227,6 +229,71 @@ describe("the mind of a directory", () => {
     for (const nth of [-1, 1.5, "2", 2 ** 53, null]) {
       expect(keptFrom({ ...packet, nth } as never), String(nth)).toStrictEqual(packet);
     }
+    // The moment of the reading that found it is kept with it too, as a timestamp: this
+    // machine's clock, and no sender's.
+    expect(packet).not.toHaveProperty("read");
+    const read = 1_900_000_000_500_000_000n;
+    const dated = keptOf(received, 1, read);
+    expect(dated).toStrictEqual({ ...packet, nth: 1, read: "2030-03-17T17:46:40.5Z" });
+    inbox.put(dated.id, dated);
+    expect(keptFrom(inbox.get(dated.id) ?? {})).toStrictEqual(dated);
+    for (const moment of ["yesterday", 5, null, "2030-03-17"]) {
+      expect(keptFrom({ ...packet, read: moment } as never), String(moment)).toStrictEqual(packet);
+    }
+  });
+
+  it("is the time each was read and the place the mailbox gave it, and nothing its sender wrote", async () => {
+    const receiver = await make("ordered");
+    const sender = await make("orders");
+    await withMind(sender.at, async ({ mind }) => {
+      await mind.send({
+        to: [receiver.address],
+        verb: "inform",
+        content: { mediaType: "text/plain", body: "One." },
+      });
+    });
+    const [received] = await withMind(
+      receiver.at,
+      async ({ mind }) => (await mind.receive()).received,
+    );
+    if (received === undefined) throw new Error("nothing was received");
+    const T = (seconds: number): bigint => 1_900_000_000_000_000_000n + BigInt(seconds * 1e9);
+    /** A kept packet under a name of its own: the order looks at nothing of the packet itself. */
+    const kept = (id: string, time: number, nth?: number, read?: number): KeptPacket => ({
+      ...keptOf({ ...received, time: T(time) }, nth, read === undefined ? undefined : T(read)),
+      id,
+    });
+    const ids = (packets: readonly KeptPacket[]): string[] =>
+      inOrderOfArrival(packets).map(({ id }) => id);
+    // By the moment of the reading, whatever the time of the sender's signature: a sender
+    // whose clock is ahead, or whose proof was seen before, moves nothing.
+    expect(
+      ids([kept("late", 10, 0, 30), kept("ahead", 500, 0, 20), kept("seen-before", 1, 0, 25)]),
+    ).toStrictEqual(["ahead", "seen-before", "late"]);
+    // Within one reading, by the place the mailbox gave, and not by the ID.
+    expect(ids([kept("a", 9, 2, 20), kept("b", 8, 0, 20), kept("c", 7, 1, 20)])).toStrictEqual([
+      "b",
+      "c",
+      "a",
+    ]);
+    // A moment is compared as a moment: half a second after is after, though its text sorts
+    // before a whole second's.
+    expect(ids([kept("half", 0, 0, 20.5), kept("whole", 0, 0, 20)])).toStrictEqual([
+      "whole",
+      "half",
+    ]);
+    // Kept before the moment was noted, a packet is placed by the time of its signature. One
+    // without a place comes after those of its reading that have one, by its ID.
+    expect(
+      ids([
+        kept("z", 20),
+        kept("y", 20),
+        kept("placed", 20, 5),
+        kept("old", 3),
+        kept("new", 0, 0, 40),
+      ]),
+    ).toStrictEqual(["old", "placed", "y", "z", "new"]);
+    expect(inOrderOfArrival([])).toStrictEqual([]);
   });
 });
 

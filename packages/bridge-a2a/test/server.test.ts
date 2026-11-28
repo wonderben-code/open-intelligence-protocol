@@ -16,7 +16,13 @@ import { clause } from "@oip/testkit";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { Book, MAX_TASK_MESSAGES, MAX_TASKS } from "../src/book.ts";
-import { A2aServer, Front, MAX_REQUEST_BYTES, OIP_EXTENSION } from "../src/index.ts";
+import {
+  A2aServer,
+  Front,
+  MAX_REQUEST_BYTES,
+  MESSAGE_SECONDS,
+  OIP_EXTENSION,
+} from "../src/index.ts";
 import { wrongAs } from "./conformance.ts";
 import { Place } from "./harness.ts";
 
@@ -1276,6 +1282,88 @@ describe("a packet that a message carries", () => {
   });
 });
 
+describe("a client's message that no endpoint of the mind took", () => {
+  it(`${clause("L1 15.3")} is tried again at each reading of the gateway's mailbox, and ends its task where it can be brought no more`, async () => {
+    // A gateway for which the places a mind takes packets at are away, until it is said
+    // otherwise, and whose clock can be moved on.
+    const now = { away: true, ms: 0 };
+    const opened = await openMind(
+      place.where("gateway", {
+        fetch: (asked) =>
+          now.away &&
+          asked.method === "POST" &&
+          /\/(?:inbox|mailbox)$/u.test(new URL(asked.url).pathname)
+            ? Promise.reject(new TypeError("fetch failed"))
+            : fetch(asked),
+        clock: { now: () => BigInt(Date.now() + now.ms) * 1_000_000n },
+      }),
+    );
+    const drain = async (): Promise<number> => {
+      const hers = await place.mind("mina");
+      try {
+        return (await hers.mind.receive()).received.length;
+      } finally {
+        hers.mind.close();
+      }
+    };
+    try {
+      const flaky = new Front({ opened, base: BASE, version: "1", clock: systemClock });
+      const served = await flaky.served(id);
+      if (served === undefined) throw new Error("the mind is served");
+      await drain();
+      const says = (messageId: string): Promise<{ task: { id: string; state: string } }> =>
+        flaky.send(
+          served,
+          { messageId, role: "ROLE_USER", parts: [{ text: "Translate." }] },
+          { returnImmediately: true },
+        ) as Promise<{ task: { id: string; state: string } }>;
+      // A client's message, while the mind's host is away: it is taken on, and waits.
+      const first = await says("m-waits-1");
+      expect(first.task.state).toBe("TASK_STATE_SUBMITTED");
+      expect(await opened.mind.outbox()).toHaveLength(1);
+      expect(await drain()).toBe(0);
+      // A reading of the mailbox while the host is away still tries it, and it waits on.
+      now.ms = 60_000;
+      expect(await flaky.pump()).toBe(0);
+      expect(await opened.mind.outbox()).toHaveLength(1);
+      // The host is back. The next reading that finds it due brings it: nobody else does.
+      now.away = false;
+      now.ms = 180_000;
+      expect(await flaky.pump()).toBe(0);
+      expect(await opened.mind.outbox()).toStrictEqual([]);
+      expect(await drain()).toBe(1);
+      expect(flaky.get(served, first.task.id).state).toBe("TASK_STATE_SUBMITTED");
+
+      // One that can be brought no more: the host is away for longer than a message may
+      // wait. Its task ends, and says why. A client is not told `submitted` for ever.
+      now.away = true;
+      const second = await says("m-waits-2");
+      expect(second.task.state).toBe("TASK_STATE_SUBMITTED");
+      expect(MESSAGE_SECONDS).toBe(3600);
+      now.ms += (MESSAGE_SECONDS + 301) * 1000;
+      expect(await flaky.pump()).toBe(1);
+      expect(flaky.get(served, second.task.id)).toMatchObject({
+        state: "TASK_STATE_FAILED",
+        said: {
+          role: "ROLE_AGENT",
+          parts: [
+            {
+              text: "The gateway could not bring a message of this task to the mind: no endpoint of the mind took it while it could be brought. The task ends here.",
+            },
+          ],
+        },
+      });
+      expect(await opened.mind.outbox()).toStrictEqual([]);
+      // The first task is as it was: what ended is the task of the message that was not brought.
+      expect(flaky.get(served, first.task.id).state).toBe("TASK_STATE_SUBMITTED");
+      now.away = false;
+      expect(await drain()).toBe(0);
+    } finally {
+      opened.mind.close();
+    }
+  }, 60_000);
+});
+
 describe("the JSON-RPC interface of a mind", () => {
   const raw = async (body: Uint8Array | string, headers: Record<string, string> = {}) => {
     const answer = await server.handle({
@@ -1771,6 +1859,61 @@ describe("what a gateway that serves keeps to, whoever asks", () => {
       release?.();
       await leaving;
       await minaAnswers(() => undefined);
+    }
+  });
+
+  it("keeps one place of a task's messages for the mind: a client's message does not take the last, and the mind's answer in words then has room", async () => {
+    const book = new Book(join(gateway.home.dir, "front"));
+    const withSoMany = (name: string, many: number): void => {
+      book.put({
+        id: name,
+        mind: mina,
+        contextId: "ctx-nearly-full",
+        state: "TASK_STATE_INPUT_REQUIRED",
+        at: new Date().toISOString(),
+        artifacts: [],
+        history: Array.from({ length: many }, (_, n) => ({
+          messageId: `m-${String(n)}`,
+          role: "ROLE_USER" as const,
+          parts: [{ text: "More." }],
+        })),
+        session: "bciqsession",
+        request: "bciqrequest",
+        announced: true,
+      });
+    };
+    withSoMany("one-place-left", MAX_TASK_MESSAGES - 1);
+    try {
+      // One place is left, and it is the mind's: the client's message is refused.
+      const refused = await ask("SendMessage", {
+        message: message("And more.", { taskId: "one-place-left" }),
+      });
+      expect(refused.error).toMatchObject({ code: -32004 });
+      expect(book.get(mina, "one-place-left")?.history).toHaveLength(MAX_TASK_MESSAGES - 1);
+      // The mind's word takes it, and the task goes on as the mind said: it does not fail for
+      // want of room, and nothing says the mind sent too much.
+      const opened = await place.mind("mina");
+      try {
+        await opened.mind.receive();
+        await opened.mind.send({
+          to: [own],
+          verb: "inform",
+          ...text("Here is where it stands."),
+          thread: "one-place-left",
+        });
+      } finally {
+        opened.mind.close();
+      }
+      expect(await front.pump()).toBe(1);
+      const told = book.get(mina, "one-place-left");
+      expect(told?.state).not.toBe("TASK_STATE_FAILED");
+      expect(told?.history).toHaveLength(MAX_TASK_MESSAGES);
+      expect(told?.history.at(-1)).toMatchObject({
+        role: "ROLE_AGENT",
+        parts: [{ text: "Here is where it stands." }],
+      });
+    } finally {
+      book.drop(mina, "one-place-left");
     }
   });
 

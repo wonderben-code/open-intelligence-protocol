@@ -161,6 +161,9 @@ export const MAX_NAME = 128;
 export const MAX_NUMBER_TEXT = 1024;
 
 // @public
+export const MAX_PASSED_OVER = 4096;
+
+// @public
 export const MAX_REFS = 8;
 
 // @public

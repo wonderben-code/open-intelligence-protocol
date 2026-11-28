@@ -6,6 +6,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { DEFAULT_EXPIRES_IN } from "@oip/client";
+import { MAX_SESSION_OTHERS } from "@oip/local";
 import { repoRoot } from "@oip/testkit";
 import { describe, expect, it } from "vitest";
 
@@ -92,6 +94,7 @@ describe("the README", () => {
       "An agent's content carried in one packet": kib(bridge.MAX_CARRIED_BYTES),
       "Files of one task fetched for their digest": String(bridge.MAX_FETCHED),
       "Tasks of one agent that it has not ended, followed at a time": String(bridge.MAX_OPEN_TASKS),
+      "Of those, the tasks of one requester": String(bridge.MAX_OPEN_FOR_ONE),
       "How long a task that does not end is followed": days(bridge.MAX_FOLLOWED_SECONDS),
       "How long what no endpoint took is kept, to be brought again": days(
         bridge.MAX_FOLLOWED_SECONDS,
@@ -100,10 +103,17 @@ describe("the README", () => {
       "The longest between two such sendings": `${String(bridge.MAX_RESEND_SECONDS / 86_400)} day`,
       "What no endpoint took, kept for one requester": String(bridge.MAX_KEPT_FOR_ONE),
       "What no endpoint took, kept for one agent": String(bridge.MAX_KEPT),
+      "Copies of one question whose answer goes on with its task": String(
+        bridge.MAX_QUESTION_COPIES,
+      ),
+      "Other participants of a session in which a bridged mind answers": String(MAX_SESSION_OTHERS),
+      "How long what a bridged mind says may be delivered, in a session or outside one": `${String(DEFAULT_EXPIRES_IN / 3600)} hour`,
       "A request of an A2A client": `${String(bridge.MAX_REQUEST_BYTES / 1_048_576)} MiB`,
       "How long a client waits for a mind": "1 minute",
       "How long a task that has ended is kept": days(bridge.MAX_KEPT_SECONDS),
       "Messages one task of a served mind holds": String(bridge.MAX_TASK_MESSAGES),
+      "Of those, kept for the mind's own word": "1",
+      "How long a client's message may be brought to a served mind": `${String(bridge.MESSAGE_SECONDS / 3600)} hour`,
       "What was said and delivered in one such task": `${String(bridge.MAX_TASK_SIZE / 1_048_576)} MiB`,
       "Endpoints of a requester that an answer is brought to": String(bridge.DELIVERY.endpoints),
       "How long the delivery of one packet to one requester takes at most": `${String(bridge.DELIVERY.ms / 1000)} seconds`,

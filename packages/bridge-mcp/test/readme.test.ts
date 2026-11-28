@@ -6,7 +6,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { MAX_REVOCATIONS_READ } from "@oip/client";
+import { MAX_FEED_PAGES, MAX_REVOCATIONS_READ } from "@oip/client";
+import { MAX_SESSION_OTHERS } from "@oip/local";
 import { repoRoot } from "@oip/testkit";
 import { describe, expect, it } from "vitest";
 
@@ -105,6 +106,9 @@ describe("the README", () => {
       "Seconds after which a pass for one server begins nothing more, under `serve`. A call or a request that is under way ends as it ends":
         PASS_MS / 1000,
       "Revocations of one feed that one reading fetches": MAX_REVOCATIONS_READ,
+      "Pages of one feed that are asked of one home": MAX_FEED_PAGES,
+      "Notes kept of Revocations that readings passed over": bridge.MAX_PASSED_OVER,
+      "Other participants of a session in which a bridged mind answers": MAX_SESSION_OTHERS,
       "Endpoints of a requester that an answer is brought to": bridge.DELIVERY.endpoints,
       "Seconds the delivery of one answer to one requester takes at most":
         bridge.DELIVERY.ms / 1000,

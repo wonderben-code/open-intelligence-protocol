@@ -6,6 +6,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { MAX_REVOCATIONS_READ } from "@oip/client";
 import { repoRoot } from "@oip/testkit";
 import { describe, expect, it } from "vitest";
 
@@ -100,7 +101,11 @@ describe("the README", () => {
       "Depth of JSON text in a request": 64,
       "References of a request that are looked at": bridge.MAX_REFS,
       "Seconds a request with no `expires` waits": bridge.MAX_WAITING_SECONDS,
-      "Seconds one pass for one server takes, under `serve`": PASS_MS / 1000,
+      "Seconds after which a pass for one server begins nothing more, under `serve`. A call or a request that is under way ends as it ends":
+        PASS_MS / 1000,
+      "Revocations of one feed that one reading fetches": MAX_REVOCATIONS_READ,
+      "Endpoints of a requester that an answer is brought to": bridge.DELIVERY.endpoints,
+      "Seconds after which no further endpoint of a requester is tried": bridge.DELIVERY.ms / 1000,
       "Servers relayed for side by side, under `serve`": SIDE_BY_SIDE,
     });
     expect(readme).toContain(
@@ -135,12 +140,15 @@ describe("the README", () => {
     const examples = [...readme.matchAll(/```json\n([\s\S]*?)\n```/gu)].map(
       ([, text = ""]) => JSON.parse(text) as Record<string, unknown>,
     );
-    expect(examples).toHaveLength(4);
+    expect(examples).toHaveLength(5);
     // The credentials the README shows are credentials as the gateway reads them.
     expect(Object.keys(examples.find((example) => "headers" in example) ?? {})).toStrictEqual([
       "headers",
       "query",
     ]);
+    expect(
+      Object.keys(examples.find((example) => bridge.NOT_SECRET in example) ?? {}),
+    ).toStrictEqual(["query", bridge.NOT_SECRET]);
     const shown = examples.filter((example) => "mediaType" in example);
     expect(shown.map((content) => bridge.readCall(content))).toStrictEqual([
       { tool: "search", args: { query: "leases" } },

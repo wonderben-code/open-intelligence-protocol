@@ -45,6 +45,7 @@ import {
   type JsonObject,
   type JsonValue,
   MEDIA_TYPE,
+  OipError,
   parseRecordRef,
   parseTimestamp,
 } from "@oip/core";
@@ -77,6 +78,14 @@ export interface RelayEdges {
    * needs.
    */
   readonly spent?: () => boolean;
+  /**
+   * Whether the pass has lost its hold of the mind's directory to another
+   * process. Asked when a call returns: a process that stood still while
+   * the call was out may have lost it, and the pass that took it over has
+   * answered the request by then. A pass that has lost its hold writes
+   * nothing more of the request, and sends nothing. Default: it has not.
+   */
+  readonly lost?: () => boolean;
 }
 
 /** What one pass of the relay did. */
@@ -110,8 +119,33 @@ interface Part {
 /** What the gateway has written down of a request. */
 type Call =
   | {
+      /**
+       * The request could not be dealt with by the passes that tried: a feed
+       * the gateway reads before it acts, or the server, could not be had.
+       * It waits, behind what has been tried less often.
+       */
+      readonly state: "waiting";
+      readonly tries: number;
+    }
+  | {
       /** The tool is about to be called, or was being called when a pass stopped. */
       readonly state: "calling";
+    }
+  | {
+      /**
+       * The tool returned, and what it returned is written down. The answer
+       * is made of this, by the pass that wrote it or by the next. A pass
+       * that stops once the Receipt is signed leaves no pass to say that the
+       * gateway does not know whether the tool ran.
+       */
+      readonly state: "returned";
+      readonly tool: string;
+      /** The result, as a packet carries it. */
+      readonly body: Part["body"];
+      /** Whether the server marked the result as an error. */
+      readonly failed: boolean;
+      /** The Commitment the call was made under, if it was made under one. */
+      readonly commitment?: string;
     }
   | {
       /** The request has its answer. It is sent, and sent again by a pass that finds it here. */
@@ -147,6 +181,18 @@ const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 const text = (body: string): Part => ({ mediaType: "text/plain", body });
+
+/**
+ * Whether a reading failed because what was to be read is more than a
+ * client reads: a feed of more entries, a log that rests on more logs. It
+ * will be so at every later reading. A feed that lists more Revocations
+ * than one reading fetches is another matter: the next reading goes on
+ * where this one stopped.
+ */
+const beyondReading = (error: unknown): boolean =>
+  error instanceof OipError &&
+  error.code === "too-large" &&
+  error.clause === "implementation limit";
 
 /**
  * A stranger's words, quoted so that nothing in them reads as the
@@ -262,8 +308,17 @@ export class Relay {
       if (!still.has(key) && !this.#arrivals.has(key)) this.#calls.delete(key);
     }
     const policy = readPolicy(this.#dir);
+    // What earlier passes could not deal with stands behind what has been tried less often, and
+    // within that the oldest is first: a request that cannot be judged keeps nobody else waiting.
+    const tries = (id: string): number => {
+      const noted = this.#calls.get(id);
+      return noted?.state === "waiting" ? noted.tries : 0;
+    };
+    const inTurn = waiting
+      .map((kept, place) => ({ kept, place, tried: tries(kept.id) }))
+      .sort((a, b) => a.tried - b.tried || a.place - b.place);
     try {
-      for (const kept of waiting) {
+      for (const { kept, tried } of inTurn) {
         if (this.#edges.spent?.() === true) break;
         try {
           await this.#handle(kept, policy);
@@ -272,7 +327,17 @@ export class Relay {
           // What went wrong may hold what a server said: nothing of the credentials is noted.
           const said = error instanceof Error ? error.message : String(error);
           this.#did.failed.push({ packet: kept.id, message: withoutSecrets(said, this.#secrets) });
+          // How often it was tried, unless something else is written of it by now: that its
+          // tool is being called, or its answer.
+          if (!this.#calls.has(kept.id) || this.#calls.get(kept.id)?.state === "waiting") {
+            this.#calls.put(kept.id, { state: "waiting", tries: tried + 1 });
+          }
         }
+      }
+      // Last, and with what time is left: what no endpoint of a requester took before is tried
+      // again. It is the requester's own endpoints that are waited for, and no server's work.
+      if (this.#edges.spent?.() !== true) {
+        await this.#arrivals.retry(this.#edges.spent).catch(() => undefined);
       }
     } finally {
       await this.#server?.close().catch(() => undefined);
@@ -296,6 +361,27 @@ export class Relay {
   }
 
   /**
+   * Whether the delegations a packet was sent under stand now.
+   *
+   * @param sentFor - The mind the packet was sent for, as its chain said when it came.
+   * @throws What `Mind.holdRevocations` throws, where the feed of a
+   *   delegation's author cannot be read, or the pass's time is spent:
+   *   nothing was shown either way, and the request waits.
+   */
+  async #stands(kept: KeptPacket, sentFor: string): Promise<boolean> {
+    const { packet } = kept;
+    // Layer 1, 11.5: an author publishes its revocations in its feed. Read before the gateway
+    // acts on the delegate's word, and not only when somebody sends them. The reading keeps to
+    // the pass's time.
+    await this.#mind.holdRevocations(packet, {
+      ...(this.#edges.spent === undefined ? {} : { spent: this.#edges.spent }),
+    });
+    return (
+      (await this.#mind.delegationsStand(packet)) && (await this.#mind.sentFor(packet)) === sentFor
+    );
+  }
+
+  /**
    * The minds a request has the authority of, as the gateway judges it at
    * the moment it acts: the sender, and the mind the packet was sent for,
    * where the delegations that say so stand now.
@@ -304,15 +390,14 @@ export class Relay {
    *   delegation's author cannot be read: nothing was shown either way, and
    *   the request waits.
    */
-  async #authority(kept: KeptPacket): Promise<string[]> {
-    const { from, sentFor, packet } = kept;
+  async #authority(kept: KeptPacket, policy: Policy, tool: string): Promise<string[]> {
+    const { from, sentFor } = kept;
     if (sentFor === undefined) return [from];
-    // Layer 1, 11.5: an author publishes its revocations in its feed. Read before the gateway
-    // acts on the delegate's word, and not only when somebody sends them.
-    await this.#mind.holdRevocations(packet);
-    const stands =
-      (await this.#mind.delegationsStand(packet)) && (await this.#mind.sentFor(packet)) === sentFor;
-    return stands ? [from, sentFor] : [from];
+    // The policy is asked first. Where the tool is open to neither mind, nothing is read for
+    // them: a stranger with two minds of its own, one sending for the other, has the gateway
+    // read no feed.
+    if (!allows(policy, tool, [from]) && !allows(policy, tool, [sentFor])) return [from];
+    return (await this.#stands(kept, sentFor)) ? [from, sentFor] : [from];
   }
 
   /** Deals with one packet that reached the bridged mind. */
@@ -329,7 +414,15 @@ export class Relay {
       await this.#finish(kept, before, false);
       return;
     }
-    if (before?.state === "calling") {
+    if (before?.state === "returned") {
+      // A pass stopped once the tool had returned. The tool is not called again: the answer
+      // is made of what was written down, with the Receipt that pass signed if it signed one.
+      await this.#answer(kept, await this.#settle(kept, before));
+      return;
+    }
+    // Something is written of the request that cannot be read: it may be that its tool was
+    // being called. "Not read" is not taken for "not there", and the tool is not called.
+    if (before?.state === "calling" || (before === undefined && this.#calls.has(id))) {
       // A pass stopped while the tool was being called. It is not called again.
       await this.#answer(kept, {
         state: "answered",
@@ -363,7 +456,25 @@ export class Relay {
     }
     // The requester's authority: its own, and that of the mind it was sent for, where a chain
     // of delegations that covers sending says so (Layer 1, 11.2) and stands now.
-    const minds = await this.#authority(kept);
+    let minds: string[];
+    try {
+      minds = await this.#authority(kept, policy, asked.tool);
+    } catch (error) {
+      if (!beyondReading(error)) throw error;
+      // What is more than a client reads is so at the next pass too, and at every pass after
+      // it. The request is not left to wait until it is too old: it is told now, and why.
+      this.#did.declined.push(id);
+      await this.#answer(kept, {
+        state: "answered",
+        verb: "decline",
+        content: [
+          text(
+            "The gateway cannot tell whether the delegation you ask under stands: the feed of the mind that delegated, or a record it would have to read, is larger than this gateway reads. The tool was not called.",
+          ),
+        ],
+      });
+      return;
+    }
     if (!allows(policy, asked.tool, minds)) {
       this.#did.declined.push(id);
       await this.#answer(kept, {
@@ -379,7 +490,7 @@ export class Relay {
     }
     // The server did not answer a moment ago: this request waits for the next pass.
     if (this.#down) return;
-    // Looked for before the call: afterwards the mind's own Receipt would change how it stands.
+    // Looked for before the call: the Commitment is judged as it stood when the request was taken up.
     const commitment = await this.#commitment(packet.context?.refs, minds);
     const server = await this.#connected();
     // Asked once more, now that the server is there: a pass that lost its hold on the mind's
@@ -393,6 +504,7 @@ export class Relay {
     try {
       result = await server.call(asked.tool, asked.args);
     } catch (error) {
+      if (this.#lostDuring(id)) return;
       await this.#answer(kept, {
         state: "answered",
         verb: "error",
@@ -408,13 +520,14 @@ export class Relay {
       });
       return;
     }
+    if (this.#lostDuring(id)) return;
     // The tool ran. Whatever goes wrong from here, the requester is told so, and no pass
     // finds `calling` and says that the gateway stopped.
-    let answered: Extract<Call, { state: "answered" }>;
+    let returned: Extract<Call, { state: "answered" | "returned" }>;
     try {
-      answered = await this.#answerOf(kept, asked.tool, result, commitment);
+      returned = this.#returned(asked.tool, result, commitment);
     } catch (error) {
-      answered = {
+      returned = {
         state: "answered",
         verb: "error",
         content: [
@@ -426,7 +539,14 @@ export class Relay {
         ],
       };
     }
-    await this.#answer(kept, answered);
+    if (returned.state === "answered") {
+      await this.#answer(kept, returned);
+      return;
+    }
+    // Written down before anything is signed of it: what stops the pass from here on is found
+    // by the next as "the tool returned this", and not as "the tool was being called".
+    this.#calls.put(id, returned);
+    await this.#answer(kept, await this.#settle(kept, returned));
   }
 
   /** Whether a request that waits has waited as long as it may. */
@@ -439,13 +559,35 @@ export class Relay {
     return since !== undefined && now - since > BigInt(MAX_WAITING_SECONDS) * SECOND;
   }
 
-  /** What a request is answered with, of the result its tool returned. */
-  async #answerOf(
-    kept: KeptPacket,
+  /**
+   * Whether the pass lost its hold of the mind's directory while a call
+   * was out, and says so if it did. The request is then the new holder's:
+   * that pass found `calling`, and has told the requester what it found. A
+   * second answer, written by a process that had stood still, would
+   * contradict the first.
+   */
+  #lostDuring(id: string): boolean {
+    if (this.#edges.lost?.() !== true) return false;
+    this.#did.failed.push({
+      packet: id,
+      message:
+        "the pass lost its hold of the mind's directory while the tool was called: " +
+        "it writes and sends nothing more, and what the pass that took over said stands",
+    });
+    return true;
+  }
+
+  /**
+   * What is written down of a result its tool returned: the result as a
+   * packet carries it, or the answer where no packet carries it.
+   *
+   * @throws Unsayable for a result JSON cannot say.
+   */
+  #returned(
     tool: string,
     result: unknown,
     commitment: string | undefined,
-  ): Promise<Extract<Call, { state: "answered" }>> {
+  ): Extract<Call, { state: "answered" | "returned" }> {
     const body = carriedJson(result);
     if (repeatsSecret(result, this.#secrets)) {
       return {
@@ -472,8 +614,39 @@ export class Relay {
     }
     // Layer 0, 2.1: a result the server marks as an error is returned as one, and says so.
     const failed = isObject(result) && result["isError"] === true;
+    return {
+      state: "returned",
+      tool,
+      body,
+      failed,
+      ...(commitment === undefined ? {} : { commitment }),
+    };
+  }
+
+  /**
+   * The answer to a request whose tool returned, with a Receipt where the
+   * call was made under a Commitment. One Receipt is signed for a call: a
+   * pass that finds the Receipt of an earlier pass among the mind's records
+   * brings that one.
+   */
+  async #settle(
+    kept: KeptPacket,
+    { tool, body, failed, commitment }: Extract<Call, { state: "returned" }>,
+  ): Promise<Extract<Call, { state: "answered" }>> {
+    // The request the result answers: what the Receipt's evidence names.
+    const request = formatRecordRef(kept.from, kept.id);
     let receipt: JsonObject | undefined;
     if (!failed && commitment !== undefined) {
+      receipt = (this.#mind.records() as unknown as JsonObject[]).find(
+        (record) =>
+          record["type"] === "Receipt" &&
+          record["author"] === this.#mind.address &&
+          record["about"] === commitment &&
+          Array.isArray(record["evidence"]) &&
+          record["evidence"].some((item) => isObject(item) && item["ref"] === request),
+      );
+    }
+    if (!failed && commitment !== undefined && receipt === undefined) {
       // Layer 0, 1.4: what the gateway observed, and no more. It saw a result. Whether the
       // result keeps the promise is not the gateway's to say, so the outcome is `progress`,
       // which changes how no Commitment stands (Layer 2, 8.3). The tool's name is the
@@ -488,7 +661,7 @@ export class Relay {
           {
             kind: "hash",
             // The request the result answers. The digest is of the result's body.
-            ref: formatRecordRef(kept.from, kept.id),
+            ref: request,
             digest: digestOf(body),
             mediaType: "application/json",
             note: "The digest is of the body returned for the request that `ref` names.",
@@ -549,10 +722,22 @@ export class Relay {
     await this.#finish(kept, answered, true);
   }
 
-  /** Whether a Receipt of the mind's is on its feed already. A feed too long to read does not say. */
+  /**
+   * Whether a Receipt of the mind's is on its feed already.
+   *
+   * A feed that is longer than a client reads does not say, and will not at
+   * the next pass either. The Receipt is published then. Where it was on
+   * the feed already it has a second entry, which a record may have (Layer
+   * 1, 10.2); the other way its request would never be answered.
+   */
   async #onFeed(id: string): Promise<boolean> {
-    const { feed } = await this.#mind.lookup.feed(this.#mind.address);
-    return feed.entries.some(({ entry }) => entry.object === id);
+    try {
+      const { feed } = await this.#mind.lookup.feed(this.#mind.address);
+      return feed.entries.some(({ entry }) => entry.object === id);
+    } catch (error) {
+      if (beyondReading(error)) return false;
+      throw error;
+    }
   }
 
   /** Publishes the Receipt of a call, if it has one, brings the answer to the requester, and is done with the request. */

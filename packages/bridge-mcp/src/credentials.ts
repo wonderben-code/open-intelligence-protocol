@@ -39,10 +39,23 @@ export interface Credentials {
   readonly query: Readonly<Record<string, string>>;
   /** Variables of the environment of a server that is a command. */
   readonly env: Readonly<Record<string, string>>;
+  /**
+   * The names, of each kind, whose values the operator says are no secret:
+   * a version, a region, a tenant. They are sent as the others are, and
+   * are not searched for in what a server says.
+   */
+  readonly open?: {
+    readonly headers: readonly string[];
+    readonly query: readonly string[];
+    readonly env: readonly string[];
+  };
 }
 
 /** No credentials: what a server that asks for none is given. */
 export const NONE: Credentials = { headers: {}, query: {}, env: {} };
+
+/** The member of the file that holds what is sent and is no secret. */
+export const NOT_SECRET = "notSecret";
 
 /** Headers that say how a request is framed, where it goes, or what MCP itself says in it. */
 const NOT_THE_OPERATORS =
@@ -58,24 +71,55 @@ export const WITHHELD = "[a credential of the gateway's operator]";
 /** The shortest text that is searched for: a word as short as `Bearer` is no secret. */
 const MIN_SECRET = 8;
 
+/** Where a value is parted into what may each be a secret: `sid=…;`, `token="…"`, a name and a password. */
+const PARTS = /[\s=;,"':]+/u;
+
+/** A text as a URL's query writes it: as a form writes it, which is what the gateway sends. */
+const asQuery = (text: string): string => new URLSearchParams([["", text]]).toString().slice(1);
+
+/** A text with the hexadecimal digits of its percent escapes in lower case. */
+const lowerEscapes = (text: string): string =>
+  text.replace(/%[0-9A-F]{2}/gu, (escape) => escape.toLowerCase());
+
+/**
+ * What base64 writes of a text wherever the text stands in what is
+ * written: at each of the three places a byte may have in a group of three,
+ * without the characters that depend on what comes before or after. A dump
+ * of a request in base64 holds one of these for each header it holds.
+ */
+function withinBase64(text: string): string[] {
+  const bytes = Buffer.from(text, "utf8");
+  return [0, 1, 2].map((before) => {
+    const written = Buffer.concat([Buffer.alloc(before), bytes]).toString("base64");
+    // The first characters hold the bytes before, and the last ones may hold those after.
+    const start = before === 0 ? 0 : before + 1;
+    const over = (before + bytes.length) % 3;
+    const end = written.replace(/=+$/u, "").length - (over === 0 ? 0 : 1);
+    return written.slice(start, end);
+  });
+}
+
 /**
  * Every text of the credentials that is never to be said: each value, each
- * word of a value (the token after `Bearer`), what `Basic` hides, and each
- * of these as base64 writes it.
+ * part of a value (the token after `Bearer`, the value after `sid=`), what
+ * `Basic` hides, and each of these as base64 writes it, as a URL writes
+ * it, as JSON text writes it, and in hexadecimal.
+ *
+ * What the operator listed as no secret is none: see `Credentials.open`.
  */
 export function secretsOf(credentials: Credentials): string[] {
   const secrets = new Set<string>();
   const take = (text: string): void => {
     if (text.length >= MIN_SECRET) secrets.add(text);
   };
-  const values = [
-    ...Object.values(credentials.headers),
-    ...Object.values(credentials.query),
-    ...Object.values(credentials.env),
-  ];
+  const kept = (kind: "headers" | "query" | "env"): string[] =>
+    Object.entries(credentials[kind])
+      .filter(([name]) => credentials.open?.[kind].includes(name) !== true)
+      .map(([, value]) => value);
+  const values = [...kept("headers"), ...kept("query"), ...kept("env")];
   for (const value of values) {
     take(value);
-    for (const word of value.split(/\s+/u)) {
+    for (const word of [...value.split(/\s+/u), ...value.split(PARTS)]) {
       take(word);
       // `Basic` is followed by a name and a password in base64: a server may say either back.
       if (/^[A-Za-z0-9+/_-]{8,}={0,2}$/u.test(word)) {
@@ -92,7 +136,20 @@ export function secretsOf(credentials: Credentials): string[] {
     take(bytes.toString("base64"));
     take(bytes.toString("base64").replace(/=+$/u, ""));
     take(bytes.toString("base64url"));
-    take(encodeURIComponent(secret));
+    for (const within of withinBase64(secret)) {
+      // Short of a dozen characters, what is left of it is found in texts that hold no secret.
+      if (within.length >= 12) take(within);
+    }
+    // As a URL writes it: in a path, and in a query, which is where the gateway itself puts a
+    // parameter. The two differ, and a server says back the address it was asked at.
+    for (const written of [encodeURIComponent(secret), asQuery(secret)]) {
+      take(written);
+      take(lowerEscapes(written));
+    }
+    // As JSON text writes it, where it holds a quotation mark or a backslash.
+    take(JSON.stringify(secret).slice(1, -1));
+    take(bytes.toString("hex"));
+    take(bytes.toString("hex").toUpperCase());
   }
   // The longest first: a value is replaced whole before a word of it is.
   return [...secrets].sort((one, other) => other.length - one.length);
@@ -176,15 +233,59 @@ export function credentialsIn(file: string): Credentials {
       `${file} is no credentials: it is not JSON that holds one object. The gateway does not say what it read there`,
     );
   }
+  const { [NOT_SECRET]: plain = {}, ...secret } = read;
+  if (!isObject(plain)) {
+    throw new UsageError(
+      `${file} is no credentials: \`${NOT_SECRET}\` has \`headers\`, \`query\` or \`env\`, as the file itself has`,
+    );
+  }
+  const hidden = kinds(file, secret, "");
+  const shown = kinds(file, plain, `, under \`${NOT_SECRET}\``);
+  const both = (kind: Kind): Record<string, string> => {
+    for (const name of Object.keys(shown[kind])) {
+      // One name, one value: a value is a secret or it is not.
+      if (Object.hasOwn(hidden[kind], name)) {
+        throw new UsageError(
+          `${file}: a name of \`${kind}\` stands under \`${NOT_SECRET}\` as well. It is sent once, and is a secret or is none`,
+        );
+      }
+    }
+    return { ...shown[kind], ...hidden[kind] };
+  };
+  const open = {
+    headers: Object.keys(shown.headers),
+    query: Object.keys(shown.query),
+    env: Object.keys(shown.env),
+  };
+  return {
+    headers: both("headers"),
+    query: both("query"),
+    env: both("env"),
+    ...(open.headers.length + open.query.length + open.env.length === 0 ? {} : { open }),
+  };
+}
+
+type Kind = "headers" | "query" | "env";
+
+/**
+ * The three kinds of thing a file of credentials holds, checked.
+ *
+ * @param where - Where in the file they stand, for what is said of a member that is wrong.
+ */
+function kinds(
+  file: string,
+  read: Readonly<Record<string, unknown>>,
+  where: string,
+): Record<Kind, Record<string, string>> {
   const { headers = {}, query = {}, env = {}, ...more } = read;
   if (!isObject(headers) || !isObject(query) || !isObject(env) || Object.keys(more).length > 0) {
     throw new UsageError(
-      `${file} is no credentials: it has \`headers\`, \`query\` or \`env\`, each an object of names and values`,
+      `${file} is no credentials: it has \`headers\`, \`query\` or \`env\`${where}, each an object of names and values`,
     );
   }
   // Which member is wrong is said by its place, and nothing of it is quoted.
   const wrong = (kind: string, place: number, why: string): UsageError =>
-    new UsageError(`${file}: the ${kind} at place ${String(place + 1)} ${why}`);
+    new UsageError(`${file}: the ${kind} at place ${String(place + 1)}${where} ${why}`);
   for (const [place, [name, value]] of Object.entries(headers).entries()) {
     if (!HEADER_NAME.test(name) || NOT_THE_OPERATORS.test(name)) {
       throw wrong(

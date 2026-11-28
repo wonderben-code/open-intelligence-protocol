@@ -8,7 +8,7 @@
  * says.
  */
 
-import { existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { type Message, systemClock } from "@oip/client";
@@ -19,9 +19,9 @@ import {
   problemDetails,
   sha256Digest,
 } from "@oip/core";
-import { fileNameOf, keepRecords, openMind, Store, UsageError } from "@oip/local";
+import { Arrivals, fileNameOf, keepRecords, openMind, Store, UsageError } from "@oip/local";
 import { clause } from "@oip/testkit";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   CREDENTIALS_FILE,
@@ -123,6 +123,36 @@ async function answer(
 }
 
 const text = (body: string): unknown => ({ mediaType: "text/plain", body });
+
+/**
+ * A network on which one mind's feed is longer than any client reads: each
+ * page of it is full, and says that another follows.
+ */
+function endless(mind: string): (request: Request) => Promise<Response> {
+  let page: Promise<{ type: string; body: { entries: unknown[] } }> | undefined;
+  return async (request) => {
+    const url = new URL(request.url);
+    if (!url.pathname.endsWith(`/mind/${mind.slice("did:oip:".length)}/feed`)) {
+      return fetch(request);
+    }
+    page ??= fetch(`${url.origin}${url.pathname}?limit=1`).then(async (served) => ({
+      type: served.headers.get("content-type") ?? "",
+      body: (await served.json()) as { entries: unknown[] },
+    }));
+    const { type, body } = await page;
+    const [first] = body.entries;
+    if (first === undefined) throw new Error("the mind has no feed to make longer");
+    const after = Number(url.searchParams.get("after") ?? "-1");
+    return new Response(
+      JSON.stringify({
+        ...body,
+        entries: Array.from({ length: 100 }, () => first),
+        next: after + 100,
+      }),
+      { headers: { "content-type": type } },
+    );
+  };
+}
 
 beforeAll(async () => {
   place = await new Place().start();
@@ -508,6 +538,145 @@ describe("the operator's checks", () => {
     }
   });
 
+  it(`${clause("L0 2.1")} are asked before anything is read for a requester: a mind they do not name, sending for another they do not name, has no feed fetched for it`, async () => {
+    // What the gateway's own mind asks of the network, by the path of each request.
+    const asked: string[] = [];
+    const watched = (): Gateway =>
+      new Gateway(
+        place.where("gateway", {
+          fetch: (request) => {
+            asked.push(new URL(request.url).pathname);
+            return fetch(request);
+          },
+        }),
+        { connect: tools.connect },
+      );
+    const feeds = (): string[] => asked.filter((path) => path.endsWith("/feed"));
+    const opened = await place.mind("firm");
+    let stranger: string;
+    let named: string;
+    try {
+      // Two minds the operator has named for nothing: one sends for the other, by a sound chain.
+      const delegation = await opened.mind.delegate({
+        delegate: boris,
+        command: "/oip/send",
+        expires: "2099-01-01T00:00:00Z",
+      });
+      const forTheFirm = (words: string): Promise<string> =>
+        call("boris", "echo", { text: words }, { onBehalfOf: { mind: firm, chain: [delegation] } });
+      stranger = await forTheFirm("For a firm nobody named.");
+      const calls = tools.calls.length;
+      const did = await watched().relay(ENDPOINT);
+      expect(did).toMatchObject({ called: [], declined: [stranger], failed: [] });
+      expect(tools.calls).toHaveLength(calls);
+      expect(feeds()).toStrictEqual([]);
+      expect((await answers("boris")).map(({ verb }) => verb)).toStrictEqual(["decline"]);
+      // Once the operator names the firm, its feed is what is read before its delegate is served.
+      allow({ "*": [firm] });
+      named = await forTheFirm("For a firm the operator named.");
+      expect(await watched().relay(ENDPOINT)).toMatchObject({ called: [named], declined: [] });
+      expect(feeds().length).toBeGreaterThan(0);
+      expect((await answers("boris")).map(({ verb }) => verb)).toStrictEqual(["deliver"]);
+    } finally {
+      keepRecords(opened);
+      opened.mind.close();
+      allow({ "*": [amina] });
+    }
+  });
+
+  it("let no request that cannot be judged keep the others waiting: what a pass could not deal with stands behind what was tried less often", async () => {
+    const opened = await place.mind("firm");
+    try {
+      allow({ "*": [firm, amina] });
+      const delegation = await opened.mind.delegate({
+        delegate: boris,
+        command: "/oip/send",
+        expires: "2099-01-01T00:00:00Z",
+      });
+      // The oldest request is one whose authority cannot be judged: the firm's feed cannot be read.
+      const unjudged = await call(
+        "boris",
+        "echo",
+        { text: "For the firm." },
+        { onBehalfOf: { mind: firm, chain: [delegation] } },
+      );
+      const hers = await call("amina", "echo", { text: "Mine." });
+      const state = { reading: false };
+      const unread = (): Gateway =>
+        new Gateway(
+          place.where("gateway", {
+            fetch: (request) => {
+              if (!new URL(request.url).pathname.endsWith("/feed")) return fetch(request);
+              state.reading = true;
+              return Promise.reject(new TypeError("fetch failed"));
+            },
+          }),
+          { connect: tools.connect },
+        );
+      // A pass whose time is spent once it has tried the feed: it got to the oldest alone.
+      const first = await unread().relay(ENDPOINT, () => state.reading);
+      expect(first.called).toStrictEqual([]);
+      expect(first.failed.map(({ packet }) => packet)).toStrictEqual([unjudged]);
+      // The next pass begins with the request that was not tried yet, though it is the younger.
+      state.reading = false;
+      const second = await unread().relay(ENDPOINT, () => state.reading);
+      expect(second.called).toStrictEqual([hers]);
+      expect(second.failed.map(({ packet }) => packet)).toStrictEqual([unjudged]);
+      expect(await answer("amina")).toMatchObject({ verb: "deliver", replyTo: hers });
+      // What is written of the request that waits: how often it was tried, and nothing else.
+      expect(new Store<unknown>(join(directory, "calls")).get(unjudged)).toStrictEqual({
+        state: "waiting",
+        tries: 2,
+      });
+      // With the feed there again, it is judged and called.
+      expect(await relay()).toMatchObject({ called: [unjudged], failed: [] });
+      expect((await answers("boris")).map(({ verb }) => verb)).toStrictEqual(["deliver"]);
+    } finally {
+      keepRecords(opened);
+      opened.mind.close();
+      allow({ "*": [amina] });
+    }
+  });
+
+  it(`${clause("L1 11.5")} tell a delegate at once where the feed of the mind that delegated is longer than the gateway reads: its request does not wait until it is too old`, async () => {
+    const opened = await place.mind("firm");
+    try {
+      allow({ "*": [firm, amina] });
+      const delegation = await opened.mind.delegate({
+        delegate: boris,
+        command: "/oip/send",
+        expires: "2099-01-01T00:00:00Z",
+      });
+      // The firm's feed has an entry at least.
+      await opened.mind.publishRecord(delegation);
+      const id = await call(
+        "boris",
+        "echo",
+        { text: "For the firm, whose feed is long." },
+        { onBehalfOf: { mind: firm, chain: [delegation] } },
+      );
+      const made = tools.calls.length;
+      const long = new Gateway(place.where("gateway", { fetch: endless(firm) }), {
+        connect: tools.connect,
+      });
+      expect(await long.relay(ENDPOINT)).toMatchObject({ called: [], declined: [id], failed: [] });
+      expect(tools.calls).toHaveLength(made);
+      expect(await answer("boris")).toStrictEqual({
+        verb: "decline",
+        replyTo: id,
+        content: text(
+          "The gateway cannot tell whether the delegation you ask under stands: the feed of the mind that delegated, or a record it would have to read, is larger than this gateway reads. The tool was not called.",
+        ),
+      });
+      // It was answered: nothing of it waits for a pass that could read the feed.
+      expect(await relay()).toMatchObject({ called: [], sent: [], failed: [] });
+    } finally {
+      keepRecords(opened);
+      opened.mind.close();
+      allow({ "*": [amina] });
+    }
+  });
+
   it("are read before any tool is called: with checks that cannot be read, the requests wait", async () => {
     const id = await call("amina", "echo", { text: "Wait for me." });
     const calls = tools.calls.length;
@@ -614,6 +783,98 @@ describe("a call of a tool", () => {
     await answer("amina");
   });
 
+  it("answers a request once, though the process stood still in its call: a pass that lost its hold while the tool ran writes and sends nothing more", async () => {
+    const id = await call("amina", "echo", { text: "Pay once." });
+    const made = tools.calls.length;
+    let second: unknown;
+    tools.onCall = async () => {
+      tools.onCall = undefined;
+      // A minute passes for this process without its touching its hold: the file is as old as that.
+      const old = new Date(Date.now() - 60_000);
+      utimesSync(join(directory, RELAY_HOLD_FILE), old, old);
+      // A second process starts, as a supervisor starts one for a process that does not answer.
+      second = await relay();
+    };
+    let first;
+    try {
+      first = await relay();
+    } finally {
+      tools.onCall = undefined;
+    }
+    // The second found that a tool was being called, and told the requester so. It called nothing.
+    expect(second).toMatchObject({ called: [], sent: [{ verb: "error" }] });
+    // The first woke with the result, and found its hold another's.
+    expect(first).toMatchObject({ called: [id], sent: [], receipts: [] });
+    expect(first.failed).toMatchObject([{ packet: id }]);
+    expect(first.failed[0]?.message).toContain("lost its hold");
+    expect(tools.calls).toHaveLength(made + 1);
+    // One answer to one request: what the pass that took over said stands.
+    const got = (await answers("amina")).filter(({ replyTo }) => replyTo === id);
+    expect(got.map(({ verb }) => verb)).toStrictEqual(["error"]);
+    expect(await relay()).toMatchObject({ called: [], sent: [] });
+  });
+
+  it("is made by no pass that has lost its hold: what waits is left to the process that has the mind's directory now", async () => {
+    const id = await call("amina", "echo", { text: "The first of two." });
+    const other = await call("amina", "echo", { text: "The second of two." });
+    const made = tools.calls.length;
+    const file = join(directory, RELAY_HOLD_FILE);
+    tools.onCall = () => {
+      tools.onCall = undefined;
+      // Another process took the directory over while this one stood still in its call. It
+      // has done nothing yet.
+      writeFileSync(file, "1 0123456789abcdef01234567\n");
+    };
+    let first;
+    try {
+      first = await relay();
+    } finally {
+      tools.onCall = undefined;
+    }
+    // The call that was under way returned, and nothing was written or sent of it. The
+    // request behind it was not begun.
+    expect(first).toMatchObject({ called: [id], sent: [], receipts: [] });
+    expect(tools.calls).toHaveLength(made + 1);
+    // The other process ends, and a pass that holds the directory deals with both: the first
+    // may have been called, so it is not called again, and the second is called now.
+    rmSync(file);
+    const after = await relay();
+    expect(after.called).toStrictEqual([other]);
+    expect(after.sent.map(({ verb }) => verb).sort()).toStrictEqual(["deliver", "error"]);
+    expect(tools.calls).toHaveLength(made + 2);
+    expect((await answers("amina")).map(({ replyTo }) => replyTo).sort()).toStrictEqual(
+      [id, other].sort(),
+    );
+  });
+
+  it("is written of until its request is done with: a pass that stops between the two finds the answer written down, and calls no tool again", async () => {
+    const id = await call("amina", "echo", { text: "Once, whatever stops the pass." });
+    const made = tools.calls.length;
+    // The request cannot be let go of, as where the disk is away for a moment.
+    const done = vi.spyOn(Arrivals.prototype, "done").mockImplementationOnce(() => {
+      throw new Error("the request could not be let go of");
+    });
+    let first;
+    try {
+      first = await relay();
+    } finally {
+      done.mockRestore();
+    }
+    expect(first).toMatchObject({
+      called: [id],
+      failed: [{ packet: id, message: "the request could not be let go of" }],
+    });
+    // It waits still, and what is written of its call says that it was answered.
+    expect(new Store<{ state: string }>(join(directory, "calls")).get(id)?.state).toBe("answered");
+    const again = await relay();
+    expect(again.called).toStrictEqual([]);
+    expect(tools.calls).toHaveLength(made + 1);
+    expect(
+      (await answers("amina")).every(({ replyTo, verb }) => replyTo === id && verb === "deliver"),
+    ).toBe(true);
+    expect(await relay()).toMatchObject({ called: [], sent: [] });
+  });
+
   it("is not begun once a pass has had its time: what is left waits for the next", async () => {
     const id = await call("amina", "echo", { text: "Next time." });
     const calls = tools.calls.length;
@@ -629,7 +890,8 @@ describe("a call of a tool", () => {
       return asked > 1;
     });
     expect(cut).toMatchObject({ called: [], sent: [], failed: [] });
-    expect(asked).toBe(2);
+    // Asked before the packet, and again before the call: and before anything else it might begin.
+    expect(asked).toBeGreaterThanOrEqual(2);
     expect(tools.calls).toHaveLength(calls);
     expect((await relay()).called).toStrictEqual([id]);
     await answer("amina");
@@ -649,10 +911,12 @@ describe("a call of a tool", () => {
     await answers("amina");
   });
 
-  it("is not made for a request that waited until it was too old, and the requester is told so", async () => {
+  it(`${clause("L0 2.1", "L1 12.4")} is not made for a request that waited until it was too old, and the requester is told so with verb \`error\``, async () => {
     const id = await call("amina", "echo", { text: "Too late." });
     // By its own word, it waits ten minutes at most.
     const brief = await call("amina", "echo", { text: "Sooner." }, { expiresIn: 600 });
+    // And one that is past its time by less than a receiver allows, when the server is there again.
+    const nearly = await call("amina", "echo", { text: "Nearly too late." }, { expiresIn: 800 });
     tools.down = true;
     await relay();
     tools.down = false;
@@ -672,17 +936,24 @@ describe("a call of a tool", () => {
     };
     const old =
       "The request waited until it was too old to act on: the MCP server, or a feed the gateway reads before it acts, could not be reached in time. The tool was not called.";
-    // Past the time its sender gave it, with the allowance for two clocks (Layer 1, 12.4).
+    // Past the time its sender gave it, with the allowance for two clocks (Layer 1, 12.4). The
+    // third is past its own time by 105 seconds, which is within the allowance: it is called.
     const first = await later(600 + 300 + 5);
-    expect(first.called).toStrictEqual([id]);
-    expect(first.sent.map(({ verb }) => verb).sort()).toStrictEqual(["deliver", "error"]);
-    expect(tools.calls).toHaveLength(calls + 1);
+    // What was tried less often comes first: the order is not what is asked here.
+    expect([...first.called].sort()).toStrictEqual([id, nearly].sort());
+    expect(first.sent.map(({ verb }) => verb).sort()).toStrictEqual([
+      "deliver",
+      "deliver",
+      "error",
+    ]);
+    expect(tools.calls).toHaveLength(calls + 2);
     const said = await answers("amina");
     expect(said.find(({ replyTo }) => replyTo === brief)).toMatchObject({
       verb: "error",
       content: text(old),
     });
     expect(said.find(({ replyTo }) => replyTo === id)).toMatchObject({ verb: "deliver" });
+    expect(said.find(({ replyTo }) => replyTo === nearly)).toMatchObject({ verb: "deliver" });
 
     // A request of a session names no time of its own. It waits a day, and no longer.
     const opened = await place.mind("amina");
@@ -747,6 +1018,26 @@ describe("a call of a tool", () => {
     );
     // And the request is done with.
     expect(await relay()).toMatchObject({ called: [], sent: [] });
+  });
+
+  it("is not made where what is written of the request cannot be read: it may be that the tool was being called", async () => {
+    const id = await call("amina", "echo", { text: "Send the money, once." });
+    // A pass wrote down that it was calling, and the file is damaged since.
+    const calls = join(directory, "calls");
+    new Store<unknown>(calls).put(id, { state: "calling" });
+    const file = join(calls, `${fileNameOf(id)}.json`);
+    expect(existsSync(file)).toBe(true);
+    writeFileSync(file, '{"key":');
+    expect(new Store<unknown>(calls).get(id)).toBeUndefined();
+    const before = tools.calls.length;
+    const did = await relay();
+    expect(did).toMatchObject({ called: [], failed: [] });
+    expect(tools.calls).toHaveLength(before);
+    const said = await answer("amina");
+    expect(said).toMatchObject({ verb: "error", replyTo: id });
+    expect((said.content as { body: string }).body).toContain(
+      "It does not know whether the tool ran, and does not call it a second time.",
+    );
   });
 
   it("is not made a second time where it did not end as a call does", async () => {
@@ -1142,17 +1433,127 @@ describe("a Commitment the bridged mind entered into", () => {
     const { feed } = await place.reader().feed(bridged);
     expect(feed.entries.filter(({ entry }) => entry.object === contentId(receipt))).toHaveLength(1);
   });
+
+  it(`${clause("L0 1.4")} writes down what a tool returned before it signs: a pass that stops between the Receipt and the answer brings that Receipt, and says nothing of not knowing`, async () => {
+    const { ref } = await entered("The server echoes for Amina, and the pass stops.");
+    const id = await call(
+      "amina",
+      "echo",
+      { text: "Returned once." },
+      { context: { refs: [ref] } },
+    );
+    const calls = new Store<JsonObject>(join(directory, "calls"));
+    // The answer cannot be written down, once: a full disk, or a process that is killed there.
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- it is called with its store, below
+    const put = Store.prototype.put;
+    let stopped = 0;
+    const failing = vi.spyOn(Store.prototype, "put").mockImplementation(function (
+      this: Store<unknown>,
+      key: string,
+      value: unknown,
+    ) {
+      if (stopped === 0 && (value as { state?: string }).state === "answered") {
+        stopped += 1;
+        throw new Error("no space left on device");
+      }
+      put.call(this, key, value);
+    });
+    let first;
+    try {
+      first = await relay();
+    } finally {
+      failing.mockRestore();
+    }
+    expect(stopped).toBe(1);
+    expect(first.receipts).toStrictEqual([]);
+    expect(first.failed).toMatchObject([{ packet: id }]);
+    // What is written of the call says that the tool returned, and what.
+    const body = { content: [{ type: "text", text: "Returned once." }] };
+    expect(calls.get(id)).toStrictEqual({
+      state: "returned",
+      tool: "echo",
+      body,
+      failed: false,
+      commitment: ref,
+    });
+    const signed = async (): Promise<JsonObject[]> => {
+      const its = await openMind({ edges: place.machine(), dir: directory });
+      try {
+        return (its.mind.records() as unknown as JsonObject[]).filter(
+          (record) =>
+            record["type"] === "Receipt" &&
+            JSON.stringify(record["evidence"] ?? null).includes(`${amina}/${id}`),
+        );
+      } finally {
+        its.mind.close();
+      }
+    };
+    const [receipt] = await signed();
+    expect(receipt).toBeDefined();
+
+    // The next pass does not call the tool, signs no second Receipt, and brings the first.
+    const made = tools.calls.length;
+    const did = await relay();
+    expect(tools.calls).toHaveLength(made);
+    expect(did.receipts).toStrictEqual([{ id: contentId(receipt ?? {}), about: ref }]);
+    expect(await signed()).toStrictEqual([receipt]);
+    const brought = await answer("amina");
+    expect(brought.verb).toBe("deliver");
+    const { parts } = brought.content as { parts: { body: unknown }[] };
+    expect(parts[0]?.body).toStrictEqual(body);
+    expect(parts[1]?.body).toStrictEqual(receipt);
+  });
+
+  it("makes the answer of what was written down where a pass stopped before it signed: the tool is not called again", async () => {
+    const { ref } = await entered("The server echoes for Amina, and the pass stops sooner.");
+    const id = await call("amina", "echo", { text: "Never sent." }, { context: { refs: [ref] } });
+    // As a pass leaves it that stopped once the tool had returned: what it returned, and no more.
+    const body = { content: [{ type: "text", text: "Written down." }] };
+    new Store<unknown>(join(directory, "calls")).put(id, {
+      state: "returned",
+      tool: "echo",
+      body,
+      failed: false,
+      commitment: ref,
+    });
+    const made = tools.calls.length;
+    const did = await relay();
+    expect(tools.calls).toHaveLength(made);
+    expect(did.receipts).toMatchObject([{ about: ref }]);
+    const { parts } = (await answer("amina")).content as { parts: { body: JsonObject }[] };
+    expect(parts[0]?.body).toStrictEqual(body);
+    expect(parts[1]?.body).toMatchObject({ type: "Receipt", outcome: "progress", about: ref });
+    expect(contentId(parts[1]?.body ?? {})).toBe(did.receipts[0]?.id);
+    // A result the server marked as an error is answered as one, with no Receipt.
+    const failed = await call("amina", "echo", { text: "x" }, { context: { refs: [ref] } });
+    new Store<unknown>(join(directory, "calls")).put(failed, {
+      state: "returned",
+      tool: "echo",
+      body: { isError: true, content: [] },
+      failed: true,
+      commitment: ref,
+    });
+    expect((await relay()).receipts).toStrictEqual([]);
+    expect(await answer("amina")).toMatchObject({ verb: "error" });
+    expect(tools.calls).toHaveLength(made);
+  });
 });
 
 describe("a Receipt the bridged mind published", () => {
-  it(`${clause("L2 10.2")} has one entry in the mind's feed, whatever stops the pass after it is published`, async () => {
+  /**
+   * A request that was answered with a Receipt, put back as a pass leaves
+   * it that published the Receipt and stopped before it wrote down that it
+   * had: the request waits still, with its answer and its Receipt written
+   * down.
+   */
+  async function publishedAndStopped(words: string) {
     const hers = await place.mind("amina");
     const proposed = await hers.mind.commitment({
       parties: [
         { mind: amina, role: "creditor", required: true },
         { mind: bridged, role: "debtor", required: true },
       ],
-      promise: "The server echoes for Amina, and says so once.",
+      promise: `The server echoes for Amina, and says so once: ${words}`,
       terms: {},
     });
     keepRecords(hers);
@@ -1162,7 +1563,7 @@ describe("a Receipt the bridged mind published", () => {
     keepRecords(its);
     its.mind.close();
 
-    const id = await call("amina", "echo", { text: "Said once." }, { context: { refs: [ref] } });
+    const id = await call("amina", "echo", { text: words }, { context: { refs: [ref] } });
     // The request as it waits, while the tool is called.
     const pending = new Store<unknown>(join(directory, "pending"));
     let waited: unknown;
@@ -1184,8 +1585,6 @@ describe("a Receipt the bridged mind published", () => {
       return feed.entries.filter(({ entry }) => entry.object === contentId(receipt)).length;
     };
     expect(await entries()).toBe(1);
-    // A pass that published the Receipt, and stopped before it wrote down that it had: the
-    // request waits still, with its answer and its Receipt written down.
     pending.put(id, waited);
     new Store<unknown>(join(directory, "calls")).put(id, {
       state: "answered",
@@ -1193,12 +1592,38 @@ describe("a Receipt the bridged mind published", () => {
       content: [result],
       receipt,
     });
+    return { ref, receipt, parts, entries };
+  }
+
+  it(`${clause("L2 10.2")} has one entry in the mind's feed, whatever stops the pass after it is published`, async () => {
+    const { ref, receipt, parts, entries } = await publishedAndStopped("Said once.");
     const made = tools.calls.length;
     const again = await relay();
     expect(again).toMatchObject({ called: [], receipts: [{ id: contentId(receipt), about: ref }] });
     expect(tools.calls).toHaveLength(made);
     // The feed said that it had the Receipt, and it was not given a second entry.
     expect(await entries()).toBe(1);
+    expect((await answer("amina")).content).toStrictEqual({ parts });
+    expect(await relay()).toMatchObject({ called: [], sent: [], receipts: [] });
+  });
+
+  it(`${clause("L1 10.2")} is published again where the mind's feed is longer than is read, and cannot say that it has it: the request is answered, and waits for no feed`, async () => {
+    const { ref, receipt, parts, entries } = await publishedAndStopped(
+      "Said, and the feed is long.",
+    );
+    const made = tools.calls.length;
+    const long = new Gateway(place.where("gateway", { fetch: endless(bridged) }), {
+      connect: tools.connect,
+    });
+    const again = await long.relay(ENDPOINT);
+    expect(again).toMatchObject({
+      called: [],
+      failed: [],
+      receipts: [{ id: contentId(receipt), about: ref }],
+    });
+    expect(tools.calls).toHaveLength(made);
+    // The Receipt has a second entry, which a record may have. It is one Receipt still.
+    expect(await entries()).toBe(2);
     expect((await answer("amina")).content).toStrictEqual({ parts });
     expect(await relay()).toMatchObject({ called: [], sent: [], receipts: [] });
   });

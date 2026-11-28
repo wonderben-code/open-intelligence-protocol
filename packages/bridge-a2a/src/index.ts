@@ -67,12 +67,22 @@ export {
   type PublicJwk,
   verifySignatures,
 } from "./signature.ts";
-export { BridgeError, type Bridged, Gateway, type GatewayEdges, PROTOCOL } from "./gateway.ts";
+export {
+  DELIVERY,
+  BridgeError,
+  type Bridged,
+  Gateway,
+  type GatewayEdges,
+  PROTOCOL,
+  RELAY_HOLD_FILE,
+} from "./gateway.ts";
 export {
   type Asked,
   type Held,
   MAX_IDLE_CONTEXT_SECONDS,
   MAX_KEPT_SECONDS,
+  MAX_TASK_MESSAGES,
+  MAX_TASK_SIZE,
   MAX_TASKS,
   MAX_UNANNOUNCED_SECONDS,
   type Page,
@@ -80,7 +90,7 @@ export {
 export { Fault } from "./fault.ts";
 export { Front, type FrontOptions, type ServedMind, type Taking } from "./front.ts";
 export { A2aServer, type Answer, type Asking, MAX_REQUEST_BYTES } from "./server.ts";
-export { listen, type Listening, type Served as ServedInterface } from "./listen.ts";
+export { listen, LISTENING, type Listening, type Served as ServedInterface } from "./listen.ts";
 export { type Host, main, type Reach, type Serving, VERSION } from "./main.ts";
 export { MAX_CARRIED_BYTES, MAX_FETCHED } from "./content.ts";
-export { MAX_FOLLOWED_SECONDS, MAX_OPEN_TASKS, type Relayed } from "./relay.ts";
+export { MAX_FOLLOWED_SECONDS, MAX_OPEN_TASKS, type Relayed, RESEND_SECONDS } from "./relay.ts";

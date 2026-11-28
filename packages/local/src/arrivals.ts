@@ -14,6 +14,7 @@
 
 import { join } from "node:path";
 
+import type { Retried } from "@oip/client";
 import type { JsonObject } from "@oip/core";
 
 import type { Opened } from "./mind.ts";
@@ -43,6 +44,9 @@ export class Arrivals {
     // Written down before the client notes that it has them, and before they are gone from the
     // mailbox: a process that stops at any moment finds each packet there, or here.
     await this.#opened.mind.receive({
+      // What the mind could not send before is tried when the program has time for it: see
+      // `retry`. A try waits for each endpoint a recipient names, and a reading is not to.
+      retry: false,
       keep: (accepted) => {
         for (const received of accepted) {
           const kept = keptOf(received);
@@ -78,5 +82,20 @@ export class Arrivals {
   /** Is done with a packet: it waits no more. */
   done(id: string): void {
     this.#pending.delete(id);
+  }
+
+  /**
+   * Tries again what the mind could not send before and is due, for as long
+   * as the program has: see `Mind.retry`.
+   *
+   * @param spent - Asked before each packet: `true` leaves the rest for another time.
+   * @returns What became of each packet that was tried: a program that keeps
+   *   what it sent until an endpoint took it reads here that one did.
+   */
+  retry(spent?: () => boolean): Promise<Retried[]> {
+    return this.#opened.mind.retry({
+      only: "due",
+      ...(spent === undefined ? {} : { spent }),
+    });
   }
 }

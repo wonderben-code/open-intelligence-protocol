@@ -6,7 +6,7 @@ A mind has keys of four roles (Layer 1, 3.4 and 3.5). A keystore seals each role
 
 - **Nothing secret leaves it** but in a backup, which is sealed. A handle gives public keys, signatures, and what was sealed to the mind.
 - **A control key signs one identity event**, and is destroyed once that event is published (Layer 1, 3.11 and 7.4). The keystore remembers the event before the key signs it, so a process that stops in between cannot sign another.
-- **It implements no cryptography.** Keys are stretched with scrypt (`@noble/hashes`) and sealed with XChaCha20-Poly1305 (`@noble/ciphers`), each checked against its published vectors ([ADR-0017](../../docs/adr/0017-the-keystore.md)).
+- **It implements no cryptography.** Keys are stretched with scrypt (Node's own on Node, and that of `@noble/hashes` elsewhere: one function, [ADR-0040](../../docs/adr/0040-nodes-own-scrypt-on-node.md)) and sealed with XChaCha20-Poly1305 (`@noble/ciphers`), each checked against its published vectors ([ADR-0017](../../docs/adr/0017-the-keystore.md)).
 
 The package has two entries. `@oip/keystore` runs anywhere, and has a storage for browsers. `@oip/keystore/node` adds a storage that is a directory and the keychain of the operating system.
 

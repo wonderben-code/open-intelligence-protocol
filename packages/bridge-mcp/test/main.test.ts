@@ -318,6 +318,120 @@ describe("oip-bridge-mcp", () => {
     writeFileSync(join(directory, POLICY_FILE), JSON.stringify({ allow: {} }));
   });
 
+  it("gives each server its own turn: one that is slow to answer keeps no other waiting, pass after pass", async () => {
+    const gateway = join(place.root, "gateway");
+    const SLOW = "https://slow.lexis.example/mcp";
+    const bridge = async (url: string): Promise<{ mind: string; directory: string }> => {
+      const { out } = await run("bridge", url);
+      return {
+        mind: /is bridged as (did:oip:[a-z2-7]+)/u.exec(out)?.[1] ?? "",
+        directory: /in (.*)policy\.json/u.exec(out)?.[1] ?? "",
+      };
+    };
+    const fast = await bridge(URL_OF);
+    const slow = await bridge(SLOW);
+    for (const { directory } of [fast, slow]) {
+      writeFileSync(join(directory, POLICY_FILE), JSON.stringify({ allow: { echo: [amina] } }));
+    }
+    const opened = await place.mind("amina");
+    const ask = (to: string): Promise<unknown> =>
+      opened.mind.send({
+        to: [to],
+        verb: "request",
+        content: {
+          mediaType: "application/json",
+          body: { tool: "echo", arguments: { text: "?" } },
+        },
+      });
+    const state = { slowIsThere: false };
+    const host = process();
+    // A request waits for the slow server before the serving begins: its first pass connects.
+    await ask(slow.mind);
+    const serving = (await main(["--dir", gateway, "serve", "--every", "1"], host, {
+      machine: place.machine(),
+      connect: async (target, credentials) => {
+        if (target.kind === "http" && target.url === SLOW) {
+          await new Promise((resolve) => setTimeout(resolve, 12_000));
+          state.slowIsThere = true;
+        }
+        return tools.connect(target, credentials);
+      },
+    })) as Serving;
+    try {
+      // Two requests of the other server, the second sent once the first was answered: each is
+      // answered by a pass of its own, while the pass for the slow server is still under way.
+      for (const round of [1, 2]) {
+        await ask(fast.mind);
+        let heard = 0;
+        for (let tries = 0; tries < 200 && heard === 0; tries += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          const read = await opened.mind.receive();
+          heard = read.received.filter(({ from }) => from === fast.mind).length;
+        }
+        expect(heard, `round ${String(round)}`).toBe(1);
+        expect(state.slowIsThere, `round ${String(round)}`).toBe(false);
+      }
+    } finally {
+      keepRecords(opened);
+      opened.mind.close();
+      host.signal("SIGTERM");
+      await serving.ended;
+      for (const { directory } of [fast, slow]) {
+        writeFileSync(join(directory, POLICY_FILE), JSON.stringify({ allow: {} }));
+      }
+    }
+  }, 60_000);
+
+  it("gives a pass its time and no more: with none to spend, nothing is called, and the request waits for a pass that has some", async () => {
+    const gateway = join(place.root, "gateway");
+    const out = (await run("bridge", URL_OF)).out;
+    const bridged = /is bridged as (did:oip:[a-z2-7]+)/u.exec(out)?.[1] ?? "";
+    const directory = /in (.*)policy\.json/u.exec(out)?.[1] ?? "";
+    writeFileSync(join(directory, POLICY_FILE), JSON.stringify({ allow: { echo: [amina] } }));
+    const opened = await place.mind("amina");
+    const { id } = await opened.mind.send({
+      to: [bridged],
+      verb: "request",
+      content: { mediaType: "application/json", body: { tool: "echo", arguments: { text: "?" } } },
+    });
+    /** How many answers to this request she has been sent since she last looked. */
+    const answered = async (): Promise<number> =>
+      (await opened.mind.receive()).received.filter(({ packet }) => packet.replyTo === id).length;
+    const calls = tools.calls.length;
+    const serve = (host: ReturnType<typeof process>, passMs?: number): Promise<number | Serving> =>
+      main(["--dir", gateway, "serve", "--every", "1"], host, {
+        connect: tools.connect,
+        machine: place.machine(),
+        ...(passMs === undefined ? {} : { passMs }),
+      });
+    try {
+      // Passes that have had their time before they begin: a few of them, and no call.
+      const hurried = process();
+      const first = (await serve(hurried, -1)) as Serving;
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      hurried.signal("SIGTERM");
+      await first.ended;
+      expect(tools.calls).toHaveLength(calls);
+      expect(await answered()).toBe(0);
+      // With the time a pass has, the request is answered.
+      const host = process();
+      const second = (await serve(host)) as Serving;
+      let heard = 0;
+      for (let tries = 0; tries < 400 && heard === 0; tries += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        heard = await answered();
+      }
+      host.signal("SIGTERM");
+      await second.ended;
+      expect(heard).toBe(1);
+      expect(tools.calls.length).toBeGreaterThan(calls);
+    } finally {
+      keepRecords(opened);
+      opened.mind.close();
+      writeFileSync(join(directory, POLICY_FILE), JSON.stringify({ allow: {} }));
+    }
+  }, 60_000);
+
   it("serves from a directory one process at a time: a second is refused, and told why", async () => {
     const gateway = join(place.root, "gateway");
     const file = join(gateway, HOLD_FILE);

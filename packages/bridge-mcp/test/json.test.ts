@@ -116,6 +116,20 @@ describe("a value with a number that is not finite", () => {
     // A finite number that no record has is carried, as text.
     expect(carriedJson(1e300)).toBe("1e+300");
   });
+
+  it("is not carried where it lies deeper than a value is looked at: what was not looked at is not said to have none", () => {
+    const nested = (levels: number, inner: unknown): unknown => {
+      let value = inner;
+      for (let level = 0; level < levels; level += 1) value = [value];
+      return value;
+    };
+    // Within what is walked, a value with no such number is carried as its text.
+    expect(carriedJson(nested(250, 1))).toBe(`${"[".repeat(250)}1${"]".repeat(250)}`);
+    expect(() => carriedJson(nested(250, Number.POSITIVE_INFINITY))).toThrow(Unsayable);
+    // Deeper, nothing is carried: `null` would stand where the number was.
+    expect(() => carriedJson(nested(258, Number.POSITIVE_INFINITY))).toThrow(Unsayable);
+    expect(() => carriedJson(nested(258, 1))).toThrow(Unsayable);
+  });
 });
 
 describe("the size of a body in the record that carries it", () => {
@@ -171,6 +185,49 @@ describe("JSON text that a requester wrote", () => {
     expect(readJsonText('{"tool":"pay","arguments":{"amount":1e999}}')).toBeUndefined();
     expect(readJsonText("-1e999")).toBeUndefined();
     expect(readJsonText("1e308")).toStrictEqual({ value: 1e308 });
+  });
+
+  it(`${clause("L0 2.1")} is not read where a number of it is read as another: a reader with numbers of any length would make another call`, () => {
+    for (const text of [
+      // One more than the largest whole number a double steps by one to.
+      '{"tool":"pay","arguments":{"account":9007199254740993}}',
+      // An identifier of 64 bits.
+      '{"tool":"delete_message","arguments":{"id":1234567890123456789}}',
+      // More digits than a double keeps.
+      '{"tool":"pay","arguments":{"amount":0.1000000000000000055511151231257827}}',
+      "[1, 2, 123456789012345678901234567890]",
+      "-9007199254740993",
+      "1.00000000000000001",
+    ]) {
+      expect(readJsonText(text), text).toBeUndefined();
+    }
+    // What a double holds as it is written is read, however it is written.
+    for (const [text, value] of [
+      ["9007199254740992", 9007199254740992],
+      ["-9007199254740991", -9007199254740991],
+      ["0.1", 0.1],
+      ["0.30000000000000004", 0.30000000000000004],
+      ["1.50", 1.5],
+      ["100e-2", 1],
+      ["1E3", 1000],
+      ["0.0", 0],
+      ["-0", -0],
+      ["0e5", 0],
+      ["1e21", 1e21],
+      ["123456789012345680000", 123456789012345680000],
+      ["5e-324", 5e-324],
+      ["1.7976931348623157e308", 1.7976931348623157e308],
+    ] as const) {
+      expect(readJsonText(text), text).toStrictEqual({ value });
+    }
+    // A number in a string is a string: nobody reads it as anything else.
+    expect(
+      readJsonText('{"id":"1234567890123456789","note":"-9007199254740993 e5"}'),
+    ).toStrictEqual({ value: { id: "1234567890123456789", note: "-9007199254740993 e5" } });
+    // What is no number is no JSON.
+    for (const text of ["01", "1.", "--1", "1e", "+1", "1.2.3"]) {
+      expect(readJsonText(text), text).toBeUndefined();
+    }
   });
 });
 

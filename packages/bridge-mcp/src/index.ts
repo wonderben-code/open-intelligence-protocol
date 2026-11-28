@@ -25,10 +25,12 @@ export {
   CREDENTIALS_FILE,
   credentialsIn,
   NONE,
+  NOT_SECRET,
   readCredentials,
   WITHHELD,
 } from "./credentials.ts";
 export {
+  DELIVERY,
   type Bridged,
   type BridgedNow,
   BridgeError,

@@ -157,6 +157,10 @@ export async function resolveDid(
       "A version of a did:oip mind is named by versionId: this method has no document by versionTime.",
     );
   }
+  // One version is asked for, or none. Of two, a caller would be given whichever came first.
+  if (parameters.getAll("versionId").length > 1) {
+    return none("invalidDidUrl", "A DID URL names one version: versionId is there more than once.");
+  }
   const versionId = parameters.get("versionId");
   try {
     // A lookup of its own for each resolution: nothing one caller asked about is kept for another.

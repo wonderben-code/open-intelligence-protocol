@@ -36,6 +36,8 @@ interface TestResult {
   readonly fullName: string;
   readonly title: string;
   readonly status: string;
+  /** What a test that failed said, one message for each assertion that did not hold. */
+  readonly failureMessages?: readonly string[];
 }
 
 interface VitestReport {
@@ -149,13 +151,17 @@ for (const test of tests) {
 
 if (!report.success || report.numFailedTests > 0 || report.numFailedTestSuites > 0) {
   const broken = report.testResults.filter((file) => file.status !== "passed").length;
-  // Name the tests: a failure that happens once in ten runs must be found from this line.
+  // Name the tests, each with the first of what it said: a failure that happens once in ten
+  // runs must be found from these lines, for the run is not there to be asked again.
   // And name a file that did not pass though no test of it failed, with what it said: a
   // hook that ran out of time, or a file that could not be loaded.
   const failed = report.testResults.flatMap((file) => {
     const tests = file.assertionResults
       .filter((test) => test.status === "failed")
-      .map((test) => `${relative(repoRoot, file.name)}: ${test.fullName}`);
+      .map((test) => {
+        const said = (test.failureMessages?.[0] ?? "").trim().split("\n").slice(0, 6).join(" | ");
+        return `${relative(repoRoot, file.name)}: ${test.fullName}${said === "" ? "" : `\n        ${said.slice(0, 600)}`}`;
+      });
     if (tests.length > 0 || file.status === "passed") return tests;
     const [why = "it did not say why"] = (file.message ?? "").trim().split("\n");
     return [`${relative(repoRoot, file.name)}: the file did not pass: ${why.slice(0, 300)}`];

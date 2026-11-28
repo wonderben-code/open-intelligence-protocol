@@ -107,6 +107,50 @@ describe("what a program remembers of its work between its runs", () => {
     expect(store.all()).toHaveLength(keys.length);
   });
 
+  it("keeps a key with half a pair of surrogates apart from the key that is its JSON text", () => {
+    const store = new Store<string>(dir);
+    const half = `task-${String.fromCodePoint(0xd800)}`;
+    const itsText = JSON.stringify(half);
+    expect(store.nameOf(half)).not.toBe(store.nameOf(itsText));
+    store.put(half, "of the half");
+    store.put(itsText, "of its text");
+    expect(store.get(half)).toBe("of the half");
+    expect(store.get(itsText)).toBe("of its text");
+    expect(store.count()).toBe(2);
+    // A key with no such half is named as any text is.
+    expect(store.nameOf("plain")).toMatch(/^[0-9a-f]{40}\.json$/u);
+    expect(store.nameOf(half)).toMatch(/^[0-9a-f]{40}\.json$/u);
+  });
+
+  it("says how many values it keeps, and which files have changed, without reading one", () => {
+    const store = new Store<{ state: string }>(dir);
+    expect(store.count()).toBe(0);
+    expect(store.stamps()).toStrictEqual([]);
+    store.put("a", { state: "one" });
+    store.put("b", { state: "two" });
+    expect(store.count()).toBe(2);
+    const before = new Map(store.stamps().map(({ file, stamp }) => [file, stamp]));
+    expect([...before.keys()].sort()).toStrictEqual([store.nameOf("a"), store.nameOf("b")].sort());
+    // What is written again has another stamp: it is longer now. What was not has the same.
+    store.put("a", { state: "one, and more" });
+    const after = new Map(store.stamps().map(({ file, stamp }) => [file, stamp]));
+    expect(after.get(store.nameOf("a"))).not.toBe(before.get(store.nameOf("a")));
+    expect(after.get(store.nameOf("b"))).toBe(before.get(store.nameOf("b")));
+    // A file a stamp names is read by its name.
+    expect(store.read(store.nameOf("a"))).toStrictEqual({
+      key: "a",
+      value: { state: "one, and more" },
+    });
+    // What holds no such thing, or is not there, is none. A file half written is not counted.
+    writeFileSync(join(dir, "0000.json"), "{");
+    writeFileSync(join(dir, `${store.nameOf("c")}.partial`), "{}");
+    expect(store.read("0000.json")).toBeUndefined();
+    expect(store.read("absent.json")).toBeUndefined();
+    expect(store.count()).toBe(3);
+    store.delete("b");
+    expect(store.stamps().map(({ file }) => file)).not.toContain(store.nameOf("b"));
+  });
+
   it("reads no file but those it wrote whole, and clears away what a stop left half written", () => {
     const store = new Store<number>(dir);
     store.put("task-1", 1);

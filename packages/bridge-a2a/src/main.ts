@@ -62,6 +62,8 @@ export interface Reach {
   readonly ask: Ask;
   /** The machine, for the gateway's mind and the minds it makes. */
   readonly machine: Machine;
+  /** How long one pass for one agent may take under `serve`, in milliseconds. Default: 30 seconds. */
+  readonly passMs?: number;
 }
 
 /** A program that serves: it ends when it is asked to stop. */
@@ -350,7 +352,15 @@ export async function main(
           "--base is the URL the interface is reached under: https://gateway.example/a2a",
         );
       }
-      const opened = await openMind(where);
+      let opened: Awaited<ReturnType<typeof openMind>>;
+      try {
+        opened = await openMind(where);
+      } catch (error) {
+        // A start that cannot begin holds nothing. Left behind, the hold would tell the next
+        // start, with the keys mended, of another process that is not there.
+        held.release();
+        throw error;
+      }
       closeOwn = (): void => {
         opened.mind.close();
       };
@@ -384,7 +394,6 @@ export async function main(
     const run = { stopped: false };
     // Asked each time round: a signal changes the answer while the loop waits.
     const stopping = (): boolean => run.stopped;
-    let wake: (() => void) | undefined;
     /** Ends the serving, as a signal does. */
     let stop = (): void => {
       run.stopped = true;
@@ -392,14 +401,25 @@ export async function main(
     const relayFor = async (origin: string): Promise<void> => {
       try {
         // A pass has so long. What an agent that is slow, or many requests, leave undone waits
-        // for the next pass, and the other agents are not kept waiting for it.
-        const until = Date.now() + PASS_MS;
-        const did = await gateway.relay(origin, () => stopping() || Date.now() > until);
+        // for the next pass, and the other agents are not kept waiting for it. A process that
+        // has lost its hold on the gateway's directory passes nothing more on.
+        const until = Date.now() + (reach.passMs ?? PASS_MS);
+        const did = await gateway.relay(
+          origin,
+          () => stopping() || !held.held || Date.now() > until,
+        );
         if (did.passed.length + did.sent.length + did.receipts.length + did.failed.length > 0) {
           log(
             `oip-bridge-a2a: ${origin}: ${counted(did.passed.length, "request")} passed on, ` +
-              `${counted(did.sent.length, "packet")} sent, ${counted(did.receipts.length, "Receipt")} signed, ` +
+              `${counted(did.sent.length, "packet")} sent, ${counted(did.receipts.length, "Receipt")} brought, ` +
               `${counted(did.open, "task")} open`,
+          );
+        }
+        for (const { request, to } of did.untaken) {
+          // Sent, and not arrived: an operator who reads "1 packet sent" is told which did not.
+          log(
+            `oip-bridge-a2a: ${origin}: ${request}: no endpoint of ${to} took what was sent. ` +
+              "It is kept, and brought again",
           );
         }
         for (const { packet, task, message } of did.failed) {
@@ -409,34 +429,59 @@ export async function main(
         failed(error);
       }
     };
-    const relaying = (async (): Promise<void> => {
-      while (!stopping()) {
-        if (!held.held) {
-          // Another process took this one for ended, and serves in its place.
-          log(
-            "oip-bridge-a2a: another process has taken over this gateway's directory. This one ends",
-          );
-          setImmediate(() => {
-            stop();
-          });
-          break;
+    // Each agent has its own turn: its next pass begins so long after its last one ended,
+    // whatever the passes for the other agents take. A few are relayed for side by side, and an
+    // agent that does not answer holds up nobody else.
+    const due = new Map<string, number>();
+    const busy = new Set<string>();
+    const wakers = new Set<() => void>();
+    /** Waits so long, or until the serving is told to stop. */
+    const pause = (ms: number): Promise<void> =>
+      new Promise<void>((resolve) => {
+        const woken = (): void => {
+          clearTimeout(timer);
+          wakers.delete(woken);
+          resolve();
+        };
+        const timer = setTimeout(woken, ms);
+        wakers.add(woken);
+      });
+    /** Ends every wait: the serving is to stop. */
+    const wake = (): void => {
+      for (const waker of [...wakers]) waker();
+    };
+    const turn = async (): Promise<void> => {
+      while (!stopping() && held.held) {
+        const now = Date.now();
+        const waiting = gateway
+          .agents()
+          .map(({ origin }) => ({ origin, at: due.get(origin) ?? 0 }))
+          .filter(({ origin }) => !busy.has(origin))
+          .sort((one, other) => one.at - other.at);
+        const [next] = waiting;
+        if (next === undefined || next.at > now) {
+          // Nothing is due: until the first of them is, or for as long as a round is apart.
+          await pause(Math.max(1, Math.min(every, (next?.at ?? now + every) - now)));
+          continue;
         }
-        // Side by side, a few at a time: an agent that does not answer holds up nobody else.
-        const origins = gateway.agents().map(({ origin }) => origin);
-        const beside = Array.from({ length: Math.min(SIDE_BY_SIDE, origins.length) }, async () => {
-          for (let origin = origins.shift(); origin !== undefined; origin = origins.shift()) {
-            if (stopping()) return;
-            await relayFor(origin);
-          }
-        });
-        await Promise.all(beside);
-        if (stopping()) break;
-        await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, every);
-          wake = (): void => {
-            clearTimeout(timer);
-            resolve();
-          };
+        busy.add(next.origin);
+        try {
+          await relayFor(next.origin);
+        } finally {
+          busy.delete(next.origin);
+          due.set(next.origin, Date.now() + every);
+        }
+      }
+    };
+    const relaying = (async (): Promise<void> => {
+      await Promise.all(Array.from({ length: SIDE_BY_SIDE }, turn));
+      if (!held.held && !stopping()) {
+        // Another process took this one for ended, and serves in its place.
+        log(
+          "oip-bridge-a2a: another process has taken over this gateway's directory. This one ends",
+        );
+        setImmediate(() => {
+          stop();
         });
       }
     })();
@@ -449,7 +494,7 @@ export async function main(
         if (ending) return;
         ending = true;
         run.stopped = true;
-        wake?.();
+        wake();
         void (async (): Promise<void> => {
           await relaying;
           await served?.close();

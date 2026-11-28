@@ -117,6 +117,10 @@ export function hold(dir: string, name: string, what: string): Hold {
       throw refused();
     }
     try {
+      // Looked at again, now that nobody else is taking it over. Another process may have found
+      // the same hold left behind, taken it over, and be done: its hold is fresh, and is its own.
+      const now = ageOf(file);
+      if (now !== undefined && now < HOLD_STALE_MS) throw refused();
       remove(file);
       if (!make(file, mark)) throw refused();
     } finally {

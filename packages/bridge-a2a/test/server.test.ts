@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { clause } from "@oip/testkit";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { Book, MAX_TASKS } from "../src/book.ts";
+import { Book, MAX_TASK_MESSAGES, MAX_TASKS } from "../src/book.ts";
 import { A2aServer, Front, MAX_REQUEST_BYTES, OIP_EXTENSION } from "../src/index.ts";
 import { wrongAs } from "./conformance.ts";
 import { Place } from "./harness.ts";
@@ -1290,6 +1290,28 @@ describe("the JSON-RPC interface of a mind", () => {
     };
   };
 
+  it(`${clause("L0 3.2")} is at the mind's URL, and at that URL with a slash after it: a client that joins a path to a base asks there`, async () => {
+    const asked = async (path: string, method = "POST") => {
+      const answer = await server.handle({
+        method,
+        path,
+        headers: { "content-type": "application/json", "a2a-version": "1.0" },
+        body: utf8('{"jsonrpc":"2.0","id":7,"method":"GetTask","params":{"id":"no-such-task"}}'),
+      });
+      return { status: answer.status, body: new TextDecoder().decode(answer.body) };
+    };
+    for (const path of [`/a2a/${id}`, `/a2a/${id}/`]) {
+      const answer = await asked(path);
+      expect(answer.status, path).toBe(200);
+      expect((JSON.parse(answer.body) as Reply).error?.code, path).toBe(-32001);
+      expect((await asked(path, "GET")).status, path).toBe(405);
+    }
+    // And at nothing else under it.
+    for (const path of [`/a2a/${id}//`, `/a2a/${id}/rpc`, `/a2a/${id}/rpc/`]) {
+      expect((await asked(path)).status, path).toBe(404);
+    }
+  });
+
   it("answers what is no request of JSON-RPC 2.0 with the error that says so", async () => {
     expect((await raw("{ no json")).reply).toStrictEqual({
       jsonrpc: "2.0",
@@ -1686,12 +1708,129 @@ describe("what a gateway that serves keeps to, whoever asks", () => {
       { messageId: "m-raced", role: "ROLE_USER", parts: [{ text: "Quickly." }] },
       { returnImmediately: true },
     );
-    await reading;
+    // The reading that ran while the message was on its way found no task for the answer, and
+    // kept the answer: it waited for nothing. The next reading has it.
+    expect(await reading).toBe(0);
     if (!("task" in result)) throw new Error("a client that does not wait is given a task");
+    expect(racing.get(served, result.task.id).state).toBe("TASK_STATE_SUBMITTED");
+    expect(await racing.pump()).toBe(1);
     expect(racing.get(served, result.task.id)).toMatchObject({
       state: "TASK_STATE_COMPLETED",
       artifacts: [{ parts: [{ text: "Done before you knew it." }] }],
     });
+  });
+
+  it("waits for no message that is on its way when it reads the answers: a mind whose endpoints say nothing keeps no other mind's task from its answer", async () => {
+    // A front whose message to one mind never leaves, as with endpoints that take a connection
+    // and say nothing, until the test lets it go.
+    let release: (() => void) | undefined;
+    const hung = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const stuck: Front = frontWith({
+      send: async (given: Message) => {
+        if ((given.content as { body?: unknown }).body === "To the silent one.") await hung;
+        return gateway.mind.send(given);
+      },
+    });
+    const served = await stuck.served(id);
+    if (served === undefined) throw new Error("the mind is served");
+    const said = (words: string) => ({
+      messageId: `m-stuck-${words}`,
+      role: "ROLE_USER" as const,
+      parts: [{ text: words }],
+    });
+    // An honest task: the mind has the message, and delivers.
+    const honest = await stuck.send(served, said("Translate."), { returnImmediately: true });
+    if (!("task" in honest)) throw new Error("a client that does not wait is given a task");
+    const opened = await place.mind("mina");
+    try {
+      const got = await firstTo(opened);
+      await opened.mind.send({
+        to: [own],
+        verb: "deliver",
+        ...text("Translated."),
+        replyTo: got.id,
+        ...(got.packet.session === undefined ? {} : { session: got.packet.session }),
+      });
+    } finally {
+      opened.mind.close();
+    }
+    // Then a message that does not leave.
+    const leaving = stuck.send(served, said("To the silent one."), { returnImmediately: true });
+    await sleep(50);
+    try {
+      // The reading does not wait for it, and the honest task has its answer.
+      const read = await Promise.race([stuck.pump(), sleep(3000).then(() => "waited" as const)]);
+      expect(read).toBe(1);
+      expect(stuck.get(served, honest.task.id)).toMatchObject({
+        state: "TASK_STATE_COMPLETED",
+        artifacts: [{ parts: [{ text: "Translated." }] }],
+      });
+    } finally {
+      release?.();
+      await leaving;
+      await minaAnswers(() => undefined);
+    }
+  });
+
+  it("holds so much of one task and no more: a message a task has no room for is refused, and a mind that sends more ends its task", async () => {
+    const book = new Book(join(gateway.home.dir, "front"));
+    const filled = (name: string): void => {
+      book.put({
+        id: name,
+        mind: mina,
+        contextId: "ctx-full",
+        state: "TASK_STATE_INPUT_REQUIRED",
+        at: new Date().toISOString(),
+        artifacts: [],
+        history: Array.from({ length: MAX_TASK_MESSAGES }, (_, n) => ({
+          messageId: `m-${String(n)}`,
+          role: "ROLE_USER" as const,
+          parts: [{ text: "More." }],
+        })),
+        session: "bciqsession",
+        request: "bciqrequest",
+        announced: true,
+      });
+    };
+    filled("full-for-the-client");
+    filled("full-for-the-mind");
+    try {
+      // The client goes on with it once more.
+      const refused = await ask("SendMessage", {
+        message: message("And more.", { taskId: "full-for-the-client" }),
+      });
+      expect(refused.error).toMatchObject({
+        code: -32004,
+        message:
+          "The task holds as much as this agent keeps of one task: a message begins a new one.",
+      });
+      expect(book.get(mina, "full-for-the-client")?.history).toHaveLength(MAX_TASK_MESSAGES);
+      // The mind says more in the other.
+      const opened = await place.mind("mina");
+      try {
+        await opened.mind.receive();
+        await opened.mind.send({
+          to: [own],
+          verb: "request",
+          ...text("And what of the annex?"),
+          thread: "full-for-the-mind",
+        });
+      } finally {
+        opened.mind.close();
+      }
+      expect(await front.pump()).toBe(1);
+      const ended = book.get(mina, "full-for-the-mind");
+      expect(ended?.state).toBe("TASK_STATE_FAILED");
+      expect(ended?.history).toHaveLength(MAX_TASK_MESSAGES);
+      expect(ended?.said?.parts).toStrictEqual([
+        { text: "The mind sent more than this agent keeps of one task. The task ends here." },
+      ]);
+    } finally {
+      book.drop(mina, "full-for-the-client");
+      book.drop(mina, "full-for-the-mind");
+    }
   });
 
   it("signs one Receipt for a cancelling, though the mind could not be told at first", async () => {
@@ -1749,6 +1888,238 @@ describe("what a gateway that serves keeps to, whoever asks", () => {
     });
     expect(deaf.get(served, task.id).state).toBe("TASK_STATE_SUBMITTED");
     await minaAnswers(() => ({ verb: "decline", ...text("Never mind.") }));
+  });
+
+  /** The mind says something in a task. The gateway has not read it yet. */
+  async function minaSays(
+    task: string,
+    saying: Pick<Message, "verb" | "content">,
+  ): Promise<string> {
+    const opened = await place.mind("mina");
+    try {
+      // What reached the mind is read, so that nothing later finds it again.
+      await opened.mind.receive();
+      return (await opened.mind.send({ ...saying, to: [own], thread: task })).id;
+    } finally {
+      opened.mind.close();
+    }
+  }
+
+  /**
+   * A front that reads its mailbox while one thing its mind does is under
+   * way: what a mind said by then is brought to its task in the middle of
+   * what the front was doing.
+   */
+  function readingDuring(what: "send" | "receipt", sent: Message[] = []): Front {
+    const racing: Front = frontWith({
+      send: async (given: Message) => {
+        sent.push(given);
+        const done = await gateway.mind.send(given);
+        if (what === "send") await racing.pump();
+        return done;
+      },
+      receipt: async (given: Parameters<Opened["mind"]["receipt"]>[0]) => {
+        const done = await gateway.mind.receipt(given);
+        if (what === "receipt") await racing.pump();
+        return done;
+      },
+    });
+    return racing;
+  }
+
+  /** A task that a client was told of at once, and the mind it is asked of, as a front serves it. */
+  async function begun(racing: Front, words: string) {
+    const task = taskOf(
+      await ask("SendMessage", {
+        message: message(words),
+        configuration: { returnImmediately: true },
+      }),
+    );
+    const served = await racing.served(id);
+    if (served === undefined) throw new Error("the mind is served");
+    return { task, served };
+  }
+
+  const textsOf = (task: { history: readonly { parts: readonly unknown[] }[] }): unknown[] =>
+    task.history.map((said) => (said.parts[0] as { text?: string }).text);
+
+  it.each(["receipt", "send"] as const)(
+    `${clause("L0 3.1")} cancels no task that the mind ended while the cancelling was under way: what the mind delivered stands (read during the %s)`,
+    async (what) => {
+      const told: Message[] = [];
+      const racing = readingDuring(what, told);
+      const { task, served } = await begun(racing, `Translate, before I change my mind (${what}).`);
+      await minaSays(task.id, { verb: "deliver", ...text("The work.") });
+      await expect(racing.cancel(served, task.id)).rejects.toMatchObject({
+        code: -32002,
+        message: "The task has ended, and cannot be cancelled.",
+      });
+      // The task was not written from what was read of it before the wait.
+      expect(racing.get(served, task.id)).toMatchObject({
+        state: "TASK_STATE_COMPLETED",
+        artifacts: [{ parts: [{ text: "The work." }] }],
+      });
+      // A task that ended before the mind was to be told is not told of as cancelled.
+      expect(told).toHaveLength(what === "receipt" ? 0 : 1);
+    },
+  );
+
+  it.each(["receipt", "send"] as const)(
+    "writes down a cancelled task as it is kept when it is cancelled: what the mind said meanwhile is in it (read during the %s)",
+    async (what) => {
+      const racing = readingDuring(what);
+      const { task, served } = await begun(racing, `Translate, or not (${what}).`);
+      await minaSays(task.id, { verb: "request", ...text("Into which language?") });
+      const cancelled = await racing.cancel(served, task.id);
+      expect(cancelled.state).toBe("TASK_STATE_CANCELED");
+      expect(textsOf(cancelled)).toStrictEqual([
+        `Translate, or not (${what}).`,
+        "Into which language?",
+      ]);
+      // Nothing is asked in a task that is cancelled, and nothing of the cancelling is left.
+      expect(cancelled).not.toHaveProperty("question");
+      expect(cancelled).not.toHaveProperty("cancelling");
+      expect(racing.get(served, task.id)).toStrictEqual(cancelled);
+    },
+  );
+
+  it("tells one Receipt of a task that two cancel at once, and cancels it once", async () => {
+    const told: Message[] = [];
+    const racing = readingDuring("send", told);
+    const { task, served } = await begun(racing, "Translate, we may both change our minds.");
+    const both = await Promise.allSettled([
+      racing.cancel(served, task.id),
+      racing.cancel(served, task.id),
+    ]);
+    expect(both.map(({ status }) => status).sort()).toStrictEqual(["fulfilled", "rejected"]);
+    expect(both.find(({ status }) => status === "rejected")).toMatchObject({
+      reason: { code: -32002 },
+    });
+    const receipts = told.map((given) => contentId((given.content as { body: JsonObject }).body));
+    expect(receipts).toHaveLength(2);
+    expect(receipts[1]).toBe(receipts[0]);
+    expect(racing.get(served, task.id).state).toBe("TASK_STATE_CANCELED");
+    await minaAnswers(() => undefined);
+  });
+
+  it(`${clause("L0 3.1")} adds no message to a task that the mind ended while the message was on its way: the task is as the mind ended it`, async () => {
+    const racing = readingDuring("send");
+    const { task, served } = await begun(racing, "Translate the deed.");
+    await minaSays(task.id, { verb: "deliver", ...text("The deed in English.") });
+    await expect(
+      racing.send(
+        served,
+        {
+          messageId: "m-late",
+          role: "ROLE_USER",
+          parts: [{ text: "Into English." }],
+          taskId: task.id,
+        },
+        { returnImmediately: true },
+      ),
+    ).rejects.toMatchObject({
+      code: -32004,
+      message:
+        "The task ended while the message was on its way to the mind. The mind has the message, and the task does not: a message begins a new one.",
+    });
+    const kept = racing.get(served, task.id);
+    expect(kept).toMatchObject({
+      state: "TASK_STATE_COMPLETED",
+      artifacts: [{ parts: [{ text: "The deed in English." }] }],
+    });
+    expect(textsOf(kept)).toStrictEqual(["Translate the deed."]);
+    await minaAnswers(() => undefined);
+  });
+
+  it(`${clause("L0 3.2")} keeps what the mind asked while a message was on its way: the message answered the question before it, and the next one answers this`, async () => {
+    const began = await exchange({ message: message("Translate the will.") }, () => ({
+      verb: "request",
+      ...text("Into which language?"),
+    }));
+    const task = taskOf(began.reply);
+    const [first] = began.answers;
+    const second = await minaSays(task.id, { verb: "request", ...text("And by when?") });
+    const racing = readingDuring("send");
+    const served = await racing.served(id);
+    if (served === undefined) throw new Error("the mind is served");
+    const went = await racing.send(
+      served,
+      {
+        messageId: "m-between",
+        role: "ROLE_USER",
+        parts: [{ text: "Into English." }],
+        taskId: task.id,
+      },
+      { returnImmediately: true },
+    );
+    if (!("task" in went))
+      throw new Error("a message that goes on with a task is answered with it");
+    // The task asks still: what it asks now is what the mind asked last.
+    expect(went.task).toMatchObject({ state: "TASK_STATE_INPUT_REQUIRED", question: second });
+    expect(textsOf(went.task)).toStrictEqual([
+      "Translate the will.",
+      "Into which language?",
+      "And by when?",
+      "Into English.",
+    ]);
+    expect(racing.get(served, task.id)).toStrictEqual(went.task);
+    const between = await minaAnswers(() => undefined);
+    expect(between.reached[0]?.packet.replyTo).toBe(first);
+    const last = await exchange({ message: message("By Friday.", { taskId: task.id }) }, () => ({
+      verb: "deliver",
+      ...text("The will in English."),
+    }));
+    expect(last.reached[0]?.packet.replyTo).toBe(second);
+    expect(taskOf(last.reply).status.state).toBe("TASK_STATE_COMPLETED");
+  });
+
+  it("adds no message to a task that was filled while the message was on its way, and says so", async () => {
+    const book = new Book(join(gateway.home.dir, "front"));
+    const began = await exchange({ message: message("Translate the charter.") }, () => ({
+      verb: "request",
+      ...text("Into which language?"),
+    }));
+    const task = taskOf(began.reply);
+    const filling: Front = frontWith({
+      send: async (given: Message) => {
+        const done = await gateway.mind.send(given);
+        const kept = book.get(mina, task.id);
+        if (kept === undefined) throw new Error("the task is kept");
+        // The mind said as much meanwhile as one task holds.
+        book.put({
+          ...kept,
+          history: Array.from({ length: MAX_TASK_MESSAGES }, (_, n) => ({
+            messageId: `m-${String(n)}`,
+            role: "ROLE_AGENT" as const,
+            parts: [{ text: "More." }],
+          })),
+        });
+        return done;
+      },
+    });
+    const served = await filling.served(id);
+    if (served === undefined) throw new Error("the mind is served");
+    await expect(
+      filling.send(
+        served,
+        {
+          messageId: "m-over",
+          role: "ROLE_USER",
+          parts: [{ text: "Into English." }],
+          taskId: task.id,
+        },
+        { returnImmediately: true },
+      ),
+    ).rejects.toMatchObject({
+      code: -32004,
+      message:
+        "The task was filled while the message was on its way to the mind. The mind has the message, and the task does not: a message begins a new one.",
+    });
+    const kept = book.get(mina, task.id);
+    expect(kept?.history).toHaveLength(MAX_TASK_MESSAGES);
+    // The task asks what it asked: nothing of the message is written in it.
+    expect(kept).toMatchObject({ state: "TASK_STATE_INPUT_REQUIRED", question: began.answers[0] });
+    await minaAnswers(() => ({ verb: "decline", ...text("Too much.") }));
   });
 
   it(`${clause("core 1.1")} takes a client's text that no record holds as text that one does, and bytes in either alphabet of base64`, async () => {
@@ -1847,5 +2218,31 @@ describe("what a gateway that serves keeps to, whoever asks", () => {
     expect(book.count(mina)).toBe(before);
     // The tasks of a mind are in a directory of the mind's own.
     expect(join(gateway.home.dir, "front", "tasks", fileNameOf(mina))).toMatch(/[0-9a-f]{40}$/u);
+  });
+
+  // The last of these tests: it forgets every task and every context that the others made.
+  it(`${clause("L0 3.1")} leaves the session of a context it forgets: a context is a session, and nothing more is said in this one`, async () => {
+    const done = await exchange({ message: message("A word in passing.") }, () => ({
+      verb: "decline",
+      ...text("Not today."),
+    }));
+    const session = done.reached[0]?.packet.session;
+    const held = async (): Promise<(string | undefined)[]> =>
+      (await gateway.mind.sessions()).map((view) => view.id);
+    expect(session).toBeDefined();
+    expect(await held()).toContain(session);
+    let ahead = 0n;
+    const keeper = new Front({
+      opened: gateway,
+      base: BASE,
+      version: "1",
+      clock: { now: () => systemClock.now() + ahead },
+    });
+    await keeper.pump();
+    expect(await held()).toContain(session);
+    // Thirty-one days on, the task is forgotten, and its context was last used long ago.
+    ahead = BigInt(31 * 86_400) * 1_000_000_000n;
+    await keeper.pump();
+    expect(await held()).not.toContain(session);
   });
 });

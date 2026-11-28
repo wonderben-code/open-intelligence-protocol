@@ -75,11 +75,69 @@ export class Store<T> {
     this.#dir = dir;
   }
 
+  /**
+   * The name of the file a key's value is kept in, within the directory.
+   *
+   * A text with half a pair of surrogates has no UTF-8 of its own: an
+   * encoder writes the same bytes for any such half. Such a key is named by
+   * the digest of its JSON text, which names it exactly, after a byte that
+   * no UTF-8 has: so its name is that of no other key, the key that is its
+   * JSON text among them.
+   */
+  nameOf(key: string): string {
+    if (!/\p{Cs}/u.test(key)) return `${fileNameOf(key)}${SUFFIX}`;
+    const exact = new TextEncoder().encode(JSON.stringify(key));
+    const digest = sha256(Uint8Array.of(0xff, ...exact));
+    const name = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    return `${name.slice(0, 40)}${SUFFIX}`;
+  }
+
   #file(key: string): string {
-    // A text with half a pair of surrogates has no UTF-8 of its own: an encoder writes the
-    // same bytes for any such half. Its JSON names it exactly, and two keys never share a file.
-    const named = /\p{Cs}/u.test(key) ? JSON.stringify(key) : key;
-    return join(this.#dir, `${fileNameOf(named)}${SUFFIX}`);
+    return join(this.#dir, this.nameOf(key));
+  }
+
+  /** How many values are kept. No file is read for it. */
+  count(): number {
+    return this.#names().length;
+  }
+
+  /** The names of the files that hold a value. */
+  #names(): string[] {
+    try {
+      return readdirSync(this.#dir).filter((name) => name.endsWith(SUFFIX));
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * The files kept, each with when it was last written and how long it is:
+   * for whoever keeps in memory what a listing asks of each value, and
+   * reads again only what has changed. No file is read for it.
+   */
+  stamps(): { readonly file: string; readonly stamp: string }[] {
+    return this.#names().flatMap((file) => {
+      try {
+        const { mtimeMs, size } = statSync(join(this.#dir, file));
+        return [{ file, stamp: `${String(mtimeMs)} ${String(size)}` }];
+      } catch {
+        // Gone since the directory was listed.
+        return [];
+      }
+    });
+  }
+
+  /** What a file that `stamps` named holds, or `undefined` if it holds no such thing. */
+  read(file: string): { key: string; value: T } | undefined {
+    try {
+      const kept = JSON.parse(readFileSync(join(this.#dir, file), "utf8")) as {
+        key?: unknown;
+        value: T;
+      };
+      return typeof kept.key === "string" ? { key: kept.key, value: kept.value } : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   /**

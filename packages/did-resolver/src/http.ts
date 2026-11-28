@@ -100,8 +100,15 @@ export async function handle(asked: Asking, options: LookupOptions): Promise<Ans
   let didUrl: string;
   try {
     const named = decodeURIComponent(url.pathname.slice(PREFIX.length));
-    // The parameters of a DID URL come inside the name, or after it as the query of the request.
-    didUrl = named.includes("?") || url.search === "" ? named : `${named}${url.search}`;
+    // The parameters of a DID URL come inside the name, or after it as the query of the request,
+    // or some in each: they are one list, before the fragment if the name has one. Left out,
+    // the request's own would be lost, and a question about one version answered with another.
+    const [before = "", ...fragment] = named.split("#");
+    const joined =
+      url.search === ""
+        ? before
+        : `${before}${before.includes("?") ? "&" : "?"}${url.search.slice(1)}`;
+    didUrl = [joined, ...fragment].join("#");
   } catch {
     // What cannot be read as a name at all: the resolution says that it is no DID of this method.
     didUrl = "did:oip:";

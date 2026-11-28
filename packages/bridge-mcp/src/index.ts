@@ -60,6 +60,7 @@ export {
   readPolicy,
 } from "./policy.ts";
 export {
+  MAX_PASSED_OVER,
   MAX_REFS,
   MAX_RESULT_BYTES,
   MAX_WAITING_SECONDS,

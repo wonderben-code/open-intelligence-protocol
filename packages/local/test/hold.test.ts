@@ -170,6 +170,41 @@ describe("a hold on a directory", () => {
     hold(dir, "serve.hold", "relays").release();
   });
 
+  it("counts the half minute from its last touch, and not from when it was made: a hold that has been kept for long is not lost by one touch that fails", () => {
+    const dir = fresh();
+    const file = join(dir, "serve.hold");
+    const mine = hold(dir, "serve.hold", "relays");
+    const mark = readFileSync(file, "utf8");
+    const began = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      // Kept for forty seconds: a touch that succeeds renews it.
+      vi.setSystemTime(began + 40_000);
+      mine.beat();
+      expect(mine.held).toBe(true);
+      // Five seconds on, what stands at the file's place cannot be touched, this once. The
+      // hold was touched five seconds ago, and is this process's still.
+      rmSync(file);
+      mkdirSync(file);
+      vi.setSystemTime(began + 45_000);
+      mine.beat();
+      expect(mine.held).toBe(true);
+      // Not touched for half a minute since: it is another's to take, and known to be lost.
+      vi.setSystemTime(began + 40_000 + HOLD_STALE_MS - 1);
+      mine.beat();
+      expect(mine.held).toBe(true);
+      vi.setSystemTime(began + 40_000 + HOLD_STALE_MS);
+      mine.beat();
+      expect(mine.held).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+    rmSync(file, { recursive: true });
+    writeFileSync(file, mark);
+    mine.release();
+    expect(existsSync(file)).toBe(false);
+  });
+
   it("is lost where its file is removed, and says so", () => {
     const dir = fresh();
     const mine = hold(dir, "serve.hold", "relays");

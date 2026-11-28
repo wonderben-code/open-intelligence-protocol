@@ -50,23 +50,25 @@ const placeAt = (depth: number): number => 2 * (depth + NESTED) + 2;
 /** What a text takes written as JSON: its quotation marks, and two characters for each that JSON escapes. */
 const written = (text: string): number => JSON.stringify(text).length;
 
-/** How much of one piece of another mind's data a copy gives: the length of a text, the number of values, and how deep. */
+/** How much of one piece of another mind's data a copy gives: the length of a text and of a name, the number of values, and how deep. */
 export interface Limits {
   readonly text: number;
+  readonly name: number;
   readonly values: number;
   readonly depth: number;
 }
 
 /** What a copy gives where nothing else is said. */
-const USUAL: Limits = { text: MAX_TEXT, values: MAX_VALUES, depth: MAX_DEPTH };
+const USUAL: Limits = { text: MAX_TEXT, name: MAX_NAME, values: MAX_VALUES, depth: MAX_DEPTH };
 
 /**
- * What a copy gives of one packet that is read by its ID: every text as
- * long as it is, every value, as deep as a record goes (core 1.9). The
- * room of the result is what bounds it.
+ * What a copy gives of one packet that is read by its ID: every text and
+ * every name as long as it is, every value, as deep as a record goes (core
+ * 1.9). The room of the result is what bounds it.
  */
 export const WHOLE: Limits = {
   text: Number.POSITIVE_INFINITY,
+  name: Number.POSITIVE_INFINITY,
   values: Number.POSITIVE_INFINITY,
   depth: 64,
 };
@@ -189,7 +191,7 @@ function copy(
     // A name is another's word as much as a value is. Two names that are shown alike, a
     // long one cut where another ends or a character beside its own escape, are two members
     // still: the second is kept under a name that says so, and nothing is left out unsaid.
-    const alike = fitted(name, MAX_NAME, left, depth + 1);
+    const alike = fitted(name, left.limits.name, left, depth + 1);
     let key = alike;
     for (let other = 2; Object.hasOwn(members, key); other += 1) {
       key = `${alike} [another member, whose name is shown alike: ${String(other)}]`;

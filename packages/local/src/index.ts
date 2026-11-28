@@ -15,6 +15,7 @@
  * @packageDocumentation
  */
 
+export { answeredIn, type InSession, MAX_SESSION_OTHERS } from "./answers.ts";
 export { Arrivals } from "./arrivals.ts";
 export { type BridgeBlock, type BridgedSystem, type Custody, withBridged } from "./bridged.ts";
 export { UsageError } from "./errors.ts";

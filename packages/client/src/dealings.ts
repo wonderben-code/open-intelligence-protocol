@@ -636,7 +636,10 @@ export class Reader {
     for (const [author, delegations] of asked) {
       let read;
       try {
-        read = await lookup.feed(author);
+        read = await lookup.feed(
+          author,
+          reading.spent === undefined ? {} : { spent: reading.spent },
+        );
       } catch (error) {
         // A mind with no home has no feed, and has published nothing there.
         if (error instanceof OipError && error.code === "not-found") continue;

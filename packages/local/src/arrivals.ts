@@ -14,7 +14,7 @@
 
 import { join } from "node:path";
 
-import type { Retried } from "@oip/client";
+import { type Clock, type Retried, systemClock } from "@oip/client";
 import type { JsonObject } from "@oip/core";
 
 import type { Opened } from "./mind.ts";
@@ -25,25 +25,31 @@ import { Store } from "./store.ts";
 export class Arrivals {
   readonly #opened: Opened;
   readonly #pending: Store<JsonObject>;
+  readonly #clock: Clock;
 
   /**
    * @param opened - The mind, open.
    * @param dir - The directory under which what waits is written down.
+   * @param clock - This machine's clock: the moment of each reading is read on it.
    */
-  constructor(opened: Opened, dir: string) {
+  constructor(opened: Opened, dir: string, clock: Clock = systemClock) {
     this.#opened = opened;
     this.#pending = new Store(join(dir, "pending"));
+    this.#clock = clock;
   }
 
   /**
    * Reads the mind's mailbox, and gives every packet that waits: those it
    * found now, and those an earlier reading found that are not done with.
-   * Oldest first: by when each was read, and where in the reading the
-   * mailbox gave it. A sender does not choose its place in the line by the
-   * time it writes into its packet.
+   * Oldest first: by the moment of the reading that found each, on this
+   * machine's clock, and where in that reading the mailbox gave it. A
+   * sender does not choose its place in the line: not by the time it
+   * writes into its packet, and not by the time of its signature.
    */
   async waiting(): Promise<KeptPacket[]> {
-    // The place of each packet among what this reading finds, in the order it is given.
+    // The moment of this reading, one for all it finds, and the place of each packet among
+    // them, in the order it is given.
+    const read = this.#clock.now();
     let nth = 0;
     // Written down before the client notes that it has them, and before they are gone from the
     // mailbox: a process that stops at any moment finds each packet there, or here.
@@ -53,7 +59,7 @@ export class Arrivals {
       retry: false,
       keep: (accepted) => {
         for (const received of accepted) {
-          const kept = keptOf(received, nth);
+          const kept = keptOf(received, nth, read);
           nth += 1;
           // A packet is dealt with once, however often it arrives or is given.
           if (this.#opened.inbox.get(kept.id) !== undefined) continue;

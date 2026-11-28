@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Ekram Alam and the Open Intelligence Protocol contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { contentId, mindAddress } from "@oip/core";
-import type { IdentityEvent } from "@oip/schema";
+import { contentId, MEDIA_TYPE, mindAddress } from "@oip/core";
+import { draftDelegation, draftRevocation } from "@oip/delegation";
+import type { Delegation, IdentityEvent, Revocation } from "@oip/schema";
 import { clause } from "@oip/testkit";
 import { at, T } from "@oip/testkit/minds";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -299,6 +300,107 @@ describe(`${clause("L1 9.5", "L2 7.1")} what a collective signs`, () => {
       "oip: invalid-record",
     );
   });
+});
+
+describe(`${clause("L1 11.5", "core 9.3")} what a collective has revoked`, () => {
+  /** Serves a collective's feed and one record of it at the home, which holds neither. */
+  function serves(address: string, entries: readonly object[], record: object): void {
+    const real = world.at(HOME);
+    const id = address.slice("did:oip:".length);
+    const json = (body: object) =>
+      new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "content-type": MEDIA_TYPE },
+      });
+    world.put(HOME, (request) => {
+      const { pathname } = new URL(request.url);
+      if (request.method !== "GET" || !pathname.includes(`/mind/${id}/`)) return real(request);
+      if (pathname.endsWith("/feed")) {
+        return json({ oip: "1", type: "FeedPage", mind: address, entries });
+      }
+      return pathname.endsWith(`/obj/${contentId(record)}`) ? json(record) : real(request);
+    });
+  }
+
+  it.each(["has since given up the key it signed with", "has since left the collective"])(
+    "is not taken for nothing where a member that signed the Revocation %s: nothing is shown either way",
+    async (since) => {
+      const [a, b, c, d] = await people();
+      const assistant = await member();
+      const early = await member();
+      const late = await member();
+      const { address, genesis, members } = await club(a, b, c);
+      // The collective lets an assistant sign Intents for it: two of its three members sign.
+      world.clock.at = at(1100);
+      const grant = (await b.mind.sign(
+        await a.mind.sign(
+          draftDelegation(T(1100), {
+            author: address,
+            subject: address,
+            delegate: assistant.mind.address,
+            command: "/oip/sign/Intent",
+            expires: T(5_000_000),
+            nonce: "bm9uY2Utb2YtYS1jbHVi",
+          }),
+        ),
+      )) as Delegation;
+      world.clock.at = at(1200);
+      const wanted = await assistant.mind.intent(
+        { author: address, want: "A hall." },
+        { chain: [grant] },
+      );
+      // The same two take it back, and list the Revocation on the collective's feed.
+      world.clock.at = at(2000);
+      const { proof: _, ...unsigned } = grant;
+      const revocation = (await b.mind.sign(
+        await a.mind.sign(draftRevocation(T(2000), unsigned)),
+      )) as Revocation;
+      const entry = await b.mind.sign(
+        await a.mind.sign({
+          oip: "1",
+          type: "Entry",
+          author: address,
+          seq: 0,
+          created: T(2000),
+          object: contentId(revocation),
+          objectType: "Revocation",
+        }),
+      );
+      serves(address, [entry], revocation);
+      // A reader that comes while both are members, each with the key it signed with: the
+      // Revocation is the collective's, and the assistant is acted for no more.
+      world.clock.at = at(2050);
+      expect(await early.mind.countsFor(wanted, address)).toBe(true);
+      expect(await early.mind.holdRevocations(wanted)).toBe(1);
+      expect(await early.mind.delegationsStand(wanted)).toBe(false);
+      world.clock.at = at(2100);
+      if (since.includes("key")) {
+        const [first = ""] = a.mind.state.keys;
+        await a.mind.addKey({ control: a.lock, label: "second" });
+        await a.mind.revokeKey(first, { control: a.lock });
+      } else {
+        let update = await b.mind.changeCollective(
+          address,
+          { members: [...members.slice(1), d.mind.address], threshold: 2 },
+          { invocation: b.lock },
+        );
+        update = await c.mind.signEvent(update, { invocation: c.lock });
+        update = await d.mind.signEvent(update, { invocation: d.lock });
+        await b.mind.publishLog([genesis, update]);
+      }
+      // A reader that comes after has one signature of a member, and one that counts for no
+      // member now. The entry has no place in the feed for it, and the Revocation does not
+      // count for the collective.
+      world.clock.at = at(2200);
+      const { feed } = await late.mind.lookup.feed(address);
+      expect([feed.entries.length, feed.unplaced.length]).toStrictEqual([0, 1]);
+      expect(await late.mind.countsFor(revocation, address)).toBe(false);
+      // It may be the collective's all the same, signed while both were what they were: the
+      // reader is not shown that the delegation stands, and says so.
+      expect(await refusal(() => late.mind.holdRevocations(wanted))).toBe("oip: invalid-proof");
+      expect(await refusal(() => late.mind.holdRevocations(wanted))).toBe("oip: invalid-proof");
+    },
+  );
 });
 
 describe("a failure that is nobody's answer", () => {

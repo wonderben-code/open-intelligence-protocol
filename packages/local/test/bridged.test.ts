@@ -12,7 +12,7 @@ import { join } from "node:path";
 
 import { LOCAL, type Network, startNetwork } from "@oip/cli";
 import { Lookup, Mind } from "@oip/client";
-import { contentId, type JsonObject } from "@oip/core";
+import { contentId, formatTimestamp, type JsonObject, parseTimestamp } from "@oip/core";
 import { type Keychain, Keystore, SCRYPT_MIN_N } from "@oip/keystore";
 import { fileStorage } from "@oip/keystore/node";
 import { clause } from "@oip/testkit";
@@ -305,11 +305,17 @@ describe("the packets that wait for a mind", () => {
       kept.map(({ packet }) => (packet.content as { body: unknown }).body);
 
     let opened = await openMind(where("receiver"));
-    const first = await new Arrivals(opened, dir).waiting();
+    // The moment of a reading is read on the clock the program gives: one for all it finds.
+    const moment = BigInt(Math.floor(Date.now() / 1000)) * 1_000_000_000n;
+    const first = await new Arrivals(opened, dir, { now: () => moment }).waiting();
     opened.mind.close();
     // Oldest first, by the place the mailbox gave each in the reading that found it.
     expect(bodies(first)).toStrictEqual(["One.", "Two."]);
     expect(first.map(({ nth }) => nth)).toStrictEqual([0, 1]);
+    expect(first.map(({ read }) => read)).toStrictEqual([
+      formatTimestamp(moment),
+      formatTimestamp(moment),
+    ]);
     expect(first.every(({ from, sealed }) => from !== receiver && sealed)).toBe(true);
 
     // The mailbox gave them once. A program that stopped here finds them again.
@@ -329,6 +335,33 @@ describe("the packets that wait for a mind", () => {
     arrivals.done(first[1]?.id ?? "");
     expect(await arrivals.waiting()).toStrictEqual([]);
     opened.mind.close();
+
+    // A sender whose clock is ahead signs at a time that has not come. Its packet is read
+    // first, and another's after it: the one read first is the one that came first, whatever
+    // the time of its signature says.
+    await make("hasty");
+    const ahead = { now: (): bigint => BigInt(Date.now() + 200_000) * 1_000_000n };
+    await withMind({ ...where("hasty"), edges: { ...machine, clock: ahead } }, ({ mind }) =>
+      mind.send({
+        to: [receiver],
+        verb: "request",
+        content: { mediaType: "text/plain", body: "Signed ahead." },
+      }),
+    );
+    opened = await openMind(where("receiver"));
+    const line = new Arrivals(opened, dir);
+    expect(bodies(await line.waiting())).toStrictEqual(["Signed ahead."]);
+    await send("Sent after it.");
+    const both = await line.waiting();
+    opened.mind.close();
+    expect(bodies(both)).toStrictEqual(["Signed ahead.", "Sent after it."]);
+    const [hasty, later] = both.map(({ time, read }) => ({
+      time: parseTimestamp(time) ?? 0n,
+      read: parseTimestamp(read) ?? 0n,
+    }));
+    // By the times of their signatures they would stand the other way round.
+    expect((hasty?.time ?? 0n) > (later?.time ?? 0n)).toBe(true);
+    expect((hasty?.read ?? 0n) < (later?.read ?? 0n)).toBe(true);
   });
 });
 

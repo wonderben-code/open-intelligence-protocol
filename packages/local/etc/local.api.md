@@ -22,6 +22,9 @@ import type { Received } from '@oip/client';
 import type { Retried } from '@oip/client';
 
 // @public
+export function answeredIn(mind: Mind, session: string | undefined): Promise<InSession | undefined>;
+
+// @public
 export class Arrivals {
     constructor(opened: Opened, dir: string);
     done(id: string): void;
@@ -109,6 +112,16 @@ export class Home {
 }
 
 // @public
+export function inOrderOfArrival(packets: readonly KeptPacket[]): KeptPacket[];
+
+// @public
+export interface InSession {
+    readonly expiresIn: number;
+    readonly session: string;
+    readonly to: readonly string[];
+}
+
+// @public
 export function isLocal(place: unknown): place is string;
 
 // @public
@@ -134,7 +147,7 @@ export class Kept {
 export function keptFrom(value: JsonObject): KeptPacket | undefined;
 
 // @public
-export function keptOf(received: Received, nth?: number): KeptPacket;
+export function keptOf(received: Received, nth?: number, read?: Instant): KeptPacket;
 
 // @public
 export interface KeptPacket {
@@ -143,6 +156,7 @@ export interface KeptPacket {
     readonly id: string;
     readonly nth?: number;
     readonly packet: Packet;
+    readonly read?: string;
     readonly sealed: boolean;
     readonly sentFor?: string;
     readonly time: string;
@@ -184,6 +198,9 @@ export interface Machine {
 
 // @public
 export const MAX_FILE_BYTES: number;
+
+// @public
+export const MAX_SESSION_OTHERS = 8;
 
 // @public
 export const NETWORK_FILE = "network.json";

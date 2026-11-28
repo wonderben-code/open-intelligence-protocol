@@ -53,7 +53,15 @@ import {
   OipError,
   parseTimestamp,
 } from "@oip/core";
-import { Arrivals, asciiJson, type KeptPacket, type Opened, recordText, Store } from "@oip/local";
+import {
+  answeredIn,
+  Arrivals,
+  asciiJson,
+  type KeptPacket,
+  type Opened,
+  recordText,
+  Store,
+} from "@oip/local";
 
 import {
   A2aError,
@@ -185,10 +193,22 @@ interface Followed {
   readonly acted?: string;
   /** The packet with which the requester was last asked for more, by its content ID. */
   readonly question?: string;
+  /**
+   * The packets the same question was sent in before, where no endpoint took
+   * one and it was asked again. A requester may hold such a copy all the
+   * same: an endpoint took it, and the answer to the post was lost. Its
+   * answer to any of them goes on with the task.
+   */
+  readonly earlier?: readonly string[];
   /** What the task ended with, from when the gateway saw that it had ended. */
   readonly ended?: Ended;
   readonly settled?: Settled;
-  /** How its question or its end was last sent, where no endpoint of the requester took it. */
+  /**
+   * How its question, or its end once it has ended, was last sent, where no
+   * endpoint of the requester took it. It is of the question while the task
+   * is open and of the end from when the task has ended: the note of a
+   * question is let go when the task ends.
+   */
   readonly sent?: Untaken;
 }
 
@@ -233,9 +253,11 @@ export interface Relayed {
    */
   readonly untaken: readonly { readonly request: string; readonly to: string }[];
   /**
-   * What was sent in this pass, was not taken by any endpoint of its
-   * requester, and is not kept: the gateway keeps so much for one requester
-   * and for one agent, and no more. The requester is not told again.
+   * What no endpoint of its requester took and is kept no more. It was
+   * sent in this pass and is not kept: the gateway keeps so much for one
+   * requester and for one agent, and what is said once is tried once. Or it
+   * was kept for thirty days, and is let go. The requester is not told
+   * again.
    */
   readonly lost: readonly { readonly request: string; readonly to: string }[];
   /** Tasks the gateway follows after the pass: those the agent has not ended. */
@@ -271,6 +293,14 @@ export const MAX_RESEND_SECONDS = 86_400;
 export const MAX_KEPT_FOR_ONE = 8;
 /** The most that is kept for all the requesters of one agent. */
 export const MAX_KEPT = 64;
+/**
+ * The most tasks of one requester that the agent has not ended. An agent
+ * that asks for more in each task leaves each open, and one requester with
+ * all the tasks an agent may have open closed the agent to everyone.
+ */
+export const MAX_OPEN_FOR_ONE = 16;
+/** The most copies of one question whose answer goes on with its task: the last that were sent. */
+export const MAX_QUESTION_COPIES = 8;
 /**
  * How long a request that names no time of its own waits to be passed on:
  * a day. A packet of a session carries no `expires` (Layer 1, 12.1).
@@ -337,7 +367,7 @@ export class Relay {
       ...(bridged.extension ? { extensions: [OIP_EXTENSION] } : {}),
     };
     const dir = opened.home.dir;
-    this.#arrivals = new Arrivals(opened, dir);
+    this.#arrivals = new Arrivals(opened, dir, edges.clock);
     this.#tasks = new Store(join(dir, "tasks"));
     this.#questions = new Store(join(dir, "questions"));
     this.#contexts = new Store(join(dir, "contexts"));
@@ -356,7 +386,20 @@ export class Relay {
   async pass(): Promise<Relayed> {
     const spent = (): boolean => this.#edges.spent?.() === true;
     const waiting = await this.#arrivals.waiting();
+    // Oldest first, but for a requester that has not taken what it was sent: each thing sent
+    // to endpoints that say nothing costs a pass the time of a delivery, and whoever named
+    // those endpoints is the one that waits for it. What such a requester asks stands behind
+    // what the others ask, from the moment something of its own is kept.
+    const behind: KeptPacket[] = [];
     for (const kept of waiting) {
+      if (spent()) break;
+      if (this.#kept().includes(kept.from)) {
+        behind.push(kept);
+        continue;
+      }
+      await this.#attempt({ packet: kept.id }, () => this.#handle(kept));
+    }
+    for (const kept of behind) {
       if (spent()) break;
       await this.#attempt({ packet: kept.id }, () => this.#handle(kept));
     }
@@ -387,7 +430,10 @@ export class Relay {
       ...this.#tasks.all().map(({ key, value }) => ({ task: key, value })),
     ]
       .filter(({ value }) => value.sent !== undefined)
-      .sort((a, b) => ((a.value.sent?.at ?? "") < (b.value.sent?.at ?? "") ? -1 : 1));
+      // By the moment, and not by its text: a time on a round second is written shorter.
+      .map((kept) => ({ kept, at: parseTimestamp(kept.value.sent?.at) ?? 0n }))
+      .sort((a, b) => (a.at === b.at ? 0 : a.at < b.at ? -1 : 1))
+      .map(({ kept }) => kept);
     for (const kept of again) {
       if (spent()) break;
       if ("answer" in kept) {
@@ -431,7 +477,9 @@ export class Relay {
       const { sent, requester, settled } = value;
       if (sent?.packet !== tried.id) continue;
       if (took(requester)) {
-        // The end of a task, with its Receipt, or the question the agent asked.
+        // The question the agent asked, while the task is open, or its end with its Receipt:
+        // the note of a question is let go when the task ends, so one that is here with a
+        // Receipt is of the end.
         if (settled === undefined) this.#tasks.put(key, withoutSent(value));
         else this.#done(key, value, settled);
       } else if (!(await this.#holds(tried.id, requester))) {
@@ -530,6 +578,7 @@ export class Relay {
     about: Pick<Followed, "requester" | "request" | "session">,
     verb: string,
     content: readonly Content[],
+    queue = true,
   ): Promise<Posted> {
     const { requester, request, session } = about;
     const [first = { mediaType: "text/plain", body: "" }, ...more] = content;
@@ -539,16 +588,13 @@ export class Relay {
       content: more.length === 0 ? first : { parts: [first, ...more] },
       replyTo: request,
     };
-    if (session !== undefined) {
-      // Layer 0, 3.1: a context is a session. What is said of a request of a session is said in it,
-      // to everyone in it (Layer 1, 14.3), if the mind holds the session still.
-      const held = (await this.#mind.sessions()).find((view) => view.id === session);
-      if (held !== undefined) {
-        const others = held.session.participants.filter((mind) => mind !== this.#mind.address);
-        message = { ...message, to: others, session };
-      }
-    }
-    const sent = await this.#mind.send(message);
+    // Layer 0, 3.1: a context is a session. What is said of a request of a session is said in it,
+    // to everyone in it (Layer 1, 14.3), if the mind holds the session still and it is one of
+    // few minds. In any other case the requester is answered, and nobody else.
+    const within = await answeredIn(this.#mind, session);
+    if (within !== undefined) message = { ...message, ...within };
+    // What is said once is tried once: the outbox keeps nothing of it to try again.
+    const sent = await this.#mind.send(queue ? message : { ...message, queue: false });
     this.#did.sent.push({ id: sent.id, verb, to: requester });
     // `Mind.send` does not throw where no endpoint took the packet: it says so of each
     // recipient, and whether its outbox holds the packet for that recipient. What another
@@ -577,7 +623,7 @@ export class Relay {
     const { requester, request, session } = about;
     const content: Content[] = [{ mediaType: "text/plain", body: words }];
     if (!keep) {
-      const { taken } = await this.#send(about, "error", content);
+      const { taken } = await this.#send(about, "error", content, false);
       if (!taken) this.#did.lost.push({ request, to: requester });
       return;
     }
@@ -642,8 +688,10 @@ export class Relay {
     this.#arrivals.done(request);
     this.#tried.add(request);
     if (this.#since(answer.since) > BigInt(MAX_FOLLOWED_SECONDS) * SECOND) {
-      // What could not be brought in thirty days is brought no more.
+      // What could not be brought in thirty days is brought no more, and is said to be lost:
+      // it is not let go with nothing said of it.
       this.#answers.delete(request);
+      this.#did.lost.push({ request, to: answer.requester });
       return;
     }
     if (await this.#waits(answer.sent, answer.requester)) return;
@@ -706,7 +754,23 @@ export class Relay {
     }
     // The tasks the agent has not ended. One whose end waits to be brought is the requester's
     // to take, and keeps nobody else from asking.
-    const open = this.#tasks.all().filter(({ value }) => !hasEnded(value)).length;
+    const unended = this.#tasks.all().filter(({ value }) => !hasEnded(value));
+    if (
+      question === undefined &&
+      unended.filter(({ value }) => value.requester === from).length >= MAX_OPEN_FOR_ONE
+    ) {
+      // One requester has so many tasks open with an agent, and no more: an agent that asks
+      // for more in each leaves each open, and they are the requester's to answer or to let
+      // end. This is said once.
+      await this.#tell(
+        about,
+        `The agent at ${this.#bridged.origin} has as many tasks open for you as this gateway follows for one requester. It was not asked. Answer what it asked in those, or ask again when one has ended.`,
+        false,
+      );
+      this.#arrivals.done(id);
+      return;
+    }
+    const open = unended.length;
     if (question === undefined && open >= MAX_OPEN_TASKS) {
       await this.#tell(
         about,
@@ -818,14 +882,28 @@ export class Relay {
     this.#tasks.put(task.id, followed);
     this.#told.add(task.id);
     this.#arrivals.done(id);
-    this.#finishQuestion(packet.replyTo, question);
+    this.#finishQuestion(packet.replyTo, question, before);
     this.#did.passed.push(id);
     await this.#attempt({ task: task.id }, () => this.#settle(task, followed));
   }
 
-  /** A question that was answered is no question any more. */
-  #finishQuestion(replyTo: string | undefined, question: Question | undefined): void {
-    if (question !== undefined && replyTo !== undefined) this.#questions.delete(replyTo);
+  /**
+   * A question that was answered is no question any more, in whichever of
+   * its copies it was answered.
+   *
+   * @param task - The task as it was kept when the answer came.
+   */
+  #finishQuestion(
+    replyTo: string | undefined,
+    question: Question | undefined,
+    task: Followed | undefined = question === undefined
+      ? undefined
+      : this.#tasks.get(question.taskId),
+  ): void {
+    if (question === undefined || replyTo === undefined) return;
+    for (const copy of [replyTo, task?.question, ...(task?.earlier ?? [])]) {
+      if (copy !== undefined) this.#questions.delete(copy);
+    }
   }
 
   /** Asks the agent where a task stands, and says what became of it. */
@@ -834,8 +912,11 @@ export class Relay {
     if (followed.settled !== undefined) {
       // A Receipt was signed and the pass stopped: it is finished with that Receipt. One that
       // could not be brought in thirty days is brought no more.
-      if (old) this.#drop(taskId, followed);
-      else await this.#finish(taskId, followed, followed.settled);
+      if (old) {
+        this.#drop(taskId, followed);
+        // Its Receipt is among the mind's records. That it was never brought is said.
+        this.#did.lost.push({ request: followed.request, to: followed.requester });
+      } else await this.#finish(taskId, followed, followed.settled);
       return;
     }
     if (followed.ended !== undefined) {
@@ -927,15 +1008,30 @@ export class Relay {
       }
       const posted = await this.#carry(followed, said.verb, saying);
       if (this.#lostDuring({ task: task.id })) return;
-      // The requester's reply to this packet goes on with the task. What was asked before is
-      // asked no more.
-      if (followed.question !== undefined) this.#questions.delete(followed.question);
+      // The requester's reply to this packet goes on with the task. Where the same question is
+      // asked again, because no endpoint took it, so does a reply to a packet it was sent in
+      // before: an endpoint may have taken that one, and the answer to the post been lost. The
+      // last few copies are kept so. Where the agent asks something new, what it asked before
+      // is asked no more.
+      const before = [
+        ...(followed.earlier ?? []),
+        ...(followed.question === undefined ? [] : [followed.question]),
+      ];
+      const earlier = followed.acted === state ? before.slice(-(MAX_QUESTION_COPIES - 1)) : [];
+      for (const copy of before) {
+        if (!earlier.includes(copy)) this.#questions.delete(copy);
+      }
       this.#questions.put(posted.id, {
         taskId: task.id,
         requester,
         ...(task.contextId === undefined ? {} : { contextId: task.contextId }),
       });
-      const asked = { ...withoutSent(followed), acted: state, question: posted.id };
+      const asked = {
+        ...withoutSent(followed),
+        acted: state,
+        question: posted.id,
+        ...(earlier.length === 0 ? {} : { earlier }),
+      };
       if (posted.taken) {
         this.#tasks.put(task.id, asked);
         return;
@@ -974,7 +1070,10 @@ export class Relay {
       content: [...content, ...leftOut(left, ANSWER, leftAttested)],
       evidence,
     };
-    const known = { ...followed, ended };
+    // The note of a question that no endpoint took is let go: what is sent from here on is the
+    // end. Kept, the end waited for as long as the outbox held the question, and the
+    // requester's taking of the question was then taken for its taking of the end.
+    const known = { ...withoutSent(followed), ended };
     this.#tasks.put(task.id, known);
     await this.#sign(task.id, known, ended);
   }
@@ -1057,7 +1156,9 @@ export class Relay {
 
   /** Is done with a task: it is followed no more, and what it asked is no question any more. */
   #drop(taskId: string, followed: Followed): void {
-    if (followed.question !== undefined) this.#questions.delete(followed.question);
+    for (const copy of [followed.question, ...(followed.earlier ?? [])]) {
+      if (copy !== undefined) this.#questions.delete(copy);
+    }
     this.#tasks.delete(taskId);
   }
 }

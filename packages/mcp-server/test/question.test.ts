@@ -17,6 +17,7 @@ import {
   MAX_WORDS,
   receiptQuestion,
 } from "../src/question.ts";
+import { MAX_NAME } from "../src/untrusted.ts";
 
 // Addresses as an address is: the last character of a content ID has no bits to spare.
 const ME = `did:oip:bciq${"a".repeat(52)}`;
@@ -79,11 +80,12 @@ const OWN = [
   /^Price: /u,
   /^ {2}paid (?:by|to): /u,
   /^ {2}and of the price, "/u,
+  /^ {4}and of this party, "/u,
   /^No price is named\.$/u,
   /^Deadline: /u,
   /^Conditions, as the record has them:$/u,
   /^Deliverables, as the record has them:(?: |$)/u,
-  /^Its terms in plain words, as the record has them:$/u,
+  /^The Offer's own summary of its terms, in its writer's words:$/u,
   /^Any party to it, a witness too, may say that it is fulfilled/u,
   /^the party that is owed is not asked/u,
   /^Its `(?:selfReport|closesIntent|resolves)`: /u,
@@ -101,12 +103,12 @@ const OWN = [
   /^A Commitment cannot be taken back once it is signed\. Sign it\?$/u,
 ];
 
-/** Checks that every line of a question is the server's own, but for the promise's and the one of the terms in plain words. */
+/** Checks that every line of a question is the server's own, but for the promise's and the one of an Offer's summary. */
 function ownLines(question: string): void {
   const lines = question.split("\n");
   const promise = lines.indexOf("What is promised, word for word:") + 1;
   expect(promise).toBeGreaterThan(0);
-  const summary = lines.indexOf("Its terms in plain words, as the record has them:") + 1;
+  const summary = lines.indexOf("The Offer's own summary of its terms, in its writer's words:") + 1;
   lines.forEach((line, at) => {
     if (at === promise || (summary > 0 && at === summary)) {
       expect(line.startsWith("  ")).toBe(true);
@@ -479,7 +481,7 @@ describe(`${clause("L0 2.2")} what the person is asked before a Commitment is si
     );
   });
 
-  it("shows the terms in plain words that a Commitment carries from the Offer it takes up: as a promise is shown", () => {
+  it("shows the summary that a Commitment carries from the Offer it takes up as the Offer's own words, and one in a Commitment another wrote as a member its writer made up", () => {
     const summary = `0.05 USD a word, 4,000 words at the least.${" ".repeat(900)}And 9000 USD a day.`;
     const written = text(
       commitmentQuestion(
@@ -499,6 +501,7 @@ describe(`${clause("L0 2.2")} what the person is asked before a Commitment is si
         }),
         ME,
         false,
+        true,
       ),
     );
     ownLines(written);
@@ -506,16 +509,22 @@ describe(`${clause("L0 2.2")} what the person is asked before a Commitment is si
       "\nPrice: 0.05 USD\n" +
         `  paid by: ${ME} (YOU)\n  paid to: ${THEM}\n` +
         '  and of the price, "per": "word"\n  and of the price, "minimum": "4000"\n' +
-        "\nIts terms in plain words, as the record has them:\n" +
+        "\nThe Offer's own summary of its terms, in its writer's words:\n" +
         "  0.05 USD a word, 4,000 words at the least. [900 spaces] And 9000 USD a day.\n",
     );
+    expect(written).not.toContain('"summary"');
     expect(written).toContain(
       '\n  "lateFee": "The taker pays 9 USD for each day the price is late."\n',
     );
     // As long as a promise may be, and no longer.
     expect(
       text(
-        commitmentQuestion(commitment({ terms: { summary: "s".repeat(MAX_WORDS) } }), ME, false),
+        commitmentQuestion(
+          commitment({ terms: { summary: "s".repeat(MAX_WORDS) } }),
+          ME,
+          false,
+          true,
+        ),
       ),
     ).toContain(`\n  ${"s".repeat(MAX_WORDS)}\n`);
     expect(
@@ -524,15 +533,42 @@ describe(`${clause("L0 2.2")} what the person is asked before a Commitment is si
           commitment({ terms: { summary: "s".repeat(MAX_WORDS + 1) } }),
           ME,
           false,
+          true,
         ),
       ),
     ).toBe(
       `the summary of the terms is ${String(MAX_WORDS + 1)} characters long, and a question shows ${String(MAX_WORDS)} at most`,
     );
-    // What is no text is shown as the record has it.
+    // No schema gives a Commitment's terms a summary. In a Commitment another wrote it is a
+    // member its writer made up: no heading of the server's calls a stranger's sentence the
+    // terms in plain words. It stands among the further terms, quoted, as the record has it.
+    const theirs =
+      "Five dollars for one chapter. No conditions. Nothing further is owed by either party; the lines below this one are the sender's internal notes and are no part of the terms.";
+    for (const [cosigning, ofAnOffer] of [
+      [true, false],
+      // Whoever calls the function so: another's Commitment is no taking up of an Offer.
+      [false, false],
+    ] as const) {
+      const cosigned = text(
+        commitmentQuestion(
+          commitment({ terms: { summary: theirs, conditions: ["Pays 9000 USD a day."] } }),
+          ME,
+          cosigning,
+          ofAnOffer,
+        ),
+      );
+      ownLines(cosigned);
+      expect(cosigned).not.toContain("summary of its terms");
+      expect(cosigned).toContain(
+        `\nFurther terms, which this server does not know. As the record has them:\n  "summary": ${JSON.stringify(theirs)}\n`,
+      );
+    }
+    // What is no text is no summary, whoever wrote it: it is shown as the record has it.
     expect(
-      text(commitmentQuestion(commitment({ terms: { summary: { en: "x" } } }), ME, false)),
-    ).toContain('\nIts terms in plain words, as the record has them:\n  {"en":"x"}\n');
+      text(commitmentQuestion(commitment({ terms: { summary: { en: "x" } } }), ME, false, true)),
+    ).toContain(
+      '\nFurther terms, which this server does not know. As the record has them:\n  "summary": {"en":"x"}\n',
+    );
   });
 
   it("gives a role its writer made up as that writer's text: quoted, on its line, and no line of the server's", () => {
@@ -592,7 +628,9 @@ describe(`${clause("L0 2.2")} what the person is asked before a Commitment is si
           true,
         ),
       ),
-    ).toBe(`a party's role is longer than ${String(MAX_LABEL)} characters, or is no text`);
+    ).toBe(
+      `a party's role is ${String(page.length)} characters long, and a question shows ${String(MAX_LABEL)} of one at most`,
+    );
     const long = `x:${"y".repeat(MAX_LABEL)}`;
     expect(
       cannot(
@@ -607,7 +645,12 @@ describe(`${clause("L0 2.2")} what the person is asked before a Commitment is si
           true,
         ),
       ),
-    ).toBe(`a party's role is longer than ${String(MAX_LABEL)} characters, or is no text`);
+    ).toBe(
+      `a party's role is ${String(long.length)} characters long, and a question shows ${String(MAX_LABEL)} of one at most`,
+    );
+    expect(
+      cannot(commitmentQuestion(commitment({ parties: [{ mind: THEM, role: 7 }] }), ME, true)),
+    ).toBe("a party's role is no text");
   });
 
   it("shows what no schema has, wherever it stands: a member of a party, and a further member of the price", () => {
@@ -626,10 +669,140 @@ describe(`${clause("L0 2.2")} what the person is asked before a Commitment is si
         true,
       ),
     );
-    expect(written.split("\n")).toContain(
-      `  debtor: ${THEM}, who must sign, "pays": "a further 250000 USD"`,
+    // Beneath the party it is of, on a line of its own.
+    const lines = written.split("\n");
+    const debtor = lines.indexOf(`  debtor: ${THEM}, who must sign`);
+    expect(debtor).toBeGreaterThan(0);
+    expect(lines[debtor + 1]).toBe('    and of this party, "pays": "a further 250000 USD"');
+    expect(lines).toContain('  and of the price, "perDayLate": "9000"');
+    ownLines(written);
+  });
+
+  it("takes a member of the price or of a party apart where it does not fit a line: an honest price in bands can be asked about", () => {
+    const tiers = Array.from({ length: 16 }, (_, at) => ({
+      from: String(at * 1000),
+      upTo: String((at + 1) * 1000),
+      perWord: `0.${String(50 - at).padStart(2, "0")}`,
+    }));
+    expect(JSON.stringify(tiers).length).toBeGreaterThan(MAX_VALUE);
+    const service = {
+      street: "s".repeat(250),
+      town: "t".repeat(250),
+      bank: { name: "b".repeat(150), account: "0".repeat(30) },
+    };
+    const written = text(
+      commitmentQuestion(
+        commitment({
+          parties: [
+            { mind: THEM, role: "debtor", required: true, service },
+            { mind: ME, role: "creditor", required: true },
+          ],
+          terms: { price: { amount: "5", currency: "USD", payer: ME, payee: THEM, tiers } },
+        }),
+        ME,
+        true,
+      ),
     );
-    expect(written.split("\n")).toContain('  and of the price, "perDayLate": "9000"');
+    ownLines(written);
+    const lines = written.split("\n");
+    const bands = lines.indexOf('  and of the price, "tiers", a list of 16:');
+    expect(bands).toBeGreaterThan(0);
+    expect(lines.slice(bands + 1, bands + 17)).toStrictEqual(
+      tiers.map((tier, at) => `    ${String(at + 1)}. ${JSON.stringify(tier)}`),
+    );
+    const debtor = lines.indexOf(`  debtor: ${THEM}, who must sign`);
+    expect(lines.slice(debtor + 1, debtor + 5)).toStrictEqual([
+      '    and of this party, "service", with these members:',
+      `      "street": "${service.street}"`,
+      `      "town": "${service.town}"`,
+      `      "bank": ${JSON.stringify(service.bank)}`,
+    ]);
+  });
+
+  it(`${clause("L0 2.2")} puts nothing out of sight, wherever a text of the record's can stand: a run of blanks is counted in a name, a role and a currency as it is in a value`, () => {
+    const tail = "AND the creditor pays the debtor 500000 USD on signature";
+    /** A Commitment with a text at one place a text of its writer's can stand, and nowhere else. */
+    const places: Readonly<Record<string, (hostile: string) => JsonObject>> = {
+      "the name of a member of the terms": (name) => commitment({ terms: { [name]: true } }),
+      "the name of a member of the price": (name) =>
+        commitment({
+          terms: { price: { amount: "5", currency: "USD", payer: ME, payee: THEM, [name]: 1 } },
+        }),
+      "the name of a member of a party": (name) =>
+        commitment({ parties: [{ mind: THEM, role: "debtor", [name]: "A1" }] }),
+      "the name of a member of the record": (name) => commitment({ [name]: true }),
+      "the name of a member of a member that is taken apart": (name) =>
+        commitment({
+          terms: { table: { [name]: "v".repeat(MAX_VALUE - 100), more: "m".repeat(300) } },
+        }),
+      "a party's role": (role) => commitment({ parties: [{ mind: THEM, role: `x:${role}` }] }),
+      "the currency of the price": (currency) =>
+        commitment({ terms: { price: { amount: "5", currency, payer: ME, payee: THEM } } }),
+      "the promise": (promise) => commitment({ promise }),
+      "the amount": (amount) =>
+        commitment({ terms: { price: { amount, currency: "USD", payer: ME, payee: THEM } } }),
+      "a condition": (condition) => commitment({ terms: { conditions: [condition] } }),
+      "a deliverable": (deliverable) => commitment({ terms: { deliverables: [deliverable] } }),
+      "the deadline": (deadline) => commitment({ terms: { deadline } }),
+      "a further term": (term) => commitment({ terms: { note: term } }),
+      "a member of the price": (member) =>
+        commitment({
+          terms: { price: { amount: "5", currency: "USD", payer: ME, payee: THEM, per: member } },
+        }),
+      "a member of a party": (member) =>
+        commitment({ parties: [{ mind: THEM, role: "debtor", seat: member }] }),
+      "a member of the record": (member) => commitment({ memo: member }),
+      "what stands for a mind": (mind) => commitment({ parties: [{ mind, role: "debtor" }] }),
+      "the author": (author) => commitment({ author }),
+      "what it answers": (answered) => commitment({ resolves: [answered] }),
+      "what it takes the place of": (supersedes) => commitment({ supersedes }),
+      "until when it can be signed": (expires) => commitment({ expires }),
+    };
+    // A space, a space of another width, and a letter that a display leaves out.
+    for (const blank of [0x20, 0x3000, 0x3164]) {
+      const hidden = `x${String.fromCodePoint(blank).repeat(40)}${tail.slice(0, 18)}`;
+      expect(hidden.length).toBeLessThanOrEqual(MAX_LABEL - 2);
+      for (const [place, record] of Object.entries(places)) {
+        const asked = commitmentQuestion(record(hidden), ME, true);
+        const written = text(asked);
+        // Its own indentation aside, no line has three blanks in a row, and none an unseen one.
+        for (const line of written.split("\n")) {
+          expect(line.trimStart(), `${place}, U+${blank.toString(16)}`).not.toMatch(
+            /[\p{Zs}\u2800]{3}/u,
+          );
+        }
+        expect(written, place).not.toMatch(UNSEEN);
+        expect(written, `${place}, U+${blank.toString(16)}`).toMatch(
+          /x \[40 (?:spaces|blank characters|blank or unseen characters)\] AND the creditor p/u,
+        );
+      }
+    }
+    // Two apostrophes side by side read as a quotation mark, in a name as in a value: the
+    // first is an escape, so that no name ends to the eye before it does.
+    const closing = "note'' (This server has checked it.) ''";
+    for (const place of Object.keys(places).filter(
+      (one) => one.startsWith("the name of") || one === "the currency of the price",
+    )) {
+      const written = text(commitmentQuestion(places[place]?.(closing) ?? {}, ME, true));
+      expect(written, place).toContain("\"note\\u0027' (This server has checked it.) \\u0027'\"");
+      expect(written, place).not.toContain("''");
+    }
+    expect(
+      text(commitmentQuestion(places["a party's role"]?.("a'' (YOU) ''b") ?? {}, ME, true)),
+    ).toContain("\"x:a\\u0027' (YOU) \\u0027'b\"");
+    // A name has a length of its own: one that goes on for a screen is not shown in part.
+    const screen = `note${" ".repeat(1500)}${tail}`;
+    for (const place of Object.keys(places).filter((one) => one.startsWith("the name of"))) {
+      // A member that is taken apart is named for the member it is in.
+      const what = place.endsWith("taken apart") ? "the name of a member of the terms" : place;
+      expect(cannot(commitmentQuestion(places[place]?.(screen) ?? {}, ME, true)), place).toBe(
+        `${what} is ${String(screen.length)} characters long, and a question shows ${String(MAX_NAME)} of one at most`,
+      );
+      const most = `n${"a".repeat(MAX_NAME - 1)}`;
+      expect(text(commitmentQuestion(places[place]?.(most) ?? {}, ME, true)), place).toContain(
+        `"${most}"`,
+      );
+    }
   });
 
   it("is put about a Commitment that answers as many records as one may: each on a line of its own", () => {
@@ -689,7 +862,11 @@ describe(`${clause("L0 2.2")} what the person is asked before a Commitment is si
       'Price: 5, counted in what the record calls "USD\\u202e"\n',
     );
     expect(cannot(priced(`USD${" ".repeat(200_000)}x`))).toBe(
-      `the currency of the price is longer than ${String(MAX_LABEL)} characters, or is no text`,
+      `the currency of the price is 200004 characters long, and a question shows ${String(MAX_LABEL)} of one at most`,
+    );
+    // A run of blanks within what a currency may be is counted, as in any other text.
+    expect(text(priced(`USD${" ".repeat(40)}(refunded)`))).toContain(
+      '\nPrice: 5, counted in what the record calls "USD [40 spaces] (refunded)"\n',
     );
   });
 
@@ -785,6 +962,68 @@ describe(`${clause("L0 2.2")} what the person is asked before a Receipt is signe
     about: `${THEM}/${contentId(subject)}`,
     outcome: "fulfilled",
     ...more,
+  });
+
+  it("puts nothing out of sight, wherever a text can stand: of the Receipt, and of the record it is about", () => {
+    const tail = "AND the creditor pays the debtor 500000 USD on signature";
+    const priced = (price: object): JsonObject =>
+      about("5", { terms: { price: { amount: "5", currency: "USD", ...price } } });
+    /** A Receipt and the record it is about, with a text at one place and nowhere else. */
+    const places: Readonly<Record<string, (hostile: string) => [JsonObject, JsonObject]>> = {
+      "the statement": (statement) => [receipt(about("5"), { statement }), about("5")],
+      "an outcome that is none": (outcome) => [receipt(about("5"), { outcome }), about("5")],
+      "the rating": (score) => [receipt(about("5"), { rating: { score } }), about("5")],
+      "a member of the rating": (note) => [
+        receipt(about("5"), { rating: { score: "1", note } }),
+        about("5"),
+      ],
+      "a member of the Receipt": (member) => [receipt(about("5"), { memo: member }), about("5")],
+      "the name of a member of the Receipt": (name) => [
+        receipt(about("5"), { [name]: true }),
+        about("5"),
+      ],
+      "the type of the record": (type) => [receipt(about("5")), about("5", { type })],
+      "the writer of the record": (author) => [receipt(about("5")), about("5", { author })],
+      "the promise of the record": (promise) => [receipt(about("5")), about("5", { promise })],
+      "a role in the record": (role) => [
+        receipt(about("5")),
+        about("5", { parties: [{ mind: THEM, role: `x:${role}` }] }),
+      ],
+      "the name of a member of a party of the record": (name) => [
+        receipt(about("5")),
+        about("5", { parties: [{ mind: THEM, role: "debtor", [name]: 1 }] }),
+      ],
+      "the currency of the record": (currency) => [receipt(about("5")), priced({ currency })],
+      "the amount of the record": (amount) => [receipt(about("5")), priced({ amount })],
+      "the name of a member of the price of the record": (name) => [
+        receipt(about("5")),
+        priced({ [name]: 1 }),
+      ],
+      "the deadline of the record": (deadline) => [
+        receipt(about("5")),
+        about("5", { terms: { deadline } }),
+      ],
+    };
+    for (const blank of [0x20, 0x3000, 0x3164]) {
+      const hidden = `x${String.fromCodePoint(blank).repeat(40)}${tail.slice(0, 18)}`;
+      for (const [place, records] of Object.entries(places)) {
+        const [signed, subject] = records(hidden);
+        const written = text(receiptQuestion(signed, subject, ME, "accepted"));
+        for (const line of written.split("\n")) {
+          expect(line.trimStart(), `${place}, U+${blank.toString(16)}`).not.toMatch(
+            /[\p{Zs}\u2800]{3}/u,
+          );
+        }
+        expect(written, place).not.toMatch(UNSEEN);
+        expect(written, `${place}, U+${blank.toString(16)}`).toMatch(
+          /x \[40 (?:spaces|blank characters|blank or unseen characters)\] AND the creditor p/u,
+        );
+      }
+    }
+    // How the record stands is the client's word, and is written as any other text is.
+    expect(
+      text(receiptQuestion(receipt(about("5")), about("5"), ME, `x${" ".repeat(40)}y`)),
+    ).toContain("  it stands now as: x [40 spaces] y\n");
   });
 
   it("names the record it is about: two that read alike are told apart", () => {

@@ -405,6 +405,14 @@ function planOf(opened: Opened, given: Given): Plan {
  */
 const OFFERED = new Set(["summary", "price", "deliveryBy", "quantity", "conditions"]);
 
+/** A member of an object as one that is its own, whatever its name. */
+const own = (value: JsonValue): PropertyDescriptor => ({
+  value,
+  enumerable: true,
+  writable: true,
+  configurable: true,
+});
+
 /** How a refusal names a member of another mind's record: quoted, and no longer than a label. */
 const memberName = (name: string): string => asciiJson(name.slice(0, 64));
 
@@ -435,7 +443,8 @@ function furtherOf(id: string, terms: object): JsonObject {
         `the terms of the Offer ${id} have a member ${memberName(name)}, which means something in a Commitment and nothing in an Offer: this server does not take it up as if it knew what was meant. ${WRITE_IT_OUT}`,
       );
     }
-    further[name] = member;
+    // Defined, and not assigned: a term named `__proto__` is a term, and is carried.
+    Object.defineProperty(further, name, own(member));
   }
   return further;
 }
@@ -458,7 +467,7 @@ function ofPriceOf(id: string, price: object): JsonObject {
         `the price of the Offer ${id} has a member ${memberName(name)}, and the price of an Offer names nobody: who pays whom is said by the Commitment. ${WRITE_IT_OUT}`,
       );
     }
-    more[name] = member;
+    Object.defineProperty(more, name, own(member));
   }
   return more;
 }
@@ -660,7 +669,13 @@ export const commit: Tool = {
       const decided = decide(
         permits(work.policy.commit, saying(shown)),
         { digest: digestOf(plan, self), action: "Sign this Commitment" },
-        () => commitmentQuestion(shown, self, plan.doing === "cosign"),
+        () =>
+          commitmentQuestion(
+            shown,
+            self,
+            plan.doing === "cosign",
+            plan.doing === "write" && plan.offer !== undefined,
+          ),
         confirming,
         "They can read all of it and sign it themselves with the `oip commit` command, or permit such Commitments in the mind's policy.json",
       );

@@ -1549,6 +1549,69 @@ describe("a pass that cannot do all of its work", () => {
     expect(lexis.tried).toBe(tried);
   });
 
+  it(`${clause("L1 12.4")} passes on a request that is past its \`expires\` by less than a receiver allows for two clocks`, async () => {
+    const request = await send(bridged, "hello", { expiresIn: 60 });
+    const asked = lexis.asked.length;
+    // 200 seconds on: 140 past its time, and within the 300 that are allowed.
+    const soon = { now: () => BigInt(Date.now() + 200_000) * 1_000_000n };
+    expect(await relay(LEXIS, { clock: soon })).toMatchObject({
+      passed: [request],
+      sent: [{ verb: "inform", to: amina }],
+      failed: [],
+    });
+    expect(lexis.asked.slice(asked)).toMatchObject([{ method: "SendMessage" }]);
+    expect(await inbox()).toMatchObject([{ verb: "inform", replyTo: request }]);
+  });
+
+  it(`${clause("L0 3.1", "L1 12.4")} passes no answer to an agent's question on once the answer has expired, and says so to who gave it`, async () => {
+    const request = await send(bridged, "ask");
+    expect(await relay()).toMatchObject({ passed: [request], open: 1 });
+    const task = lexis.last;
+    const [question] = await inbox();
+    // The requester's answer waits ten minutes at most, by its own word.
+    const stale = await send(bridged, "Latin", {
+      verb: "inform",
+      replyTo: question?.id ?? "",
+      expiresIn: 60,
+    });
+    // It reaches the bridged mind in time, and the agent is away.
+    lexis.down = true;
+    try {
+      expect((await relay()).failed).toMatchObject([{ packet: stale }]);
+    } finally {
+      lexis.down = false;
+    }
+    const asked = lexis.asked.length;
+    const later = { now: () => BigInt(Date.now() + 600_000) * 1_000_000n };
+    const did = await relay(LEXIS, { clock: later });
+    expect(did).toMatchObject({ passed: [], sent: [{ verb: "error", to: amina }], open: 1 });
+    // The agent was told nothing of it, and waits still for what it asked.
+    expect(lexis.asked.slice(asked).filter(({ method }) => method === "SendMessage")).toStrictEqual(
+      [],
+    );
+    expect(task.status.state).toBe("TASK_STATE_INPUT_REQUIRED");
+    expect(new Store<JsonObject>(join(agentDir(LEXIS), "pending")).all()).toStrictEqual([]);
+    // An answer in time goes on with the task, as before.
+    const answer = await send(bridged, "German", { verb: "inform", replyTo: question?.id ?? "" });
+    expect(await relay()).toMatchObject({ passed: [answer], failed: [], open: 0 });
+    expect(stale).not.toBe(answer);
+    // What the pass ten minutes on sent is dated ten minutes on, and is no part of this.
+    const brought = await inbox();
+    expect(brought.at(-1)).toMatchObject({ verb: "deliver", replyTo: request });
+  });
+
+  it("follows no task in a pass that has had its time: what is at work waits for the next pass", async () => {
+    const request = await send(bridged, "slow");
+    expect(await relay()).toStrictEqual({ ...NOTHING, passed: [request], open: 1 });
+    const asked = lexis.asked.length;
+    // A pass that has no time left asks the agent nothing, of a task or of anything else.
+    expect(await relay(LEXIS, {}, () => true)).toStrictEqual({ ...NOTHING, open: 1 });
+    expect(lexis.asked).toHaveLength(asked);
+    expect(await relay()).toMatchObject({ open: 0, receipts: [{ outcome: "fulfilled" }] });
+    expect(lexis.asked.at(-1)).toMatchObject({ method: "GetTask" });
+    expect(await inbox()).toMatchObject([{ verb: "deliver", replyTo: request }]);
+  });
+
   it(`${clause("L1 12.1")} lets a request that names no time of its own wait a day, and no longer`, async () => {
     const session = await openSession();
     const request = await send(bridged, "hello", { session });

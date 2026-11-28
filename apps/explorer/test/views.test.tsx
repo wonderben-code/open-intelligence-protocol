@@ -24,7 +24,7 @@ import { Asked } from "../src/oip/asked.ts";
 import type { Listing } from "../src/oip/browse.ts";
 import type { EntryView, FeedView } from "../src/oip/feed.ts";
 import type { MindView } from "../src/oip/mind.ts";
-import { Entries, Feed } from "../src/ui/Feed.tsx";
+import { Entries, Feed, toldOf } from "../src/ui/Feed.tsx";
 import { Minds } from "../src/ui/Home.tsx";
 import { Keys, Log, Said, Sources, Summary } from "../src/ui/MindPage.tsx";
 
@@ -473,21 +473,53 @@ describe("a feed that was read, as its page lays it out", () => {
   const text = textIn(markup);
   const listed = partsOf(markup, "<li><h4>").map(textIn);
 
-  it("counts the entries that were verified, and none besides: what did not verify, and what stands twice, are said apart", () => {
+  it("counts the entries that were verified, and none besides", () => {
     expect(text).toContain(
       "5 entries, each signed by the mind and each in its place in the chain.Why: the feed",
     );
+    expect(text).not.toContain("where one belongs");
+    expect(text).not.toContain("no entry of this feed");
+    const one = textOf(
+      <Entries view={{ ...feed, entries: feed.entries.slice(0, 1), read: 1 }} fed={new Set()} />,
+    );
+    expect(one).toContain(
+      "1 entry, signed by the mind and in its place in the chain.Why: the feed",
+    );
+    expect(one).not.toContain("not read yet");
+  });
+
+  it("says where two entries stand at one place that the feed is verified no further, and how many things served are no entries of it", () => {
     const troubled = textOf(
       <Entries view={{ ...feed, refused: 2, equivocation: 3 }} fed={new Set()} />,
     );
     expect(troubled).toContain(
-      "5 entries, each signed by the mind and each in its place in the chain. 2 that did not verify are not listed. 3 more stand at a place the feed had filled already.",
+      "5 entries, each signed by the mind and each in its place in the chain." +
+        "3 entries that the mind signed stand at place 5 of its feed, where one belongs. Nothing in them tells which the mind stands by: the feed is verified up to the entry before them, and no further." +
+        "2 things that a home served are no entries of this feed, and are not listed." +
+        "Why: the feed",
     );
-    const one = textOf(
-      <Entries view={{ ...feed, entries: feed.entries.slice(0, 1), read: 1 }} fed={new Set()} />,
+    expect(textOf(<Entries view={{ ...feed, refused: 1 }} fed={new Set()} />)).toContain(
+      "in the chain.1 thing that a home served is no entry of this feed, and is not listed.Why: the feed",
     );
-    expect(one).toContain("1 entry, signed by the mind and in its place in the chain.");
-    expect(one).not.toContain("not read yet");
+    // Two at the first place: nothing of the feed is verified, and the page does not call it empty.
+    const { covering: _, ...first } = { ...feed, entries: [], read: 0, equivocation: 2 };
+    const none = textOf(<Entries view={first} fed={new Set()} />);
+    expect(none).toContain(
+      "No entry of this feed is verified.2 entries that the mind signed stand at place 0 of its feed, where one belongs.",
+    );
+    expect(none).not.toContain("The feed is empty");
+    expect(none).not.toContain("What it lists");
+    expect(toldOf({ ...first, covering: { size: 0, head: "", root: "" } })).toBe(
+      "2 entries stand at one place of the feed, and it is verified no further.",
+    );
+    expect(toldOf({ ...feed, equivocation: 2 })).toBe(
+      "4 of 5 entries read. 2 entries stand at one place of the feed, and it is verified no further.",
+    );
+    expect(toldOf(feed)).toBe("4 of 5 entries read.");
+    expect(toldOf({ ...feed, entries: feed.entries.slice(0, 1), read: 1 })).toBe(
+      "1 of 1 entry read.",
+    );
+    expect(toldOf({ ...first, equivocation: 0 })).toBe("The feed is empty.");
   });
 
   it("says what a checkpoint over the feed must say: how many entries, the last of them, and the Merkle root, each in its place", () => {

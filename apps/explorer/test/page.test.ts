@@ -3,9 +3,12 @@
 
 /** What the pages rest on that needs no browser: where a reader is, whom they chose to ask, and how a stranger's words are shown. */
 
+import { TransportError } from "@oip/client";
+import { OipError } from "@oip/core";
 import { describe, expect, it } from "vitest";
 
 import { NO_NAME, shown, shownJson, shownName } from "../src/oip/text.ts";
+import { clauseOf } from "../src/oip/why.ts";
 import { hashOf, routeOf } from "../src/route.ts";
 import {
   loadSettings,
@@ -15,6 +18,7 @@ import {
   saveSettings,
   SETTINGS_KEY,
 } from "../src/settings.ts";
+import { failureOf } from "../src/ui/said.ts";
 
 const ADDRESS = `did:oip:bciq${"a".repeat(52)}`;
 /** Characters written so that this file holds none of them. */
@@ -208,5 +212,51 @@ describe("a stranger's words", () => {
     expect(text).not.toContain(OVERRIDE);
     // What JSON writes as an escape already stays one.
     expect(shownJson({ said: "one\ntwo" })).toBe('{\n  "said": "one\\ntwo"\n}');
+  });
+});
+
+describe("what went wrong, as a page says it", () => {
+  it("is what the protocol's own failure says to a person, with the clause that was not met", () => {
+    const failure = failureOf(
+      new OipError("invalid-proof", "The proof is by a key the mind gave up.", {
+        clause: "L1 6.1",
+        cause: new Error("what is inside"),
+      }),
+    );
+    expect(failure).toStrictEqual({
+      message: "The proof is by a key the mind gave up.",
+      clause: clauseOf("L1 6.1"),
+    });
+    expect(failure.clause?.href).toContain("layer-1-mind-network.md#6-");
+    // A limit of this implementation is no clause of a specification: none is pointed at.
+    expect(
+      failureOf(
+        new OipError("too-large", "The feed is longer than is read here.", {
+          clause: "implementation limit",
+        }),
+      ),
+    ).toStrictEqual({ message: "The feed is longer than is read here." });
+    expect(failureOf(new OipError("not-found", "No resolver knows of this mind."))).toStrictEqual({
+      message: "No resolver knows of this mind.",
+    });
+  });
+
+  it("names the service that could not be asked, and nothing of the request", () => {
+    expect(
+      failureOf(
+        new TransportError("unreachable", "https://resolver.example", "it could not be reached"),
+      ),
+    ).toStrictEqual({ message: "https://resolver.example: it could not be reached" });
+  });
+
+  it("is the message of anything else that failed, and never where in the page's code it failed", () => {
+    const thrown = new Error("Something of the page's own broke.", { cause: new Error("inside") });
+    expect(thrown.stack).toContain("page.test.ts");
+    expect(failureOf(thrown)).toStrictEqual({ message: "Something of the page's own broke." });
+    for (const nothing of [undefined, "a string that was thrown", { message: "no error" }]) {
+      expect(failureOf(nothing)).toStrictEqual({
+        message: "Something failed that gave no reason.",
+      });
+    }
   });
 });

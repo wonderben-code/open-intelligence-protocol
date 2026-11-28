@@ -8,7 +8,7 @@
  */
 
 import { LOCAL } from "@oip/cli";
-import { TransportError } from "@oip/client";
+import { type Finding, type Lookup, TransportError } from "@oip/client";
 import { contentId } from "@oip/core";
 import { checkpointRoot } from "@oip/net";
 import { clause } from "@oip/testkit";
@@ -252,6 +252,62 @@ describe("a feed that says what is not so", () => {
   });
 });
 
+describe("a feed with more in it than its chain", () => {
+  it(`${clause("L1 10.3")} is verified up to the entry before two that stand at one place, counts the two and what is no entry of the feed, and lists neither`, async () => {
+    // A mind signs two entries for the second place of its feed, and a home that is not honest
+    // serves both, with an entry of another mind's feed among them.
+    const twice = await stage.cast("twice", "agent", { name: "Twice" });
+    const other = await stage.cast("another", "agent", { name: "Another" });
+    const { address } = twice.mind;
+    const head = { oip: "1", author: address, created: now() };
+    const intents = await Promise.all(
+      ["Anything.", "Something else.", "A third thing."].map((want) =>
+        twice.mind.sign({ ...head, type: "Intent", want }),
+      ),
+    );
+    const [intent = {}, second = {}, third = {}] = intents;
+    const entry = (seq: number, object: object, prev?: object) => ({
+      ...head,
+      type: "Entry",
+      seq,
+      ...(prev === undefined ? {} : { prev: contentId(prev) }),
+      object: contentId(object),
+      objectType: "Intent",
+    });
+    const first = await twice.mind.sign(entry(0, intent));
+    const one = await twice.mind.sign(entry(1, second, first));
+    const two = await twice.mind.sign(entry(1, third, first));
+    const stray = await other.mind.sign({ ...entry(0, intent), author: other.mind.address });
+    const id = address.slice("did:oip:".length);
+    const served = (entries: readonly object[]): PageClient =>
+      pageClient(stage, {}, [], (url) => {
+        if (url.origin !== LOCAL.host) return undefined;
+        if (url.pathname === `/.well-known/oip/mind/${id}/feed`) {
+          return { oip: "1", type: "FeedPage", mind: address, entries };
+        }
+        return intents.find((record) => url.pathname.endsWith(`/obj/${contentId(record)}`));
+      });
+    const page = served([first, one, two, stray]);
+    const view = await reading(page, () => readFeed(page.lookup, page.reader, address));
+    expect(
+      view.entries.map(({ id: entryId, type, status }) => [entryId, type, status]),
+    ).toStrictEqual([[contentId(first), "Intent", "open"]]);
+    expect(view.equivocation).toBe(2);
+    expect(view.refused).toBe(1);
+    // What a checkpoint must say is said of the one entry that is verified.
+    expect(view.covering).toStrictEqual({
+      size: 1,
+      head: contentId(first),
+      root: checkpointRoot([contentId(first)]),
+    });
+    // Two at the first place: no entry of the feed is verified, which is not an empty feed.
+    const none = served([first, await twice.mind.sign(entry(0, second))]);
+    const nothing = await reading(none, () => readFeed(none.lookup, none.reader, address));
+    expect(nothing).toMatchObject({ entries: [], read: 0, equivocation: 2, refused: 0 });
+    expect(nothing.covering).toBeUndefined();
+  });
+});
+
 describe("a long feed", () => {
   it("is read a page at a time, and all that was read is judged again with what came after", async () => {
     const busy = await stage.cast("busy", "agent", { name: "A busy agent" });
@@ -458,5 +514,73 @@ describe("the minds an indexer lists", () => {
     expect(listing).toMatchObject({ answered: true, unlisted: 1, notAsked: [LOCAL.host] });
     // The other minds are listed as before.
     expect(listing.minds.map(({ name }) => name)).toContain("Amina");
+  });
+
+  it(`${clause("L1 16.4")} marks a profile its mind has since replaced, lists a mind once, and counts what could not be verified`, async () => {
+    // What a client found, as it says it: `browse` lays it out, and decides none of it.
+    const profile = (name: string) => ({ oip: "1", type: "Participant", kind: "agent", name });
+    const [amina = "", lexis = ""] = [told.cast["amina"], told.cast["lexis-agent"]];
+    const finding = {
+      found: [
+        { mind: amina, id: "a", record: profile("An older profile"), current: false },
+        { mind: amina, id: "b", record: profile("Listed again"), current: true },
+        { mind: lexis, id: "c", record: { oip: "1", type: "Offer" }, current: true },
+        {
+          mind: lexis,
+          id: "d",
+          record: {
+            ...profile("Lexis"),
+            summary: "Translates.",
+            capabilities: [{ id: "translate", summary: "Swahili and English." }],
+          },
+          current: true,
+        },
+      ],
+      refused: [{}, {}],
+      sources: [
+        { indexer: "https://one.example", results: 4 },
+        { indexer: "https://two.example", failure: "unreachable" },
+      ],
+    } as unknown as Finding;
+    const asked: object[] = [];
+    const lookup = {
+      find: (query: object) => {
+        asked.push(query);
+        return Promise.resolve(finding);
+      },
+    } as unknown as Lookup;
+    const kept = [[], ["https://home.example"]];
+    const listing = await browse(lookup, { kept: () => kept.shift() ?? [] }, ["lang:sw"], 7);
+    expect(asked).toStrictEqual([{ tags: ["lang:sw"], limit: 7 }]);
+    expect(listing).toStrictEqual({
+      minds: [
+        // The first profile an indexer lists for a mind is the one shown, marked as it is.
+        {
+          address: amina,
+          name: "An older profile",
+          kind: "agent",
+          capabilities: [],
+          current: false,
+        },
+        {
+          address: lexis,
+          name: "Lexis",
+          kind: "agent",
+          summary: "Translates.",
+          capabilities: ["translate"],
+          current: true,
+        },
+      ],
+      unlisted: 2,
+      notAsked: ["https://home.example"],
+      sources: [
+        { indexer: "https://one.example", results: 4 },
+        { indexer: "https://two.example", failure: "unreachable" },
+      ],
+      answered: true,
+    });
+    // No tags asked for is no tags sent.
+    await browse(lookup, { kept: () => [] });
+    expect(asked[1]).toStrictEqual({ limit: 50 });
   });
 });

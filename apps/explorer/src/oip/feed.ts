@@ -79,9 +79,14 @@ export interface FeedView {
    * elsewhere can be held against it. None for a feed with no entry.
    */
   readonly covering?: { readonly size: number; readonly head: string; readonly root: string };
-  /** How many entries were found at a place the feed already had another (Layer 1, 10.3). */
+  /**
+   * How many valid entries stand at the place after the last of `entries`,
+   * where there is more than one (Layer 1, 10.3). Nothing in them tells
+   * which the mind stands by: the feed is verified up to the entry before
+   * them, and none of them is among `entries`.
+   */
   readonly equivocation: number;
-  /** How many of the entries served did not verify. */
+  /** How many of the values the homes served are no entry of this feed. */
   readonly refused: number;
   /** What each home answered. */
   readonly sources: readonly { readonly home: string; readonly failure?: string }[];

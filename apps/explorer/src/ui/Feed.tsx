@@ -44,8 +44,12 @@ export function toneOf(status: string): "good" | "bad" | "plain" {
 /** What a reading came to, in one line. */
 export function toldOf(view: FeedView): string {
   const total = view.entries.length;
-  if (total === 0) return "The feed is empty.";
-  return `${String(view.read)} of ${String(total)} ${total === 1 ? "entry" : "entries"} read.`;
+  const twice =
+    view.equivocation > 0
+      ? `${String(view.equivocation)} entries stand at one place of the feed, and it is verified no further.`
+      : "";
+  if (total === 0) return twice === "" ? "The feed is empty." : twice;
+  return `${String(view.read)} of ${String(total)} ${total === 1 ? "entry" : "entries"} read.${twice === "" ? "" : ` ${twice}`}`;
 }
 
 /**
@@ -190,18 +194,33 @@ export function Entries({
   const total = view.entries.length;
   return (
     <>
-      {total === 0 ? (
+      {total === 0 && view.equivocation === 0 && view.refused === 0 ? (
         <p>The feed is empty: this mind has published nothing.</p>
       ) : (
         <>
-          <p className="verified">
-            {total === 1
-              ? "1 entry, signed by the mind and in its place in the chain."
-              : `${String(total)} entries, each signed by the mind and each in its place in the chain.`}
-            {view.refused > 0 && ` ${String(view.refused)} that did not verify are not listed.`}
-            {view.equivocation > 0 &&
-              ` ${String(view.equivocation)} more stand at a place the feed had filled already.`}
-          </p>
+          {total === 0 ? (
+            <p>No entry of this feed is verified.</p>
+          ) : (
+            <p className="verified">
+              {total === 1
+                ? "1 entry, signed by the mind and in its place in the chain."
+                : `${String(total)} entries, each signed by the mind and each in its place in the chain.`}
+            </p>
+          )}
+          {view.equivocation > 0 && (
+            <p className="failed">
+              {String(view.equivocation)} entries that the mind signed stand at place{" "}
+              {String(total)} of its feed, where one belongs. Nothing in them tells which the mind
+              stands by: the feed is verified up to the entry before them, and no further.
+            </p>
+          )}
+          {view.refused > 0 && (
+            <p>
+              {view.refused === 1
+                ? "1 thing that a home served is no entry of this feed, and is not listed."
+                : `${String(view.refused)} things that a home served are no entries of this feed, and are not listed.`}
+            </p>
+          )}
           <Why reason={WHY.feed} about="the feed" />
         </>
       )}

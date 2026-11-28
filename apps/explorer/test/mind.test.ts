@@ -139,6 +139,9 @@ describe("a mind, as a page shows it", () => {
       },
     });
     expect(view.events).toHaveLength(2);
+    // Two events at one place is said of the mind, and of no mind whose log has one line.
+    expect(view.duplicitous).toBe(true);
+    expect(mindView(resolved).duplicitous).toBe(false);
     expect(view.keys.find(({ key }) => key === first)).toStrictEqual({
       key: first,
       role: "operational",

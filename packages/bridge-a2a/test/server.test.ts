@@ -1290,6 +1290,28 @@ describe("the JSON-RPC interface of a mind", () => {
     };
   };
 
+  it(`${clause("L0 3.2")} is at the mind's URL, and at that URL with a slash after it: a client that joins a path to a base asks there`, async () => {
+    const asked = async (path: string, method = "POST") => {
+      const answer = await server.handle({
+        method,
+        path,
+        headers: { "content-type": "application/json", "a2a-version": "1.0" },
+        body: utf8('{"jsonrpc":"2.0","id":7,"method":"GetTask","params":{"id":"no-such-task"}}'),
+      });
+      return { status: answer.status, body: new TextDecoder().decode(answer.body) };
+    };
+    for (const path of [`/a2a/${id}`, `/a2a/${id}/`]) {
+      const answer = await asked(path);
+      expect(answer.status, path).toBe(200);
+      expect((JSON.parse(answer.body) as Reply).error?.code, path).toBe(-32001);
+      expect((await asked(path, "GET")).status, path).toBe(405);
+    }
+    // And at nothing else under it.
+    for (const path of [`/a2a/${id}//`, `/a2a/${id}/rpc`, `/a2a/${id}/rpc/`]) {
+      expect((await asked(path)).status, path).toBe(404);
+    }
+  });
+
   it("answers what is no request of JSON-RPC 2.0 with the error that says so", async () => {
     expect((await raw("{ no json")).reply).toStrictEqual({
       jsonrpc: "2.0",

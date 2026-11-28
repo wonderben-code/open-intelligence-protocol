@@ -104,6 +104,14 @@ const KEPT_FOR_A_TASK = 60_000_000_000n;
 /** How often what is kept no longer is looked for: an hour, in nanoseconds. */
 const SWEEP_EVERY = 3_600_000_000_000n;
 const DEFAULT_WAIT_MS = 60_000;
+/**
+ * For how many seconds a client's message may be brought to the mind it is
+ * for. A packet of a session states no such time by itself: one that no
+ * endpoint took was then kept, and its task said `submitted`, without end.
+ */
+export const MESSAGE_SECONDS = 3600;
+/** How long one reading of the mailbox tries what the gateway could not bring before. */
+const RETRY_MS = 10_000;
 /** The media types of bytes that are a text, and are carried as the text they are. */
 const TEXTUAL = /^(?:text\/[a-z0-9!#$&^_.+-]+|application\/(?:[a-z0-9!#$&^_.-]+\+)?json)$/u;
 /** The states in which a task waits for its client (A2A, 3.2.2). */
@@ -321,13 +329,15 @@ export class Front {
       content:
         content.length === 1 && content[0] !== undefined ? content[0] : { parts: [...content] },
       session,
+      expiresIn: MESSAGE_SECONDS,
       thread: id,
       // What the mind asked is what this answers.
       ...(before?.question === undefined ? {} : { replyTo: before.question }),
       context: { refs: [`a2a:message/${encodeURIComponent(recordText(message.messageId))}`] },
     });
     const [delivery] = sent.deliveries;
-    // What did not arrive and is kept to be tried again will arrive, or its task will say not.
+    // What did not arrive and is kept to be tried again will arrive, or its task will say
+    // not: each reading of the mailbox tries it (`#retried`), and it can be brought for an hour.
     if (delivery?.stored !== true && delivery?.queued !== true) {
       throw notGiven("message", delivery?.failure);
     }
@@ -539,6 +549,7 @@ export class Front {
       if (found === "changed") changed += 1;
       this.#arrivals.done(kept.id);
     }
+    changed += await this.#retried();
     if (now - this.#swept > SWEEP_EVERY) {
       this.#swept = now;
       const { sessions } = this.#book.sweep((seconds) =>
@@ -548,6 +559,50 @@ export class Front {
       for (const session of sessions) await this.#opened.mind.leaveSession(session);
     }
     return changed;
+  }
+
+  /**
+   * Tries again what the gateway could not bring a mind before, for a
+   * moment of each reading, and ends the task of a message that can be
+   * brought no more: its time has passed, or the mind's endpoint now
+   * refuses it for what it is. A client was told that such a message was
+   * taken on. It is not left to believe so for ever.
+   *
+   * @returns How many tasks ended so.
+   */
+  async #retried(): Promise<number> {
+    const own = this.#opened.mind;
+    // Whom each packet that waits is for: what was tried says so only of one it still tried.
+    const waiting = new Map(
+      (await own.outbox()).map(({ id, to }) => [id, to.map(({ mind }) => mind)]),
+    );
+    if (waiting.size === 0) return 0;
+    const until = Date.now() + RETRY_MS;
+    let ended = 0;
+    for (const tried of await this.#arrivals.retry(() => Date.now() >= until)) {
+      const brought = tried.deliveries.some(({ stored }) => stored);
+      if (brought || (!tried.expired && tried.waiting > 0)) continue;
+      const id = this.#book.taskOf(tried.id);
+      for (const mind of waiting.get(tried.id) ?? []) {
+        const task = id === undefined ? undefined : this.#book.get(mind, id);
+        if (task === undefined || isTerminal(task.state)) continue;
+        const said: A2aMessage = {
+          messageId: tried.id,
+          role: "ROLE_AGENT",
+          parts: [
+            {
+              text: "The gateway could not bring a message of this task to the mind: no endpoint of the mind took it while it could be brought. The task ends here.",
+            },
+          ],
+          contextId: task.contextId,
+          taskId: task.id,
+        };
+        this.#book.put({ ...task, at: this.#now(), state: "TASK_STATE_FAILED", said });
+        this.#wake(task.id);
+        ended += 1;
+      }
+    }
+    return ended;
   }
 
   /** The session of a mind's context: the one it has, if the gateway holds it still, or a new one. */

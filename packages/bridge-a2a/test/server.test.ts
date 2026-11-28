@@ -16,7 +16,13 @@ import { clause } from "@oip/testkit";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { Book, MAX_TASK_MESSAGES, MAX_TASKS } from "../src/book.ts";
-import { A2aServer, Front, MAX_REQUEST_BYTES, OIP_EXTENSION } from "../src/index.ts";
+import {
+  A2aServer,
+  Front,
+  MAX_REQUEST_BYTES,
+  MESSAGE_SECONDS,
+  OIP_EXTENSION,
+} from "../src/index.ts";
 import { wrongAs } from "./conformance.ts";
 import { Place } from "./harness.ts";
 
@@ -1274,6 +1280,88 @@ describe("a packet that a message carries", () => {
       opened.mind.close();
     }
   });
+});
+
+describe("a client's message that no endpoint of the mind took", () => {
+  it(`${clause("L1 15.3")} is tried again at each reading of the gateway's mailbox, and ends its task where it can be brought no more`, async () => {
+    // A gateway for which the places a mind takes packets at are away, until it is said
+    // otherwise, and whose clock can be moved on.
+    const now = { away: true, ms: 0 };
+    const opened = await openMind(
+      place.where("gateway", {
+        fetch: (asked) =>
+          now.away &&
+          asked.method === "POST" &&
+          /\/(?:inbox|mailbox)$/u.test(new URL(asked.url).pathname)
+            ? Promise.reject(new TypeError("fetch failed"))
+            : fetch(asked),
+        clock: { now: () => BigInt(Date.now() + now.ms) * 1_000_000n },
+      }),
+    );
+    const drain = async (): Promise<number> => {
+      const hers = await place.mind("mina");
+      try {
+        return (await hers.mind.receive()).received.length;
+      } finally {
+        hers.mind.close();
+      }
+    };
+    try {
+      const flaky = new Front({ opened, base: BASE, version: "1", clock: systemClock });
+      const served = await flaky.served(id);
+      if (served === undefined) throw new Error("the mind is served");
+      await drain();
+      const says = (messageId: string): Promise<{ task: { id: string; state: string } }> =>
+        flaky.send(
+          served,
+          { messageId, role: "ROLE_USER", parts: [{ text: "Translate." }] },
+          { returnImmediately: true },
+        ) as Promise<{ task: { id: string; state: string } }>;
+      // A client's message, while the mind's host is away: it is taken on, and waits.
+      const first = await says("m-waits-1");
+      expect(first.task.state).toBe("TASK_STATE_SUBMITTED");
+      expect(await opened.mind.outbox()).toHaveLength(1);
+      expect(await drain()).toBe(0);
+      // A reading of the mailbox while the host is away still tries it, and it waits on.
+      now.ms = 60_000;
+      expect(await flaky.pump()).toBe(0);
+      expect(await opened.mind.outbox()).toHaveLength(1);
+      // The host is back. The next reading that finds it due brings it: nobody else does.
+      now.away = false;
+      now.ms = 180_000;
+      expect(await flaky.pump()).toBe(0);
+      expect(await opened.mind.outbox()).toStrictEqual([]);
+      expect(await drain()).toBe(1);
+      expect(flaky.get(served, first.task.id).state).toBe("TASK_STATE_SUBMITTED");
+
+      // One that can be brought no more: the host is away for longer than a message may
+      // wait. Its task ends, and says why. A client is not told `submitted` for ever.
+      now.away = true;
+      const second = await says("m-waits-2");
+      expect(second.task.state).toBe("TASK_STATE_SUBMITTED");
+      expect(MESSAGE_SECONDS).toBe(3600);
+      now.ms += (MESSAGE_SECONDS + 301) * 1000;
+      expect(await flaky.pump()).toBe(1);
+      expect(flaky.get(served, second.task.id)).toMatchObject({
+        state: "TASK_STATE_FAILED",
+        said: {
+          role: "ROLE_AGENT",
+          parts: [
+            {
+              text: "The gateway could not bring a message of this task to the mind: no endpoint of the mind took it while it could be brought. The task ends here.",
+            },
+          ],
+        },
+      });
+      expect(await opened.mind.outbox()).toStrictEqual([]);
+      // The first task is as it was: what ended is the task of the message that was not brought.
+      expect(flaky.get(served, first.task.id).state).toBe("TASK_STATE_SUBMITTED");
+      now.away = false;
+      expect(await drain()).toBe(0);
+    } finally {
+      opened.mind.close();
+    }
+  }, 60_000);
 });
 
 describe("the JSON-RPC interface of a mind", () => {

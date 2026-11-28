@@ -459,7 +459,7 @@ export class Relay {
     }
     // The server did not answer a moment ago: this request waits for the next pass.
     if (this.#down) return;
-    // Looked for before the call: afterwards the mind's own Receipt would change how it stands.
+    // Looked for before the call: the Commitment is judged as it stood when the request was taken up.
     const commitment = await this.#commitment(packet.context?.refs, minds);
     const server = await this.#connected();
     // Asked once more, now that the server is there: a pass that lost its hold on the mind's

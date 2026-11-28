@@ -62,13 +62,13 @@ Three decisions run through the fixes. [ADR-0034](../../docs/adr/0034-what-the-g
 | ID | Severity | Finding | What was done |
 | --- | --- | --- | --- |
 | B1 | High | Two relays for one server call a tool twice | **Fixed.** A pass holds the bridged mind's directory, `serve` holds the gateway's, and a pass asks once more whether it may go on before it writes down that it is calling |
-| B2 | High | A tool is called under a delegation its author revoked and published | **Fixed.** `Mind.holdRevocations` and `Mind.delegationsStand`. The gateway reads the authors' feeds before every call for a request sent for another mind. The specification says so (OEP-0006, item 9) |
-| B3 | High | A credential reaches a packet and the log when a server repeats it | **Fixed.** A server's words are searched for each credential, a result that repeats one is not passed on, and nothing a transport says of a failure is passed on. What the search cannot find is **left open** in the threat model |
+| B2 | High | A tool is called under a delegation its author revoked and published | **Fixed.** `Mind.holdRevocations` and `Mind.delegationsStand`. The gateway reads the authors' feeds before every call for a request sent for another mind. The specification says so (OEP-0006, item 9) Review D found two ways round (D1, D5). Both are closed. |
+| B3 | High | A credential reaches a packet and the log when a server repeats it | **Fixed.** A server's words are searched for each credential, a result that repeats one is not passed on, and nothing a transport says of a failure is passed on. What the search cannot find is **left open** in the threat model Review D found a key in `query` and a list of tools that were not searched (D3, D4). Both are closed. |
 | B4 | High | A `fulfilled` Receipt for one call of any tool, against Layer 0, 1.4 | **Fixed.** The outcome is `progress`, and the specification says so |
 | B5 | High | One request costs 29 seconds: every reference hashes every held record | **Fixed** for the cost: the first eight references are looked at, each looked up in an index made once in a pass. That a mind holds every record a packet carried, for good, is **queued** for the performance pass of M12 |
 | B6 | Medium | A request is lost between the mailbox and the `pending` store, or to another program that reads the mailbox | **Fixed** (A12). The README says that a bridged mind's mailbox is the gateway's to read |
-| B7 | Medium | The sweep deletes the note of a call whose `pending` file could not be read, and nothing is durable | **Fixed.** The sweep asks whether the file is there, not whether it could be read. `Store.put` syncs |
-| B8 | Medium | `Infinity` in a result is delivered as `null` | **Fixed.** What is carried is what the parser for records read, and a number that is not finite is not carried |
+| B7 | Medium | The sweep deletes the note of a call whose `pending` file could not be read, and nothing is durable | **Fixed.** The sweep asks whether the file is there, not whether it could be read. `Store.put` syncs Review D found the same fault one line further on (D7). It is closed. |
+| B8 | Medium | `Infinity` in a result is delivered as `null` | **Fixed.** What is carried is what the parser for records read, and a number that is not finite is not carried What was left, a number nested deeper than is walked (D11), is closed. |
 | B9 | Medium | Packets and profiles larger than every implementation accepts, and a half-made mind | **Fixed.** Sizes are of canonical bytes, and a profile has a budget for all a server wrote |
 | B10 | Medium | The records one packet carries are held at one reading each | **Fixed.** One reading for all of them |
 | B11 | Medium | A key in the query of a server's URL is published for good | **Fixed.** A URL with a query is refused, and the credentials have `query` |
@@ -81,7 +81,7 @@ Three decisions run through the fixes. [ADR-0034](../../docs/adr/0034-what-the-g
 | B18 | Low | An error quotes a member's name of the credentials file. A command can read the passphrase from `/proc` | **Fixed** for the first: a member is named by its place. The second is **left open**, and the threat model's row now says "not stopped". The copy of a credentials file is still taken before the server is asked: no mind is made for a server that cannot be asked, and the comment now says that |
 | B19 | Low | `Store`: two keys that differ in a lone surrogate share a file, and `.partial` files stay | **Fixed** |
 | B20 | Low | What the first client fix changes besides: a packet first seen long before its date never counts, and the rule is in two places | **Queued** for the review of M6's client in the closure round. Nothing is wrong by core 9.3 as written. No test holds it |
-| B21 | Low | `withBridged` trusts the directory, and a long feed stops new bridging | **Fixed** (with A7 and A18) |
+| B21 | Low | `withBridged` trusts the directory, and a long feed stops new bridging | **Fixed** (with A7 and A18) A feed of more than 10,000 entries still stops two readers (D13), which is open. |
 | B22 | Low | `--name ""`, a server's name, a server that is down, answers counted as sent | **Fixed.** An empty name is refused, a name is made text a record holds, a server that is away is asked once in a pass, and `Relayed.lost` names the answers that no endpoint took |
 | B23 | Low | JSON text with a member name twice is read as its last | **Fixed**, and the specification says so (OEP-0006, item 9) |
 | B24 | Note | The testkit's flags hide a true thing about functions that "never throw" | **Queued** for the closure round: a sentence in the documentation of those functions |
@@ -166,9 +166,9 @@ Between them: seven findings of High severity, all in what the fixes had added. 
 | D12 | Low | A pass that stops between signing the Receipt and writing the answer down leaves the signed Receipt unbrought | **Fixed.** What a tool returned is written down before anything is signed of it. The next pass answers from that, and brings the Receipt that was signed. |
 | D13      | Low      | A feed of more than 10,000 entries cannot be finished after a stop, or read for Revocations                                                      | **Open.** Owed.                                                                                                                                                                                                    |
 | D14      | Low      | `Store`: a key with half a pair of surrogates and the key that is its JSON text share a file                                                     | **Fixed.** Such a key has a file name of its own.                                                                                                                                                                  |
-| D15      | Low      | Documents that say what is not so: six places                                                                                                    | **Partly fixed.** The README and the threat model of the MCP gateway are corrected, and ADR-0036 corrects ADR-0034. The rows of this record for B2, B3, B7, B8 and B21 said "Fixed" where review D found a way round: the rows above say what closes them. |
+| D15 | Low | Documents that say what is not so: six places | **Fixed**, but for one that cannot be. The README and the threat model of the MCP gateway are corrected, a comment in `relay.ts` is, and the rows of this record for B2, B3, B7, B8 and B21 say what review D found. ADR-0034 says of a request that waits for a feed that it "expires in a day": it expires at its own `expires`, and in a day only where it names none. An ADR is not edited once it is accepted, so that is said here. |
 | D16 | Low | A process that stands still in a call, and wakes after another took its hold over, answers a second time | **Fixed.** A pass asks its hold again when a call returns. Where it has lost it, it writes and sends nothing more: what the pass that took over said stands. |
-| D17, D18 | Note     | The take-over reads and then touches; a command's standard error is the log, unsearched; `Store.delete` and the inbox are not synced             | **Read.** D17 is closed by C5. D18 is to be written in the threat model.                                                                                                                                           |
+| D17, D18 | Note     | The take-over reads and then touches; a command's standard error is the log, unsearched; `Store.delete` and the inbox are not synced             | **Read.** D17 is closed by C5. D18 is written in the threat model, as three things left open.                                                                                                                                           |
 
 ## What the first run on GitHub found
 
@@ -185,7 +185,8 @@ CodeQL reported 22 alerts on the same run, in code of M2 to M11. They are not ye
 
 ## Still owed
 
-- **The findings above that are open or partly fixed**: C7, the last case of C8, C11, D10, D13, the rest of D15, and the note D18 for the threat model.
+- **The findings above that are open or partly fixed**: C7, the last case of C8, C11, D10 and D13.
+- **A sentence of Layer 0** on the verb that answers a request a gateway could not act on before it expired. Both gateways answer `error`, and the specification does not say (review D).
 - **A third review**, of the fixes to the reviews of the fixes, by a fresh agent, until a review finds nothing that changes an answer.
 - **The mutation score** of the M9 packages (85% or more).
 - **The A2A TCK and the `containers` job** green on GitHub. With the 404 gone, the TCK will run its requests for the first time, and may find more.

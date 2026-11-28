@@ -270,6 +270,22 @@ describe("oip-bridge-a2a, where nobody says otherwise", () => {
     expect(refused.code).toBe(2);
     expect(refused.err).toMatch(/^oip-bridge-a2a: the port 0 cannot be listened on: E[A-Z]+\n$/u);
   });
+
+  it("leaves no hold behind where it cannot begin: a start whose keys do not open keeps no later start out", async () => {
+    const serve = ["serve", "--base", "https://gateway.example/a2a", "--port", "0"];
+    const locked = host();
+    const code = await main(["--dir", join(place.root, "gateway"), ...serve], locked.process, {
+      ...reach(),
+      machine: place.machine({ env: { OIP_PASSPHRASE: "not the passphrase of these minds" } }),
+    });
+    expect(code).toBe(1);
+    expect(locked.err()).toMatch(/^oip-bridge-a2a: \S.*\n$/u);
+    expect(existsSync(join(place.root, "gateway", HOLD_FILE))).toBe(false);
+    // Nor where the address is none of this machine's, or the URL is none.
+    expect((await run(...serve, "--host", "192.0.2.1")).code).toBe(2);
+    expect((await run("serve", "--base", "gateway.example/a2a")).code).toBe(2);
+    expect(existsSync(join(place.root, "gateway", HOLD_FILE))).toBe(false);
+  });
 });
 
 describe("the keys oip-bridge-a2a verifies a signed card with", () => {

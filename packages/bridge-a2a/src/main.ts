@@ -352,7 +352,15 @@ export async function main(
           "--base is the URL the interface is reached under: https://gateway.example/a2a",
         );
       }
-      const opened = await openMind(where);
+      let opened: Awaited<ReturnType<typeof openMind>>;
+      try {
+        opened = await openMind(where);
+      } catch (error) {
+        // A start that cannot begin holds nothing. Left behind, the hold would tell the next
+        // start, with the keys mended, of another process that is not there.
+        held.release();
+        throw error;
+      }
       closeOwn = (): void => {
         opened.mind.close();
       };

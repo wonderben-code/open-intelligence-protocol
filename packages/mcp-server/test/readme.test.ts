@@ -14,7 +14,9 @@ import { describe, expect, it } from "vitest";
 import { ANSWER_SECONDS } from "../src/confirm.ts";
 import * as server from "../src/index.ts";
 import { permits, POLICY_FILE, readPolicy, TOOLS } from "../src/index.ts";
-import { MAX_QUESTION, MAX_WORDS } from "../src/question.ts";
+import { MAX_LABEL, MAX_QUESTION, MAX_VALUE, MAX_WORDS } from "../src/question.ts";
+import { READINGS_FILE } from "../src/readings.ts";
+import { MAX_ONE_PACKET } from "../src/tools/packets.ts";
 import { MAX_CHARACTERS } from "../src/untrusted.ts";
 
 const directory = join(repoRoot, "packages", "mcp-server");
@@ -247,8 +249,19 @@ describe("the README", () => {
       const any = [["!=", ".promise", ""], ...(policy.commit ?? []).slice(1)];
       expect(permits(any, deal({ promise: "Anything." }))).toBe(true);
       // The numbers the text gives are the server's.
-      expect(readme).toContain(`longer than ${MAX_WORDS.toLocaleString("en-GB")} characters`);
-      expect(readme).toContain(`longer than ${MAX_QUESTION.toLocaleString("en-GB")}, is not asked`);
+      // The four limits of a question, and the room of one packet and of one piece of it.
+      const number = (n: number): string => n.toLocaleString("en-GB");
+      expect(readme).toContain(
+        `where the promise, or the terms in plain words, is longer than ${number(MAX_WORDS)} characters; where a line of any other member is longer than ${number(MAX_VALUE)} once the member has been taken apart; where a role or a currency is longer than ${number(MAX_LABEL)}; or where the whole question is longer than ${number(MAX_QUESTION)}.`,
+      );
+      expect(readme).toContain(
+        `in a result with four times the room, ${number(MAX_ONE_PACKET)} characters`,
+      );
+      expect(MAX_ONE_PACKET).toBe(4 * MAX_CHARACTERS);
+      expect(readme).toContain(
+        `A piece is as much of the text as takes ${number(MAX_ONE_PACKET)} characters where it is written in the result`,
+      );
+      expect(readme).toContain(`(\`${READINGS_FILE}\`)`);
       expect(readme).toContain(
         `room for ${MAX_CHARACTERS.toLocaleString("en-GB")} characters of other parties' words`,
       );

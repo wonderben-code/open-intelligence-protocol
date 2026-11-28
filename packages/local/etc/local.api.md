@@ -81,13 +81,14 @@ export class Kept {
 export function keptFrom(value: JsonObject): KeptPacket | undefined;
 
 // @public
-export function keptOf(received: Received): KeptPacket;
+export function keptOf(received: Received, nth?: number): KeptPacket;
 
 // @public
 export interface KeptPacket {
     readonly broker?: string;
     readonly from: string;
     readonly id: string;
+    readonly nth?: number;
     readonly packet: Packet;
     readonly sealed: boolean;
     readonly sentFor?: string;

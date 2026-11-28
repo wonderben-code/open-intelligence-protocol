@@ -16,7 +16,7 @@ This branch is `m8-mcp-server`. It is stacked on `m7-cli`, `m6-client`, `m5-serv
 | M5. Servers | `m5-servers`, pushed | Yes, see below | Green | Reviews, the mutation score, the review record |
 | M6. Client and keystore | `m6-client` | Yes, see below | Green | Reviews, the mutation score, the review record |
 | M7. The `oip` command | `m7-cli`, pushed | Yes, see below | Green | Reviews, the mutation score, the review record |
-| M8. The MCP server | `m8-mcp-server` | Yes, see below | To run | A review of the fixes to what the first review found ([the record](reviews/build/M8-mcp-server.md)), and the mutation score. A look at it in Claude Desktop needs Eks |
+| M8. The MCP server | `m8-mcp-server` | Yes, see below | To run | A fourth review, of the fixes to what the third found ([the record](reviews/build/M8-mcp-server.md)), and the mutation score. A look at it in Claude Desktop needs Eks |
 
 Reviews are made by fresh agents, which were not to be had between 19 and 21 November (a usage limit). The build went on with what does not need them.
 
@@ -112,6 +112,8 @@ Reviews are made by fresh agents, which were not to be had between 19 and 21 Nov
 - **One call made 4,161 requests.** Whom a record binds is judged with the logs fetched once.
 
 Queued from the review: how much a mind holds for good (M12), and a bound for a namespaced role and a currency (Q31).
+
+**What the third review of M8 found** ([the record](reviews/build/M8-mcp-server.md), [ADR-0042](docs/adr/0042-what-the-third-review-of-the-mcp-server-changed.md)). Not ready, with one finding of High severity: a policy that uses `any` signed unasked a Commitment that said more than the policy did. Three fixes of the second round had closed the case given and not the class: text out of sight, a mailbox held up by many senders, and a reading whose result was lost. All fifteen findings are fixed or said. Each rule is now stated over a class, with a test that goes over the class: every character of Unicode for what is not seen, every look-alike of a quotation mark, twenty senders for the turns. A fourth review is owed.
 
 **For Eks, from M8:** (1) Try the server in Claude Desktop, with the snippet in its [README](packages/mcp-server/README.md): Claude Code and the MCP Inspector were tried here, and Claude Desktop cannot be. (2) The server's name in the MCP Registry is prepared as `io.github.wonderben-code/oip`, which needs only the GitHub account. A name under a domain of the project's (gate G3) would be `<the domain, reversed>/oip`: say which you want before G6. (3) [OEP-0006](oeps/oep-0006-bridge-clarifications.md): Layer 0, 2.2 asks for confirmation before a Receipt as well, as the server now does. It changes normative text and waits for your word.
 

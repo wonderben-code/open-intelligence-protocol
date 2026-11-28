@@ -40,12 +40,17 @@ import type { Indexer } from "./indexer.ts";
 
 /** What the HTTP interface is made with. */
 export interface IndexerAppOptions {
+  /** The indexer: it takes what is submitted, and answers queries. */
   readonly indexer: Indexer;
+  /** The broker: it takes the packets that are addressed to a query. */
   readonly broker: Broker;
   /** The identity logs the indexer holds: the same archive the indexer was made with. */
   readonly archive: LogArchive;
+  /** The clock a request's duration is measured with. */
   readonly clock: Clock;
+  /** Where a failure nobody expected is logged. */
   readonly log: Log;
+  /** The service's metrics. The interface counts in them, and serves them at `/metrics`. */
   readonly metrics: Metrics;
   /** The limits on what one address may ask: queries, submissions, and packets to forward. */
   readonly limits: {

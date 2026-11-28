@@ -85,11 +85,16 @@ export interface IndexerOptions {
   readonly db: Database;
   /** The identity logs it holds, its own among them, and its record of first sight. */
   readonly archive: LogArchive;
+  /** The clock the indexer reads: it dates what the indexer signs, and says what has expired. */
   readonly clock: Clock;
   /** The indexer's own address: the author of what it signs. */
   readonly address: string;
   /** An operational key of the indexer's own mind. */
   readonly signer: SyncSigner;
+  /**
+   * How much the indexer lists for one mind, and how much of a query it
+   * reads. What is left out is as `DEFAULT_INDEXER_LIMITS` has it.
+   */
   readonly limits?: Partial<IndexerLimits>;
 }
 

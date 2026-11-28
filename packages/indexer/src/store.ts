@@ -44,6 +44,7 @@ export interface Item {
   readonly mind: string;
   /** The content ID of the record. */
   readonly record: string;
+  /** The type of the record. */
   readonly kind: Kind;
   /** For a capability of a profile, its `id`. */
   readonly capability?: string;
@@ -57,9 +58,13 @@ export interface Item {
 
 /** One thing a query found. */
 export interface Found {
+  /** The mind whose record it is. */
   readonly mind: string;
+  /** The content ID of the record. */
   readonly record: string;
+  /** The type of the record. */
   readonly kind: Kind;
+  /** For a capability of a profile, its `id`. Otherwise `null`. */
   readonly capability: string | null;
 }
 
@@ -67,10 +72,13 @@ export interface Found {
 export interface Search {
   /** An FTS5 query made of quoted words, or `undefined` to match by tags and kinds alone. */
   readonly match?: string;
+  /** The record types to search. With none, nothing is found. */
   readonly kinds: readonly Kind[];
   /** Each must be matched: exactly, or as a prefix where `prefix` is set. */
   readonly tags: readonly { readonly value: string; readonly prefix: boolean }[];
+  /** The time of the search: what has expired before it is not found. */
   readonly now: Instant;
+  /** The most items to find. */
   readonly limit: number;
 }
 

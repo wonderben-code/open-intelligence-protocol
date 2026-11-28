@@ -48,10 +48,13 @@ import type { Indexer } from "./indexer.ts";
 
 /** How a broker is made. */
 export interface BrokerOptions {
+  /** The indexer: it says which minds a query matches, and signs what is forwarded. */
   readonly indexer: Indexer;
   /** The identity logs the indexer holds: the same archive the indexer was made with. */
   readonly archive: LogArchive;
+  /** Where a delivery that failed is logged. */
   readonly log: Log;
+  /** Where deliveries are counted, by what became of each. */
   readonly metrics: Metrics;
   /** Posts a body to a URL: `GuardedFetcher.post` of `@oip/server`. */
   readonly post: (
@@ -76,6 +79,7 @@ const MOST = 50;
 
 /** What a broker answers for a packet it took: how many minds it goes to. */
 export interface Forwarding {
+  /** How many minds the packet goes to (Layer 1, 18.5). */
   readonly forwarding: number;
 }
 

@@ -187,6 +187,7 @@ export interface Running {
 
 /** The edges of an indexer: the machine's by default, a test's own otherwise. */
 export interface Edges {
+  /** The clock the indexer reads the time from. The machine's by default. */
   readonly clock?: Clock;
   /** Where the log goes. */
   readonly sink?: (line: string) => void;

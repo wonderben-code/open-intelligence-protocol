@@ -36,14 +36,11 @@ export class Broker {
 export interface BrokerOptions {
     readonly archive: LogArchive;
     readonly fanout?: number;
-    // (undocumented)
     readonly indexer: Indexer;
-    // (undocumented)
     readonly log: Log;
     readonly lookup?: Lookup;
     readonly maxAtOnce?: number;
     readonly maxWaiting?: number;
-    // (undocumented)
     readonly metrics: Metrics;
     readonly perSender: RateLimiter;
     readonly post: (url: string, body: Uint8Array, contentType: string) => Promise<{
@@ -56,7 +53,6 @@ export const DEFAULT_INDEXER_LIMITS: IndexerLimits;
 
 // @public
 export interface Edges {
-    // (undocumented)
     readonly clock?: Clock;
     readonly every?: (work: () => void, ms: number) => () => void;
     readonly get?: LookupOptions["get"];
@@ -66,19 +62,14 @@ export interface Edges {
 
 // @public
 export interface Forwarding {
-    // (undocumented)
     readonly forwarding: number;
 }
 
 // @public
 export interface Found {
-    // (undocumented)
     readonly capability: string | null;
-    // (undocumented)
     readonly kind: Kind;
-    // (undocumented)
     readonly mind: string;
-    // (undocumented)
     readonly record: string;
 }
 
@@ -104,22 +95,17 @@ export function indexerApp(options: IndexerAppOptions): Hono<{
 // @public
 export interface IndexerAppOptions {
     readonly archive: LogArchive;
-    // (undocumented)
     readonly broker: Broker;
-    // (undocumented)
     readonly clock: Clock;
-    // (undocumented)
     readonly indexer: Indexer;
     readonly limits: {
         readonly query: RateLimiter;
         readonly submit: RateLimiter;
         readonly deliver: RateLimiter;
     };
-    // (undocumented)
     readonly log: Log;
     readonly maxBodyBytes?: number;
     readonly maxRecords?: number;
-    // (undocumented)
     readonly metrics: Metrics;
     readonly ready: Readonly<Record<string, () => boolean>>;
     readonly shutdown: Shutdown;
@@ -137,10 +123,8 @@ export interface IndexerLimits {
 export interface IndexerOptions {
     readonly address: string;
     readonly archive: LogArchive;
-    // (undocumented)
     readonly clock: Clock;
     readonly db: Database;
-    // (undocumented)
     readonly limits?: Partial<IndexerLimits>;
     readonly signer: SyncSigner;
 }
@@ -201,7 +185,6 @@ export interface InitOptions {
 export interface Item {
     readonly capability?: string;
     readonly expires?: Instant;
-    // (undocumented)
     readonly kind: Kind;
     readonly mind: string;
     readonly record: string;
@@ -219,6 +202,42 @@ export const PREFIX = "OIP_INDEXER_";
 export function readKey(path: string): SyncSigner;
 
 // @public
+export function rekey(options: RekeyOptions): Rekeyed;
+
+// @public
+export const REKEY_USAGE: string;
+
+// @public
+export function rekeyCommand(args: readonly string[], edges: {
+    readonly now: Instant;
+    readonly randomness: Randomness;
+    readonly out: (text: string) => void;
+    readonly err: (text: string) => void;
+}): number;
+
+// @public
+export interface Rekeyed {
+    readonly address: string;
+    readonly bundleFile: string;
+    readonly finished?: true;
+    readonly gaveUp: string;
+    readonly keyFile: string;
+    readonly nextControlKeyFile: string;
+    readonly signsWith: string;
+    readonly usedControlFile?: string;
+    readonly versionId: string;
+}
+
+// @public
+export interface RekeyOptions {
+    readonly compromisedSince?: string;
+    readonly controlFile?: string;
+    readonly directory: string;
+    readonly now: Instant;
+    readonly randomness: Randomness;
+}
+
+// @public
 export interface Running {
     readonly address: string;
     readonly port: number;
@@ -228,12 +247,9 @@ export interface Running {
 
 // @public
 export interface Search {
-    // (undocumented)
     readonly kinds: readonly Kind[];
-    // (undocumented)
     readonly limit: number;
     readonly match?: string;
-    // (undocumented)
     readonly now: Instant;
     readonly tags: readonly {
         readonly value: string;

@@ -34,6 +34,7 @@ export const KeyController = define(
     closed,
   ),
 );
+/** Layer 1, 3.4: a key controller. */
 export type KeyController = Static<typeof KeyController>;
 
 /** Layer 1, 3.4: the member minds that control a collective, and their majority threshold. */
@@ -47,9 +48,12 @@ export const MemberController = define(
     closed,
   ),
 );
+/** Layer 1, 3.4: a member controller. */
 export type MemberController = Static<typeof MemberController>;
 
+/** Layer 1, 3.4: the schema of a controller, which is a key controller or a member controller. */
 export const Controller = define("controller", Type.Union([KeyController, MemberController]));
+/** Layer 1, 3.4: a controller, of keys or of members. */
 export type Controller = Static<typeof Controller>;
 
 const label = Type.Optional(Type.String({ maxLength: 64 }));
@@ -59,6 +63,10 @@ export const SigningKeyEntry = define(
   "signingKeyEntry",
   Type.Object({ key: Ed25519Multikey, label }, closed),
 );
+/**
+ * Layer 1, 3.5: an entry of `keys` or of `invocation`: an Ed25519 key, and a
+ * label if it has one.
+ */
 export type SigningKeyEntry = Static<typeof SigningKeyEntry>;
 
 /** Layer 1, 3.5: an agreement key. */
@@ -66,6 +74,7 @@ export const AgreementKeyEntry = define(
   "agreementKeyEntry",
   Type.Object({ key: X25519Multikey, label }, closed),
 );
+/** Layer 1, 3.5: an entry of `agreement`: an X25519 key, and a label if it has one. */
 export type AgreementKeyEntry = Static<typeof AgreementKeyEntry>;
 
 /**
@@ -80,6 +89,10 @@ export const RevokedKey = Type.Object(
   },
   closed,
 );
+/**
+ * Layer 1, 3.7: an entry of `revoked`: a key, and the time from which it is
+ * compromised if it is.
+ */
 export type RevokedKey = Static<typeof RevokedKey>;
 
 /** Members that replace the identity state's values when present (Layer 1, 4.5). */
@@ -94,6 +107,7 @@ const stateFields = {
 // Layer 1, 3.12: `recovery` is reserved, and an event that contains it is rejected.
 const noRecovery = { required: ["recovery"] };
 
+/** Layer 1, 3.6: the schema of a `Genesis` event. */
 export const Genesis = Type.Object(
   {
     ...signedRecord,
@@ -130,6 +144,7 @@ export const Genesis = Type.Object(
     ],
   },
 );
+/** Layer 1, 3.6: a `Genesis` event, the first event of an identity log. */
 export type Genesis = Static<typeof Genesis>;
 
 /** Layer 1, 3.2: the members of every event after the genesis. */
@@ -147,6 +162,7 @@ const laterEvent = {
 // 3.6: no event after a genesis has `height`.
 const laterEventRules = { not: { anyOf: [{ required: ["height"] }, noRecovery] } };
 
+/** Layer 1, 3.7: the schema of an `Update` event. */
 export const Update = Type.Object(
   { ...laterEvent, type: Type.Literal("Update") },
   {
@@ -157,8 +173,13 @@ export const Update = Type.Object(
     ...laterEventRules,
   },
 );
+/**
+ * Layer 1, 3.7: an `Update` event, by which a mind changes its controller,
+ * its keys, its homes or its aliases.
+ */
 export type Update = Static<typeof Update>;
 
+/** Layer 1, 3.8: the schema of a `Fork` event. */
 export const Fork = Type.Object(
   {
     ...laterEvent,
@@ -174,8 +195,13 @@ export const Fork = Type.Object(
     ...laterEventRules,
   },
 );
+/**
+ * Layer 1, 3.8: a `Fork` event, which records in the parent's identity log
+ * that a child mind was forked from it.
+ */
 export type Fork = Static<typeof Fork>;
 
+/** Layer 1, 3.10: the schema of a `Retire` event. */
 export const Retire = Type.Object(
   {
     ...laterEvent,
@@ -191,6 +217,11 @@ export const Retire = Type.Object(
     then: { properties: { controller: { properties: { next: { maxItems: 0 } } } } },
   },
 );
+/** Layer 1, 3.10: a `Retire` event, which ends an identity log. */
 export type Retire = Static<typeof Retire>;
 
+/**
+ * Layer 1, 3.1: any event of an identity log. `Merge` is reserved, and is not
+ * among them (Layer 1, 3.9).
+ */
 export type IdentityEvent = Genesis | Update | Fork | Retire;

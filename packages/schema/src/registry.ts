@@ -66,34 +66,63 @@ export const sharedSchemas = { Proof, Policy, ExtensionRecord } as const;
 
 /** The static type of every record type, by name. */
 export interface RecordTypes {
+  /** Layer 1, 3.6: a `Genesis` event. */
   Genesis: Genesis;
+  /** Layer 1, 3.7: an `Update` event. */
   Update: Update;
+  /** Layer 1, 3.8: a `Fork` event. */
   Fork: Fork;
+  /** Layer 1, 3.10: a `Retire` event. */
   Retire: Retire;
+  /** Layer 1, 11.1: a `Delegation` record. */
   Delegation: Delegation;
+  /** Layer 1, 11.5: a `Revocation` record. */
   Revocation: Revocation;
+  /** Layer 1, 8.3: a `Lineage` record. */
   Lineage: Lineage;
+  /** Layer 2, 6.2: a `Collective` record. */
   Collective: Collective;
+  /** Layer 2, 4.1: an `Intent` record. */
   Intent: Intent;
+  /** Layer 2, 4.2: an `Offer` record. */
   Offer: Offer;
+  /** Layer 2, 5.1: a `Commitment` record. */
   Commitment: Commitment;
+  /** Layer 2, 6.1: a `Receipt` record. */
   Receipt: Receipt;
+  /** Layer 1, 12.1: a `Packet` record. */
   Packet: Packet;
+  /** Layer 1, 10.1: an `Entry` record. */
   Entry: Entry;
+  /** Layer 1, 10.5: a `Checkpoint` record. */
   Checkpoint: Checkpoint;
+  /** Layer 1, 13.2: an `Ack` record. */
   Ack: Ack;
+  /** Layer 1, 18.3: a `QueryResult` record. */
   QueryResult: QueryResult;
+  /** Layer 1, 18.5: a `Forwarded` record. */
   Forwarded: Forwarded;
+  /** Layer 1, 15.1: a `Location` record. */
   Location: Location;
+  /** Layer 1, 16.1: a `Participant` record. */
   Participant: Participant;
+  /** Layer 1, 13.3: a `Hello` record. */
   Hello: Hello;
+  /** Layer 1, 14.1: a `Session` record. */
   Session: Session;
+  /** Layer 1, 14.4: a `Resume` record. */
   Resume: Resume;
+  /** Layer 1, 14.5: a `Branch` record. */
   Branch: Branch;
+  /** Layer 1, 13.1: a `Bundle` record. */
   Bundle: Bundle;
+  /** Layer 1, 13.1: a `LogPage` record. */
   LogPage: LogPage;
+  /** Layer 1, 13.1: a `FeedPage` record. */
   FeedPage: FeedPage;
+  /** Layer 1, 17.1: a `DuplicityEvidence` record. */
   DuplicityEvidence: DuplicityEvidence;
+  /** Layer 1, 12.6: a `Sealed` record. */
   Sealed: Sealed;
 }
 
@@ -111,6 +140,10 @@ export type RecordOf<K extends RecordType> = RecordTypes[K];
 /** Any record this revision defines. */
 export type OipRecord = RecordTypes[RecordType];
 
+/**
+ * The name of every record type this revision defines, in the order of the
+ * table in core Section 11.
+ */
 export const RECORD_TYPES = Object.freeze(Object.keys(recordSchemas) as RecordType[]);
 
 /** core 11: `Merge` is reserved. A log that contains one is rejected (Layer 1, 3.9). */

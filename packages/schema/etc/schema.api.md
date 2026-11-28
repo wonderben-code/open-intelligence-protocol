@@ -7,7 +7,7 @@
 import { Static } from 'typebox';
 import { Type } from 'typebox';
 
-// @public (undocumented)
+// @public
 export const Ack: Type.TObject<{
     type: Type.TLiteral<"Ack">;
     author: Type.TUnsafe<string>;
@@ -23,7 +23,7 @@ export const Ack: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Ack = Static<typeof Ack>;
 
 // @public
@@ -32,7 +32,7 @@ export const AgreementKeyEntry: Type.TUnsafe<{
     key: string;
 }>;
 
-// @public (undocumented)
+// @public
 export type AgreementKeyEntry = Static<typeof AgreementKeyEntry>;
 
 // @public
@@ -47,13 +47,13 @@ export const Audience: Type.TUnion<[Type.TLiteral<"public">, Type.TUnsafe<string
     }>;
 }>]>;
 
-// @public (undocumented)
+// @public
 export type Audience = Static<typeof Audience>;
 
 // @public
 export type AuthorityItem = string | Readonly<Record<string, unknown>>;
 
-// @public (undocumented)
+// @public
 export const Branch: Type.TObject<{
     type: Type.TLiteral<"Branch">;
     parentSession: Type.TUnsafe<string>;
@@ -66,10 +66,10 @@ export const Branch: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Branch = Static<typeof Branch>;
 
-// @public (undocumented)
+// @public
 export const Bundle: Type.TObject<{
     type: Type.TLiteral<"Bundle">;
     mind: Type.TUnsafe<string>;
@@ -157,7 +157,7 @@ export const Bundle: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Bundle = Static<typeof Bundle>;
 
 // @public
@@ -190,7 +190,7 @@ export const Capability: Type.TObject<{
     ext: Type.TOptional<Type.TUnsafe<Readonly<Record<string, Readonly<Record<string, unknown>>>>>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Capability = Static<typeof Capability>;
 
 // @public
@@ -203,10 +203,10 @@ export const CapabilityQuery: Type.TUnsafe<{
     limit?: number;
 }>;
 
-// @public (undocumented)
+// @public
 export type CapabilityQuery = Static<typeof CapabilityQuery>;
 
-// @public (undocumented)
+// @public
 export const Checkpoint: Type.TObject<{
     type: Type.TLiteral<"Checkpoint">;
     author: Type.TUnsafe<string>;
@@ -221,10 +221,10 @@ export const Checkpoint: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Checkpoint = Static<typeof Checkpoint>;
 
-// @public (undocumented)
+// @public
 export const Collective: Type.TObject<{
     type: Type.TLiteral<"Collective">;
     name: Type.TString;
@@ -253,10 +253,10 @@ export const Collective: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Collective = Static<typeof Collective>;
 
-// @public (undocumented)
+// @public
 export const Commitment: Type.TObject<{
     type: Type.TLiteral<"Commitment">;
     parties: Type.TArray<Type.TObject<{
@@ -295,7 +295,7 @@ export const Commitment: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Commitment = Static<typeof Commitment>;
 
 // @public
@@ -313,13 +313,13 @@ export interface ContainerParts {
 // @public
 export function containerParts(record: OipRecord): ContainerParts | undefined;
 
-// @public (undocumented)
+// @public
 export type Content = InlineContent | ReferencedContent | MultipartContent;
 
 // @public
 export const Content: Type.TUnsafe<Content>;
 
-// @public (undocumented)
+// @public
 export const Controller: Type.TUnsafe<{
     nextThreshold?: number;
     keys: string[];
@@ -329,7 +329,7 @@ export const Controller: Type.TUnsafe<{
     threshold: number;
 }>;
 
-// @public (undocumented)
+// @public
 export type Controller = Static<typeof Controller>;
 
 // @public
@@ -343,7 +343,7 @@ export function cutShort(): Refusal;
 // @public
 export function cutShortCount(): number;
 
-// @public (undocumented)
+// @public
 export const Delegation: Type.TObject<{
     type: Type.TLiteral<"Delegation">;
     author: Type.TUnsafe<string>;
@@ -361,10 +361,10 @@ export const Delegation: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Delegation = Static<typeof Delegation>;
 
-// @public (undocumented)
+// @public
 export const DuplicityEvidence: Type.TObject<{
     type: Type.TLiteral<"DuplicityEvidence">;
     mind: Type.TUnsafe<string>;
@@ -376,7 +376,7 @@ export const DuplicityEvidence: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type DuplicityEvidence = Static<typeof DuplicityEvidence>;
 
 // @public
@@ -387,10 +387,10 @@ export const Endpoint: Type.TObject<{
     priority: Type.TOptional<Type.TUnsafe<number>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Endpoint = Static<typeof Endpoint>;
 
-// @public (undocumented)
+// @public
 export const Entry: Type.TObject<{
     type: Type.TLiteral<"Entry">;
     author: Type.TUnsafe<string>;
@@ -407,7 +407,7 @@ export const Entry: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Entry = Static<typeof Entry>;
 
 // @public
@@ -420,7 +420,7 @@ export const Evidence: Type.TUnsafe<{
     ref: string;
 }>;
 
-// @public (undocumented)
+// @public
 export type Evidence = Static<typeof Evidence>;
 
 // @public
@@ -434,10 +434,10 @@ export const ExtensionRecord: Type.TObject<{
     proof: Type.TOptional<Type.TUnsafe<Readonly<Record<string, unknown>>[]>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type ExtensionRecord = Static<typeof ExtensionRecord>;
 
-// @public (undocumented)
+// @public
 export const FeedPage: Type.TObject<{
     type: Type.TLiteral<"FeedPage">;
     mind: Type.TUnsafe<string>;
@@ -464,13 +464,13 @@ export const FeedPage: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type FeedPage = Static<typeof FeedPage>;
 
 // @public
 export function finding<T>(work: () => T | undefined): T | undefined;
 
-// @public (undocumented)
+// @public
 export const Fork: Type.TObject<{
     type: Type.TLiteral<"Fork">;
     child: Type.TUnsafe<string>;
@@ -512,10 +512,10 @@ export const Fork: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Fork = Static<typeof Fork>;
 
-// @public (undocumented)
+// @public
 export const Forwarded: Type.TObject<{
     type: Type.TLiteral<"Forwarded">;
     broker: Type.TUnsafe<string>;
@@ -593,10 +593,10 @@ export const Forwarded: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Forwarded = Static<typeof Forwarded>;
 
-// @public (undocumented)
+// @public
 export const Genesis: Type.TObject<{
     parents: Type.TOptional<Type.TArray<Type.TObject<{
         mind: Type.TUnsafe<string>;
@@ -636,10 +636,10 @@ export const Genesis: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Genesis = Static<typeof Genesis>;
 
-// @public (undocumented)
+// @public
 export const Hello: Type.TObject<{
     type: Type.TLiteral<"Hello">;
     author: Type.TUnsafe<string>;
@@ -651,13 +651,13 @@ export const Hello: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Hello = Static<typeof Hello>;
 
 // @public
 export const IDENTITY_EVENT_TYPES: readonly ["Genesis", "Update", "Fork", "Retire"];
 
-// @public (undocumented)
+// @public
 export type IdentityEvent = Genesis | Update | Fork | Retire;
 
 // @public
@@ -665,13 +665,11 @@ export const IMPLEMENTATION_LIMIT = "implementation limit";
 
 // @public
 export interface InlineContent {
-    // (undocumented)
     body: unknown;
-    // (undocumented)
     mediaType: string;
 }
 
-// @public (undocumented)
+// @public
 export const Intent: Type.TObject<{
     type: Type.TLiteral<"Intent">;
     want: Type.TString;
@@ -709,7 +707,7 @@ export const Intent: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Intent = Static<typeof Intent>;
 
 // @public
@@ -743,7 +741,7 @@ export const KeyController: Type.TUnsafe<{
     next: string[];
 }>;
 
-// @public (undocumented)
+// @public
 export type KeyController = Static<typeof KeyController>;
 
 // @public
@@ -751,7 +749,7 @@ export interface Limits {
     readonly maxValues?: number;
 }
 
-// @public (undocumented)
+// @public
 export const Lineage: Type.TObject<{
     type: Type.TLiteral<"Lineage">;
     author: Type.TUnsafe<string>;
@@ -765,10 +763,10 @@ export const Lineage: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Lineage = Static<typeof Lineage>;
 
-// @public (undocumented)
+// @public
 export const Location: Type.TObject<{
     type: Type.TLiteral<"Location">;
     author: Type.TUnsafe<string>;
@@ -796,10 +794,10 @@ export const Location: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Location = Static<typeof Location>;
 
-// @public (undocumented)
+// @public
 export const LogPage: Type.TObject<{
     type: Type.TLiteral<"LogPage">;
     mind: Type.TUnsafe<string>;
@@ -813,7 +811,7 @@ export const LogPage: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type LogPage = Static<typeof LogPage>;
 
 // @public
@@ -840,19 +838,18 @@ export const MemberController: Type.TUnsafe<{
     threshold: number;
 }>;
 
-// @public (undocumented)
+// @public
 export type MemberController = Static<typeof MemberController>;
 
 // @public
 export interface MultipartContent {
-    // (undocumented)
     parts: (InlineContent | ReferencedContent)[];
 }
 
 // @public
 export function noteCutShort(error: unknown): void;
 
-// @public (undocumented)
+// @public
 export const Offer: Type.TObject<{
     type: Type.TLiteral<"Offer">;
     provides: Type.TString;
@@ -894,7 +891,7 @@ export const Offer: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Offer = Static<typeof Offer>;
 
 // @public
@@ -909,7 +906,7 @@ export const OfferTerms: Type.TUnsafe<{
     summary: string;
 }>;
 
-// @public (undocumented)
+// @public
 export type OfferTerms = Static<typeof OfferTerms>;
 
 // @public
@@ -918,7 +915,7 @@ export const OIP_COMMANDS: readonly ["/oip/sign/Intent", "/oip/sign/Offer", "/oi
 // @public
 export type OipRecord = RecordTypes[RecordType];
 
-// @public (undocumented)
+// @public
 export const Packet: Type.TObject<{
     type: Type.TLiteral<"Packet">;
     from: Type.TUnsafe<string>;
@@ -985,7 +982,7 @@ export const Packet: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Packet = Static<typeof Packet>;
 
 // @public
@@ -1004,13 +1001,13 @@ export const PacketTo: Type.TUnion<[Type.TArray<Type.TUnsafe<string>>, Type.TObj
     subject: Type.TString;
 }>]>;
 
-// @public (undocumented)
+// @public
 export type PacketTo = Static<typeof PacketTo>;
 
 // @public
 export function parseSelector(selector: unknown): SelectorStep[] | undefined;
 
-// @public (undocumented)
+// @public
 export const Participant: Type.TObject<{
     type: Type.TLiteral<"Participant">;
     author: Type.TUnsafe<string>;
@@ -1061,7 +1058,7 @@ export const Participant: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Participant = Static<typeof Participant>;
 
 // @public
@@ -1071,7 +1068,7 @@ export const Party: Type.TObject<{
     required: Type.TOptional<Type.TBoolean>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Party = Static<typeof Party>;
 
 // @public
@@ -1111,7 +1108,7 @@ export const Power: Type.TObject<{
     policy: Type.TOptional<Type.TUnsafe<readonly PolicyStatement[]>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Power = Static<typeof Power>;
 
 // @public
@@ -1128,16 +1125,16 @@ export const Proof: Type.TObject<{
     "@context": Type.TOptional<Type.TUnknown>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Proof = Static<typeof Proof>;
 
 // @public
 export const PROOF_PURPOSES: readonly ["capabilityInvocation", "capabilityDelegation", "authentication", "assertionMethod"];
 
-// @public (undocumented)
+// @public
 export type ProofPurpose = (typeof PROOF_PURPOSES)[number];
 
-// @public (undocumented)
+// @public
 export const QueryResult: Type.TObject<{
     type: Type.TLiteral<"QueryResult">;
     author: Type.TUnsafe<string>;
@@ -1165,13 +1162,13 @@ export const QueryResult: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type QueryResult = Static<typeof QueryResult>;
 
 // @public
 export function quote(value: string, max?: number): string;
 
-// @public (undocumented)
+// @public
 export const Receipt: Type.TObject<{
     type: Type.TLiteral<"Receipt">;
     about: Type.TUnsafe<string>;
@@ -1203,10 +1200,10 @@ export const Receipt: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Receipt = Static<typeof Receipt>;
 
-// @public (undocumented)
+// @public
 export const RECORD_TYPES: readonly (keyof RecordTypes)[];
 
 // @public
@@ -1217,80 +1214,48 @@ export type RecordType = keyof RecordTypes;
 
 // @public
 export interface RecordTypes {
-    // (undocumented)
     Ack: Ack;
-    // (undocumented)
     Branch: Branch;
-    // (undocumented)
     Bundle: Bundle;
-    // (undocumented)
     Checkpoint: Checkpoint;
-    // (undocumented)
     Collective: Collective;
-    // (undocumented)
     Commitment: Commitment;
-    // (undocumented)
     Delegation: Delegation;
-    // (undocumented)
     DuplicityEvidence: DuplicityEvidence;
-    // (undocumented)
     Entry: Entry;
-    // (undocumented)
     FeedPage: FeedPage;
-    // (undocumented)
     Fork: Fork;
-    // (undocumented)
     Forwarded: Forwarded;
-    // (undocumented)
     Genesis: Genesis;
-    // (undocumented)
     Hello: Hello;
-    // (undocumented)
     Intent: Intent;
-    // (undocumented)
     Lineage: Lineage;
-    // (undocumented)
     Location: Location;
-    // (undocumented)
     LogPage: LogPage;
-    // (undocumented)
     Offer: Offer;
-    // (undocumented)
     Packet: Packet;
-    // (undocumented)
     Participant: Participant;
-    // (undocumented)
     QueryResult: QueryResult;
-    // (undocumented)
     Receipt: Receipt;
-    // (undocumented)
     Resume: Resume;
-    // (undocumented)
     Retire: Retire;
-    // (undocumented)
     Revocation: Revocation;
-    // (undocumented)
     Sealed: Sealed;
-    // (undocumented)
     Session: Session;
-    // (undocumented)
     Update: Update;
 }
 
 // @public
 export interface ReferencedContent {
-    // (undocumented)
     digest: string;
-    // (undocumented)
     mediaType: string;
-    // (undocumented)
     ref: string;
 }
 
 // @public
 export const RESERVED_RECORD_TYPES: readonly ["Merge"];
 
-// @public (undocumented)
+// @public
 export const Resume: Type.TObject<{
     type: Type.TLiteral<"Resume">;
     session: Type.TUnsafe<string>;
@@ -1313,10 +1278,10 @@ export const Resume: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Resume = Static<typeof Resume>;
 
-// @public (undocumented)
+// @public
 export const Retire: Type.TObject<{
     type: Type.TLiteral<"Retire">;
     successor: Type.TOptional<Type.TUnsafe<string>>;
@@ -1358,10 +1323,10 @@ export const Retire: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Retire = Static<typeof Retire>;
 
-// @public (undocumented)
+// @public
 export const Revocation: Type.TObject<{
     type: Type.TLiteral<"Revocation">;
     author: Type.TUnsafe<string>;
@@ -1374,7 +1339,7 @@ export const Revocation: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Revocation = Static<typeof Revocation>;
 
 // @public
@@ -1383,13 +1348,13 @@ export const RevokedKey: Type.TObject<{
     compromisedSince: Type.TOptional<Type.TUnsafe<string>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type RevokedKey = Static<typeof RevokedKey>;
 
 // @public
 export const SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema";
 
-// @public (undocumented)
+// @public
 export const Sealed: Type.TObject<{
     type: Type.TLiteral<"Sealed">;
     to: Type.TUnsafe<string>;
@@ -1404,13 +1369,13 @@ export const Sealed: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Sealed = Static<typeof Sealed>;
 
 // @public
 export type SelectorStep = string | number;
 
-// @public (undocumented)
+// @public
 export const Session: Type.TObject<{
     type: Type.TLiteral<"Session">;
     participants: Type.TArray<Type.TUnsafe<string>>;
@@ -1423,7 +1388,7 @@ export const Session: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Session = Static<typeof Session>;
 
 // @public
@@ -1438,7 +1403,7 @@ export const SigningKeyEntry: Type.TUnsafe<{
     key: string;
 }>;
 
-// @public (undocumented)
+// @public
 export type SigningKeyEntry = Static<typeof SigningKeyEntry>;
 
 // @public
@@ -1455,7 +1420,7 @@ export class UnfitProcess extends Error {
 // @public
 export const UNSIGNED_RECORD_TYPES: readonly ["Session", "Resume", "Branch", "Bundle", "LogPage", "FeedPage", "DuplicityEvidence", "Sealed"];
 
-// @public (undocumented)
+// @public
 export const Update: Type.TObject<{
     type: Type.TLiteral<"Update">;
     revoked: Type.TOptional<Type.TArray<Type.TObject<{
@@ -1495,7 +1460,7 @@ export const Update: Type.TObject<{
     critical: Type.TOptional<Type.TArray<Type.TString>>;
 }>;
 
-// @public (undocumented)
+// @public
 export type Update = Static<typeof Update>;
 
 // @public
@@ -1534,7 +1499,7 @@ export type Validation<T> = {
 // @public
 export const Verb: Type.TUnion<[Type.TLiteral<"inform">, Type.TLiteral<"request">, Type.TLiteral<"query">, Type.TLiteral<"propose">, Type.TLiteral<"accept">, Type.TLiteral<"decline">, Type.TLiteral<"deliver">, Type.TLiteral<"ack">, Type.TLiteral<"error">, Type.TLiteral<"open">, Type.TLiteral<"resume">, Type.TLiteral<"branch">, Type.TLiteral<"close">, Type.TUnsafe<string>]>;
 
-// @public (undocumented)
+// @public
 export type Verb = Static<typeof Verb>;
 
 ```

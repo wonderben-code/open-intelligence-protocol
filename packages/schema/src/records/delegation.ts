@@ -72,6 +72,7 @@ export const DelegableCommand = Type.Unsafe<string>({
   anyOf: [{ enum: [...OIP_COMMANDS] }, { not: { pattern: patterns.oipCommandSpace } }],
 });
 
+/** Layer 1, 11.1: the schema of a `Delegation` record. */
 export const Delegation = Type.Object(
   {
     ...signedRecord,
@@ -90,8 +91,13 @@ export const Delegation = Type.Object(
     "Grants a delegate the authority to act for a subject, within a command and a policy (Layer 1, 11.1).",
   ),
 );
+/**
+ * Layer 1, 11.1: a `Delegation` record, which grants a delegate the authority
+ * to act for a subject, within a command and a policy.
+ */
 export type Delegation = Static<typeof Delegation>;
 
+/** Layer 1, 11.5: the schema of a `Revocation` record. */
 export const Revocation = Type.Object(
   {
     ...signedRecord,
@@ -104,4 +110,5 @@ export const Revocation = Type.Object(
     "Revokes a delegation from the revocation's own evaluation time (Layer 1, 11.5).",
   ),
 );
+/** Layer 1, 11.5: a `Revocation` record, by which the author of a delegation revokes it. */
 export type Revocation = Static<typeof Revocation>;

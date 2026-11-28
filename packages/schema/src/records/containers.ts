@@ -43,6 +43,7 @@ export const FirstSeen = Type.Unsafe<Readonly<Record<string, string>>>({
   additionalProperties: { type: "string", pattern: patterns.timestamp, maxLength: 30 },
 });
 
+/** Layer 1, 13.1: the schema of a `Bundle` record. */
 export const Bundle = Type.Object(
   {
     ...containerRecord,
@@ -58,8 +59,13 @@ export const Bundle = Type.Object(
     "A mind's identity log with its current location record and profile (Layer 1, 13.1).",
   ),
 );
+/**
+ * Layer 1, 13.1: a `Bundle` record, a mind's identity log with its current
+ * location record and profile.
+ */
 export type Bundle = Static<typeof Bundle>;
 
+/** Layer 1, 13.1: the schema of a `LogPage` record. */
 export const LogPage = Type.Object(
   {
     ...containerRecord,
@@ -71,8 +77,10 @@ export const LogPage = Type.Object(
   },
   meta("LogPage", "One page of an identity log that is too long for a Bundle (Layer 1, 13.1)."),
 );
+/** Layer 1, 13.1: a `LogPage` record, one page of an identity log. */
 export type LogPage = Static<typeof LogPage>;
 
+/** Layer 1, 13.1: the schema of a `FeedPage` record. */
 export const FeedPage = Type.Object(
   {
     ...containerRecord,
@@ -83,8 +91,10 @@ export const FeedPage = Type.Object(
   },
   meta("FeedPage", "One page of a mind's public feed (Layer 1, 13.1)."),
 );
+/** Layer 1, 13.1: a `FeedPage` record, one page of a mind's public feed. */
 export type FeedPage = Static<typeof FeedPage>;
 
+/** Layer 1, 17.1: the schema of a `DuplicityEvidence` record. */
 export const DuplicityEvidence = Type.Object(
   {
     ...containerRecord,
@@ -105,4 +115,5 @@ export const DuplicityEvidence = Type.Object(
     "Pairs of conflicting identity events at the same position of one log (Layer 1, 17.1).",
   ),
 );
+/** Layer 1, 17.1: a `DuplicityEvidence` record, pairs of conflicting identity events of one log. */
 export type DuplicityEvidence = Static<typeof DuplicityEvidence>;

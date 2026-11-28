@@ -15,6 +15,7 @@ export const PROOF_PURPOSES = [
   "authentication",
   "assertionMethod",
 ] as const;
+/** core 5.6: a proof purpose. */
 export type ProofPurpose = (typeof PROOF_PURPOSES)[number];
 
 /**
@@ -66,4 +67,5 @@ export const Proof = Type.Object(
     },
   },
 );
+/** core 5.2: one proof of a record's proof set. */
 export type Proof = Static<typeof Proof>;

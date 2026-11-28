@@ -39,6 +39,7 @@ export const CapabilityQuery = define(
     limit: Type.Optional(Type.Integer({ minimum: -MAX_SAFE_INTEGER, maximum: 100 })),
   }),
 );
+/** Layer 1, 18.2: a capability query. */
 export type CapabilityQuery = Static<typeof CapabilityQuery>;
 
 /** Layer 2, 9: an evidence item. `uri` and `hash` items carry the digest of the exact bytes. */
@@ -67,6 +68,7 @@ export const Evidence = define(
     },
   ),
 );
+/** Layer 2, 9: an evidence item. */
 export type Evidence = Static<typeof Evidence>;
 
 /** Layer 2, Section 2: members any Layer 2 record may have. */
@@ -88,10 +90,12 @@ export const Audience = Type.Union([
   Type.Array(MindAddress),
   Type.Object({ query: CapabilityQuery }),
 ]);
+/** Layer 2, 4.1: the `audience` of an Intent or an Offer. */
 export type Audience = Static<typeof Audience>;
 
 const Price = Type.Object({ amount: Amount, currency: Type.String() });
 
+/** Layer 2, 4.1: the schema of an `Intent` record. */
 export const Intent = Type.Object(
   {
     ...layer2,
@@ -112,6 +116,7 @@ export const Intent = Type.Object(
     ...statusNeedsSupersedes,
   },
 );
+/** Layer 2, 4.1: an `Intent` record, a statement of an outcome a mind seeks. */
 export type Intent = Static<typeof Intent>;
 
 /** Layer 2, 4.2: the terms of an Offer or of a capability. */
@@ -126,8 +131,10 @@ export const OfferTerms = define(
     conditions: Type.Optional(Strings),
   }),
 );
+/** Layer 2, 4.2: the `terms` of an Offer or of a capability. */
 export type OfferTerms = Static<typeof OfferTerms>;
 
+/** Layer 2, 4.2: the schema of an `Offer` record. */
 export const Offer = Type.Object(
   {
     ...layer2,
@@ -144,6 +151,7 @@ export const Offer = Type.Object(
     ...statusNeedsSupersedes,
   },
 );
+/** Layer 2, 4.2: an `Offer` record, a statement of what a mind provides, and on what terms. */
 export type Offer = Static<typeof Offer>;
 
 const Role = Type.Union([
@@ -166,8 +174,13 @@ export const Party = Type.Object(
     then: { properties: { required: { const: true } }, required: ["required"] },
   },
 );
+/**
+ * Layer 2, 5.1: a party to a Commitment: a mind, its role, and whether its
+ * signature is required.
+ */
 export type Party = Static<typeof Party>;
 
+/** Layer 2, 5.1: the schema of a `Commitment` record. */
 export const Commitment = Type.Object(
   {
     ...layer2,
@@ -208,8 +221,10 @@ export const Commitment = Type.Object(
     ...statusNeedsSupersedes,
   },
 );
+/** Layer 2, 5.1: a `Commitment` record, a promise between parties. */
 export type Commitment = Static<typeof Commitment>;
 
+/** Layer 2, 6.1: the schema of a `Receipt` record. */
 export const Receipt = Type.Object(
   {
     ...layer2,
@@ -240,6 +255,10 @@ export const Receipt = Type.Object(
     then: { required: ["supersedes"] },
   },
 );
+/**
+ * Layer 2, 6.1: a `Receipt` record, a signed statement about a record,
+ * usually about how a Commitment went.
+ */
 export type Receipt = Static<typeof Receipt>;
 
 /** Layer 2, 6.2: a power a role confers. A reserved command grants nothing, but is not malformed. */
@@ -247,8 +266,13 @@ export const Power = Type.Object({
   command: Command,
   policy: Type.Optional(ref(Policy)),
 });
+/**
+ * Layer 2, 6.2: a power of a charter's role: a command, and the policy a
+ * record signed under it must meet.
+ */
 export type Power = Static<typeof Power>;
 
+/** Layer 2, 6.2: the schema of a `Collective` record. */
 export const Collective = Type.Object(
   {
     ...layer2,
@@ -278,4 +302,5 @@ export const Collective = Type.Object(
     ...statusNeedsSupersedes,
   },
 );
+/** Layer 2, 6.2: a `Collective` record, a collective's charter. */
 export type Collective = Static<typeof Collective>;

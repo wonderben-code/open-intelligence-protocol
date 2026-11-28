@@ -33,6 +33,7 @@ import {
 } from "../primitives.ts";
 import { CapabilityQuery, Evidence, OfferTerms } from "./web.ts";
 
+/** Layer 1, 8.3: the schema of a `Lineage` record. */
 export const Lineage = Type.Object(
   {
     ...signedRecord,
@@ -46,8 +47,10 @@ export const Lineage = Type.Object(
     "A parent's acknowledgement of a child mind, made without its control keys (Layer 1, 8.3).",
   ),
 );
+/** Layer 1, 8.3: a `Lineage` record, a parent's acknowledgement of a child mind. */
 export type Lineage = Static<typeof Lineage>;
 
+/** Layer 1, 10.1: the schema of an `Entry` record. */
 export const Entry = Type.Object(
   {
     ...signedRecord,
@@ -69,8 +72,10 @@ export const Entry = Type.Object(
     then: { required: ["prev"] },
   },
 );
+/** Layer 1, 10.1: an `Entry` record, one entry of a mind's public feed. */
 export type Entry = Static<typeof Entry>;
 
+/** Layer 1, 10.5: the schema of a `Checkpoint` record. */
 export const Checkpoint = Type.Object(
   {
     ...signedRecord,
@@ -82,6 +87,10 @@ export const Checkpoint = Type.Object(
   },
   meta("Checkpoint", "The Merkle root over the first `size` entries of a feed (Layer 1, 10.5)."),
 );
+/**
+ * Layer 1, 10.5: a `Checkpoint` record, the Merkle root over the first `size`
+ * entries of a feed.
+ */
 export type Checkpoint = Static<typeof Checkpoint>;
 
 /** Layer 1, 12.3: an advisory verb. */
@@ -101,26 +110,34 @@ export const Verb = Type.Union([
   Type.Literal("close"),
   Namespaced,
 ]);
+/** Layer 1, 12.3: an advisory verb: one of the thirteen listed, or a namespaced one. */
 export type Verb = Static<typeof Verb>;
 
 /** Layer 1, 12.2: content carried in the packet. */
 export interface InlineContent {
+  /** The media type of `body`. With `application/oip+json`, `body` is a record. */
   mediaType: string;
+  /** The content itself: any JSON value. */
   body: unknown;
 }
 
 /** Layer 1, 12.2: content carried by reference, with the digest of its exact bytes. */
 export interface ReferencedContent {
+  /** The media type of the content that `ref` names. */
   mediaType: string;
+  /** Where the content is: a URL or a `record-ref`. */
   ref: string;
+  /** `sha256:` and 64 lower-case hex digits: the SHA-256 of the content's exact bytes. */
   digest: string;
 }
 
 /** Layer 1, 12.2: up to 32 parts, none of which has parts of its own. */
 export interface MultipartContent {
+  /** The parts, 32 at most, each carried in the packet or by reference. */
   parts: (InlineContent | ReferencedContent)[];
 }
 
+/** Layer 1, 12.2: the content of a packet, in exactly one of its three forms. */
 export type Content = InlineContent | ReferencedContent | MultipartContent;
 
 const mediaType = { type: "string" };
@@ -168,10 +185,15 @@ export const PacketTo = Type.Union([
   }),
   Type.Object({ subject: Type.String() }),
 ]);
+/**
+ * Layer 1, 12.1: the `to` of a packet: addresses, a capability query for
+ * brokered delivery (Layer 1, 18.5), or a subject pattern, which is reserved.
+ */
 export type PacketTo = Static<typeof PacketTo>;
 
 const threadId = Type.Optional(Type.String({ maxLength: 128 }));
 
+/** Layer 1, 12.1: the schema of a `Packet` record. */
 export const Packet = Type.Object(
   {
     ...signedRecord,
@@ -253,8 +275,10 @@ export const Packet = Type.Object(
     ],
   },
 );
+/** Layer 1, 12.1: a `Packet` record, a signed message from one mind to others. */
 export type Packet = Static<typeof Packet>;
 
+/** Layer 1, 13.2: the schema of an `Ack` record. */
 export const Ack = Type.Object(
   {
     ...signedRecord,
@@ -271,8 +295,13 @@ export const Ack = Type.Object(
     "A recipient's acknowledgement that it received a packet at a given time (Layer 1, 13.2).",
   ),
 );
+/**
+ * Layer 1, 13.2: an `Ack` record, a recipient's acknowledgement that it
+ * received a packet at a given time.
+ */
 export type Ack = Static<typeof Ack>;
 
+/** Layer 1, 13.3: the schema of a `Hello` record. */
 export const Hello = Type.Object(
   {
     ...signedRecord,
@@ -284,8 +313,10 @@ export const Hello = Type.Object(
     "Authenticates a mind to a server, with a proof over the server's challenge (Layer 1, 13.3).",
   ),
 );
+/** Layer 1, 13.3: a `Hello` record, which authenticates a mind to a server. */
 export type Hello = Static<typeof Hello>;
 
+/** Layer 1, 14.1: the schema of a `Session` record. */
 export const Session = Type.Object(
   {
     ...unsignedRecord,
@@ -298,6 +329,10 @@ export const Session = Type.Object(
     "Names a session by its participants and a nonce. Unsigned; its content ID is the session ID (Layer 1, 14.1).",
   ),
 );
+/**
+ * Layer 1, 14.1: a `Session` record, which names a session by its
+ * participants and a nonce. Unsigned.
+ */
 export type Session = Static<typeof Session>;
 
 const chainPosition = {
@@ -306,6 +341,7 @@ const chainPosition = {
   instance: Type.Optional(Type.String({ maxLength: 64 })),
 };
 
+/** Layer 1, 14.4: the schema of a `Resume` record. */
 export const Resume = Type.Object(
   {
     ...unsignedRecord,
@@ -319,8 +355,13 @@ export const Resume = Type.Object(
     "Says where each sending chain of a session stands, so that missing packets can be sent again (Layer 1, 14.4).",
   ),
 );
+/**
+ * Layer 1, 14.4: a `Resume` record, which says where each sending chain of a
+ * session stands. Unsigned.
+ */
 export type Resume = Static<typeof Resume>;
 
+/** Layer 1, 14.5: the schema of a `Branch` record. */
 export const Branch = Type.Object(
   {
     ...unsignedRecord,
@@ -333,6 +374,10 @@ export const Branch = Type.Object(
     "A fork's proposal to continue from its parent's session in a new one (Layer 1, 14.5).",
   ),
 );
+/**
+ * Layer 1, 14.5: a `Branch` record, a fork's proposal to continue from its
+ * parent's session in a new one. Unsigned.
+ */
 export type Branch = Static<typeof Branch>;
 
 /** Layer 1, 15.1: one way to reach a mind. Endpoints with unknown bindings are ignored. */
@@ -342,8 +387,10 @@ export const Endpoint = Type.Object({
   instance: Type.Optional(Type.String({ maxLength: 64 })),
   priority: Type.Optional(SafeInteger),
 });
+/** Layer 1, 15.1: an endpoint of a location record. */
 export type Endpoint = Static<typeof Endpoint>;
 
+/** Layer 1, 15.1: the schema of a `Location` record. */
 export const Location = Type.Object(
   {
     ...signedRecord,
@@ -363,6 +410,7 @@ export const Location = Type.Object(
     "Where a mind can be reached now (Layer 1, 15.1). Judged under the current-state rule.",
   ),
 );
+/** Layer 1, 15.1: a `Location` record, which says where a mind can be reached now. */
 export type Location = Static<typeof Location>;
 
 /** Layer 1, 16.2: something a mind can do. */
@@ -379,8 +427,10 @@ export const Capability = Type.Object({
   // Blocks about this capability (core 8.1). A capability has no `critical`.
   ext: Type.Optional(Ext),
 });
+/** Layer 1, 16.2: a capability object of a profile. */
 export type Capability = Static<typeof Capability>;
 
+/** Layer 1, 16.1: the schema of a `Participant` record. */
 export const Participant = Type.Object(
   {
     ...signedRecord,
@@ -406,8 +456,10 @@ export const Participant = Type.Object(
     "A mind's profile: what it is and what it can do (Layer 1, 16.1). Judged under the current-state rule.",
   ),
 );
+/** Layer 1, 16.1: a `Participant` record, a mind's profile. */
 export type Participant = Static<typeof Participant>;
 
+/** Layer 1, 18.3: the schema of a `QueryResult` record. */
 export const QueryResult = Type.Object(
   {
     ...signedRecord,
@@ -427,8 +479,10 @@ export const QueryResult = Type.Object(
   },
   meta("QueryResult", "An indexer's signed answer to a capability query (Layer 1, 18.3)."),
 );
+/** Layer 1, 18.3: a `QueryResult` record, an indexer's signed answer to a capability query. */
 export type QueryResult = Static<typeof QueryResult>;
 
+/** Layer 1, 18.5: the schema of a `Forwarded` record. */
 export const Forwarded = Type.Object(
   {
     ...signedRecord,
@@ -442,8 +496,10 @@ export const Forwarded = Type.Object(
     "A broker's wrapper around a packet it delivers to a mind that matched the packet's query (Layer 1, 18.5).",
   ),
 );
+/** Layer 1, 18.5: a `Forwarded` record, a broker's wrapper around a packet it delivers. */
 export type Forwarded = Static<typeof Forwarded>;
 
+/** Layer 1, 12.6: the schema of a `Sealed` record. */
 export const Sealed = Type.Object(
   {
     ...containerRecord,
@@ -459,4 +515,8 @@ export const Sealed = Type.Object(
     "A packet encrypted to one of the recipient's agreement keys with HPKE. Unsigned (Layer 1, 12.6).",
   ),
 );
+/**
+ * Layer 1, 12.6: a `Sealed` record, a packet encrypted to one of the
+ * recipient's agreement keys. Unsigned.
+ */
 export type Sealed = Static<typeof Sealed>;

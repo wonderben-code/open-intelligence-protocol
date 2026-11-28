@@ -34,4 +34,8 @@ export const ExtensionRecord = Type.Object(
     "A record of a type this revision does not define, as an extension may define one (core Section 7). Only the members every record shares are checked. It lists the extension that defines its type in `critical`.",
   ),
 );
+/**
+ * core 7: a record of a type this revision does not define, as far as the
+ * members every record shares.
+ */
 export type ExtensionRecord = Static<typeof ExtensionRecord>;

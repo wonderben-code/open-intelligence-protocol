@@ -48,7 +48,7 @@ None of them is trusted by the protocol. A client verifies what a service return
 ### Indexer
 
 - **It has a mind of its own**, because it signs its answers. `oip-indexer init <directory>` makes it once. It writes three files: the mind's bundle, the key the indexer signs with, and `next-control.key`.
-- **Move `next-control.key` off the machine.** It is the key that the mind's next identity event needs: with it, the indexer's identity can be changed. The indexer never reads it. Keep it offline.
+- **Move `next-control.key` off the machine.** It is the key that the mind's next identity event needs: with it, the indexer's identity can be changed, and without it a signing key that was read cannot be given up. The indexer never reads it. Keep it offline, and where you can find it.
 - **The signing key is a file.** It must be readable by its owner alone, or the indexer does not start. Whoever can read the file, or the indexer's memory, can sign as your indexer.
 - **Ranking is your policy.** The reference indexer ranks by text match and takes no payment. If you change that, say so: a result is your word, and users weigh it as such.
 
@@ -119,9 +119,22 @@ Publish how to reach you about abuse. You cannot read packets, so a complaint ab
 
 ## When a key is at risk
 
-Only the indexer holds a key. If its signing key may have been read, the indexer's mind needs an identity event that removes that key, adds a new one, and says since when the old one was compromised. The event is signed with the control key in `next-control.key`, and published to the resolvers. Answers the old key signed from that time on then count for nobody who has seen the event.
+Only the indexer holds a key. If its signing key may have been read, give it up:
 
-The indexer's own command makes its mind and does not yet change it. Until a command does, that event is written with [`@oip/identity`](../../packages/identity/README.md) in a program of your own, which is one more reason to keep `next-control.key` where you can find it and nobody else can. Stop the indexer until the event is published, and tell your users: an answer signed with a key someone else holds is nobody's word.
+```sh
+oip-indexer rekey /etc/oip/indexer --control /media/safe/next-control.key \
+  --compromised-since 2031-01-31T12:00:00Z
+```
+
+Stop the indexer first. The command adds one identity event to the mind's bundle. The event removes the old key, names a new one, and says since when the old one was in another's hands, if you say so: answers the old key signed from that time on then count for nobody who has seen the event. It is signed with the control key from `next-control.key`, which is why you kept that file where you can find it and nobody else can.
+
+Then three things are yours to do.
+
+- **Publish the bundle** to the resolvers, before the indexer starts again. Until they have the event, nobody knows that the old key was given up.
+- **Move the new `next-control.key` off the machine.** The command wrote one for the event after this.
+- **Destroy the control key you brought.** It has been used, and signs nothing more.
+
+Tell your users. An answer signed with a key someone else holds is nobody's word.
 
 ## What is left to you
 

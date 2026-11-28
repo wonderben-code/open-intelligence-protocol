@@ -33,4 +33,5 @@ export {
   type Initialised,
   type InitOptions,
 } from "./init.ts";
+export { rekey, rekeyCommand, type Rekeyed, type RekeyOptions, REKEY_USAGE } from "./rekey.ts";
 export { type Edges, PREFIX, readKey, type Running, SETTINGS, start } from "./main.ts";

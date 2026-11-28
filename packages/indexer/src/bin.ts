@@ -4,19 +4,28 @@
 
 /**
  * The indexer, started from the command line with the environment's settings.
- * `oip-indexer init <directory>` makes the indexer's own mind first, once.
+ * `oip-indexer init <directory>` makes the indexer's own mind first, once,
+ * and `oip-indexer rekey <directory>` gives its key up for another.
  */
 
 import { formatTimestamp } from "@oip/core";
 import { ConfigError, systemClock, systemRandomness } from "@oip/server";
 
 import { initCommand } from "./init.ts";
+import { rekeyCommand } from "./rekey.ts";
 import { start } from "./main.ts";
 
 if (process.argv[2] === "init") {
   process.exitCode = initCommand(process.argv.slice(3), {
     // A genesis is dated to the second: nothing needs it finer.
     created: formatTimestamp(systemClock.now() - (systemClock.now() % 1_000_000_000n)),
+    randomness: systemRandomness,
+    out: (text) => process.stdout.write(text),
+    err: (text) => process.stderr.write(text),
+  });
+} else if (process.argv[2] === "rekey") {
+  process.exitCode = rekeyCommand(process.argv.slice(3), {
+    now: systemClock.now(),
     randomness: systemRandomness,
     out: (text) => process.stdout.write(text),
     err: (text) => process.stderr.write(text),

@@ -69,7 +69,7 @@ Reviews are made by fresh agents, which were not to be had between 19 and 21 Nov
 
 **What M12 found so far:**
 
-- **No command changes an indexer's key.** `oip-indexer init` makes the indexer's mind, and nothing replaces its signing key if that key is at risk. The operating guide says so, and says what to do by hand. A command for it belongs to this milestone.
+- **A gap the operating guide found, and closed:** no command changed an indexer's key, so a signing key that was read could be given up only by an event written by hand. `oip-indexer rekey` now does it: one identity event, signed with the control key `init` told the operator to keep, that removes the old key, says since when it was compromised, and names a new one. A run that is stopped between its writes is finished or undone by the next, and its test stops it at every point.
 
 
 **What M11 has:**

@@ -310,6 +310,16 @@ importers:
         specifier: workspace:*
         version: link:../../packages/testkit
 
+  examples/word-counter:
+    dependencies:
+      '@modelcontextprotocol/server':
+        specifier: 2.4.0
+        version: 2.4.0
+    devDependencies:
+      '@oip/bridge-mcp':
+        specifier: workspace:*
+        version: link:../../packages/bridge-mcp
+
   packages/bridge-a2a:
     dependencies:
       '@oip/client':

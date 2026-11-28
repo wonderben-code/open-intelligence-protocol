@@ -1,0 +1,17 @@
+{
+  "name": "@oip/word-counter",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A small MCP server with one tool, for the guide that bridges an MCP server to the Open Intelligence Protocol.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24.15"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.4.0"
+  },
+  "devDependencies": {
+    "@oip/bridge-mcp": "workspace:*"
+  }
+}

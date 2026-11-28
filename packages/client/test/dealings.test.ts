@@ -1123,12 +1123,33 @@ describe(`${clause("L1 11.5")} a verifier that looks before it acts`, () => {
     const [arrived] = (await agent.receive()).received;
     expect([arrived?.id, arrived?.sentFor]).toStrictEqual([sent.id, amina.address]);
     expect(await agent.delegationsStand(arrived?.packet)).toBe(true);
-    // A verifier allows 300 seconds for two clocks (core 9.1), and no more.
-    world.clock.at = at(1501);
+    // Whether it stands is asked by the agent's own clock, with nothing allowed for a second
+    // one: at the moment it runs out it stands, and a second later it does not.
+    world.clock.at = at(1500);
     expect(await agent.delegationsStand(arrived?.packet)).toBe(true);
-    world.clock.at = at(1801);
+    world.clock.at = at(1501);
     expect(await agent.delegationsStand(arrived?.packet)).toBe(false);
+    // The packet was sent for her when it was sent, and that stands.
     expect(await agent.sentFor(arrived?.packet)).toBe(amina.address);
+    // The same of a delegation whose time has not come. A proof made within 300 seconds of
+    // it counts, by the allowance a verifier makes for the clock of whoever made the proof
+    // (Layer 1, 11.4, item 5). The agent does not act on it before its time.
+    const early = await amina.delegate({
+      delegate: assistant.address,
+      command: "/oip/sign/Intent",
+      notBefore: T(1700),
+      expires: FAR,
+    });
+    const wanted = await assistant.intent(
+      { author: amina.address, want: "A room." },
+      { chain: [early] },
+    );
+    expect(await agent.countsFor(wanted, amina.address)).toBe(true);
+    expect(await agent.delegationsStand(wanted)).toBe(false);
+    world.clock.at = at(1699);
+    expect(await agent.delegationsStand(wanted)).toBe(false);
+    world.clock.at = at(1700);
+    expect(await agent.delegationsStand(wanted)).toBe(true);
   });
 });
 

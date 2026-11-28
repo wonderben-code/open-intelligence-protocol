@@ -31,7 +31,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 
 import { carried, type Clock, type Message } from "@oip/client";
-import { formatRecordRef, isMindAddress, OipError, parseTimestamp } from "@oip/core";
+import { formatRecordRef, isContentId, isMindAddress, OipError, parseTimestamp } from "@oip/core";
 import { Arrivals, asciiJson, type KeptPacket, type Opened, recordText } from "@oip/local";
 import { receivePacket } from "@oip/net";
 import { type Participant, validateRecordOfType } from "@oip/schema";
@@ -719,6 +719,9 @@ export class Front {
 
   /** What a Receipt in a packet says became of a task's request, if the packet carries such a Receipt of the mind's. */
   #ended(packet: KeptPacket["packet"], task: Held): TaskState | undefined {
+    // A task is kept in a file. One whose request is no content ID is about no packet, and no
+    // Receipt is of it.
+    if (!isContentId(task.request)) return undefined;
     const about = formatRecordRef(this.#opened.mind.address, task.request);
     const pieces = "parts" in packet.content ? packet.content.parts : [packet.content];
     for (const piece of pieces) {

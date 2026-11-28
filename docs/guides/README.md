@@ -8,6 +8,7 @@ How to use the Open Intelligence Protocol's reference implementation. The [speci
 | [Concepts](concepts.md)                                         | The ideas the other guides use, each defined once: a mind, a record, the services, a promise, acting for another  |
 | [Recipe: make a Commitment](recipes/make-a-commitment.md)       | A whole deal: an Intent, an Offer that answers it, a Commitment both sign, and the Receipts that settle it        |
 | [Recipe: delegate to an agent](recipes/delegate-to-an-agent.md) | A firm lets its agent make Offers within a limit, a customer checks one, and the firm takes the delegation back   |
+| [Recipe: form a collective](recipes/form-a-collective.md)       | Three founders make a mind that acts by any two of them, and two of them speak in its name                        |
 | [Containers](containers.md)                                     | The images of the resolver, the host and the indexer, and a stack of all three for one machine                    |
 | [Operating the services](operating.md)                          | For whoever runs a resolver, a host or an indexer for others: what to decide, what to watch, backups and upgrades |
 | [The security model](security-model.md)                         | What the protocol lets you rely on, what it does not, and what is yours to protect                                |

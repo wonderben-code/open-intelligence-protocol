@@ -17,7 +17,7 @@ import { permits, POLICY_FILE, readPolicy, TOOLS } from "../src/index.ts";
 import { MAX_LABEL, MAX_QUESTION, MAX_VALUE, MAX_WORDS } from "../src/question.ts";
 import { READINGS_FILE } from "../src/readings.ts";
 import { MAX_ONE_PACKET } from "../src/tools/packets.ts";
-import { MAX_CHARACTERS } from "../src/untrusted.ts";
+import { MAX_CHARACTERS, MAX_NAME } from "../src/untrusted.ts";
 
 const directory = join(repoRoot, "packages", "mcp-server");
 const readme = readFileSync(join(directory, "README.md"), "utf8");
@@ -249,10 +249,10 @@ describe("the README", () => {
       const any = [["!=", ".promise", ""], ...(policy.commit ?? []).slice(1)];
       expect(permits(any, deal({ promise: "Anything." }))).toBe(true);
       // The numbers the text gives are the server's.
-      // The four limits of a question, and the room of one packet and of one piece of it.
+      // The five limits of a question, and the room of one packet and of one piece of it.
       const number = (n: number): string => n.toLocaleString("en-GB");
       expect(readme).toContain(
-        `where the promise, or the terms in plain words, is longer than ${number(MAX_WORDS)} characters; where a line of any other member is longer than ${number(MAX_VALUE)} once the member has been taken apart; where a role or a currency is longer than ${number(MAX_LABEL)}; or where the whole question is longer than ${number(MAX_QUESTION)}.`,
+        `where the promise, or an Offer's summary of its terms, is longer than ${number(MAX_WORDS)} characters; where a line of any other member is longer than ${number(MAX_VALUE)} once the member has been taken apart; where the name of a member is longer than ${number(MAX_NAME)}; where a role or a currency is longer than ${number(MAX_LABEL)}; or where the whole question is longer than ${number(MAX_QUESTION)}.`,
       );
       expect(readme).toContain(
         `in a result with four times the room, ${number(MAX_ONE_PACKET)} characters`,

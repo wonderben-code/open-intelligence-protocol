@@ -12,12 +12,12 @@ import {
   type Asking,
   commitmentQuestion,
   MAX_LABEL,
-  MAX_NAME,
   MAX_QUESTION,
   MAX_VALUE,
   MAX_WORDS,
   receiptQuestion,
 } from "../src/question.ts";
+import { MAX_NAME } from "../src/untrusted.ts";
 
 // Addresses as an address is: the last character of a content ID has no bits to spare.
 const ME = `did:oip:bciq${"a".repeat(52)}`;

@@ -32,6 +32,7 @@ import { contentId, isMindAddress } from "@oip/core";
 import { asciiJson, jsonText } from "@oip/local";
 
 import { type JsonObject, printable, withoutQuoteLookalikes, withoutRuns } from "./text.ts";
+import { MAX_NAME } from "./untrusted.ts";
 
 /** The longest text shown whole, in characters: a promise, a statement. */
 export const MAX_WORDS = 2000;
@@ -39,8 +40,6 @@ export const MAX_WORDS = 2000;
 export const MAX_VALUE = 600;
 /** The longest role that a record's writer made up, and the longest currency. */
 export const MAX_LABEL = 64;
-/** The longest name of a member that a record's writer made up. */
-export const MAX_NAME = 128;
 /** The longest question, in characters. A longer one is not put. */
 export const MAX_QUESTION = 8000;
 

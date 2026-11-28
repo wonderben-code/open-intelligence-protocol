@@ -35,6 +35,7 @@ An ADR records a decision that is hard to reverse: what was decided, why, and wh
 | [0035](0035-what-the-mcp-server-review-changed.md)               | What the review of the MCP server changed                                     |
 | [0039](0039-what-the-second-review-of-the-mcp-server-changed.md) | What the second review of the MCP server changed                              |
 | [0042](0042-what-the-third-review-of-the-mcp-server-changed.md)  | What the third review of the MCP server changed                               |
+| [0044](0044-what-the-fourth-review-of-the-mcp-server-changed.md) | What the fourth review of the MCP server changed                              |
 
 ## Writing one
 

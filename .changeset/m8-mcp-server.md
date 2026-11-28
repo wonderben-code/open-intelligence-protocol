@@ -36,3 +36,12 @@ After the third review ([ADR-0042](../docs/adr/0042-what-the-third-review-of-the
 - A Receipt's question says "written by" only where a signature on the record counts for that mind, and no policy answers where none does. `oip_commit` refuses a Commitment whose writer is no party and acts for none, whoever else has signed it, and says of one another mind wrote what it says it answers.
 - An Offer is taken up on all of its terms: every member of its price and of its terms goes into the Commitment and is shown. An Offer whose terms use `deadline` or `selfReport`, or whose price names who pays, is refused with how to write the Commitment out.
 - `oip_inbox` lets the turns of senders go on from call to call, orders packets by when and where the mailbox gave them, keeps what a reading showed in the mind's directory (`inbox-readings.json`), and names the packets of the reading before by ID (`theCallBefore.packets`), whichever server reads next. A piece read with `at` is cut by what it takes as it is written. `Work.lastShown` and `MIN_SHARE` are gone.
+
+After the fourth review ([ADR-0044](../docs/adr/0044-what-the-fourth-review-of-the-mcp-server-changed.md)):
+
+- A question counts a run of blanks in the name of a member, a role and a currency as it does in a value, and the name of a member is 128 characters at most. A member of the price or of a party that does not fit a line is taken apart. A party's further members are each on a line beneath it.
+- The first of two that look like an apostrophe is an escape for each of the thirty-seven code points Unicode lists, and so is a combining mark with no letter to stand on.
+- A `summary` in a Commitment another mind wrote is shown among the terms the server does not know, quoted. One carried over from an Offer is shown as the Offer's own words.
+- An Offer's term of any name is carried, one named `__proto__` too.
+- `receivedAt` is the moment the mailbox was read, by this machine's clock, and packets are ordered by it. `Limits` has `name`, and a packet read by its ID gives the name of a member whole.
+- `unspoken` reads a record without its proofs.

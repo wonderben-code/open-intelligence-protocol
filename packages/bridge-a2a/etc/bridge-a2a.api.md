@@ -318,6 +318,13 @@ export type KeySource = (wanted: {
 export function listen(server: A2aServer, front: Front, options: Listening): Promise<ServedInterface>;
 
 // @public
+export const LISTENING: {
+    readonly headersMs: 10000;
+    readonly requestMs: 30000;
+    readonly connections: 256;
+};
+
+// @public
 export interface Listening {
     readonly everyMs?: number;
     readonly failed?: (error: unknown) => void;
@@ -515,6 +522,11 @@ export interface Served {
 // @public
 export interface ServedInterface {
     readonly close: () => Promise<void>;
+    readonly limits: {
+        readonly headersMs: number;
+        readonly requestMs: number;
+        readonly connections: number;
+    };
     readonly port: number;
 }
 

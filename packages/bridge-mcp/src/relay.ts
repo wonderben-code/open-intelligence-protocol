@@ -297,6 +297,11 @@ export class Relay {
           }
         }
       }
+      // Last, and with what time is left: what no endpoint of a requester took before is tried
+      // again. It is the requester's own endpoints that are waited for, and no server's work.
+      if (this.#edges.spent?.() !== true) {
+        await this.#arrivals.retry(this.#edges.spent).catch(() => undefined);
+      }
     } finally {
       await this.#server?.close().catch(() => undefined);
     }

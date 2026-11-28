@@ -729,7 +729,8 @@ describe("a call of a tool", () => {
       return asked > 1;
     });
     expect(cut).toMatchObject({ called: [], sent: [], failed: [] });
-    expect(asked).toBe(2);
+    // Asked before the packet, and again before the call: and before anything else it might begin.
+    expect(asked).toBeGreaterThanOrEqual(2);
     expect(tools.calls).toHaveLength(calls);
     expect((await relay()).called).toStrictEqual([id]);
     await answer("amina");

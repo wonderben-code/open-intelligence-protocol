@@ -30,6 +30,7 @@ export {
   WITHHELD,
 } from "./credentials.ts";
 export {
+  DELIVERY,
   type Bridged,
   type BridgedNow,
   BridgeError,

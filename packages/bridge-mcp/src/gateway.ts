@@ -112,6 +112,14 @@ const MAX_NAME = 128;
 const names = (text: string | undefined): text is string =>
   text !== undefined && text.trim() !== "";
 
+/**
+ * How far a bridged mind goes to bring an answer to a requester: the first
+ * three endpoints the requester names, and no further one once twelve
+ * seconds have passed. A requester that names many endpoints at which
+ * nobody is costs a pass this, and no more.
+ */
+export const DELIVERY = { endpoints: 3, ms: 12_000 } as const;
+
 /** A gateway, in the directory of its own mind. */
 export class Gateway {
   readonly #where: Where;
@@ -326,7 +334,11 @@ export class Gateway {
     const directory = this.directoryOf(endpoint);
     const held = hold(directory, RELAY_HOLD_FILE, "relays for this bridged mind");
     try {
-      const opened = await openMind({ edges: this.#where.edges, dir: directory });
+      const opened = await openMind({
+        // A requester wrote the list of its endpoints: a few of them are tried, and not for long.
+        edges: { delivery: DELIVERY, ...this.#where.edges },
+        dir: directory,
+      });
       try {
         return await new Relay(opened, bridged, {
           connect: this.#edges.connect,

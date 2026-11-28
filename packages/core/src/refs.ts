@@ -79,9 +79,11 @@ export function formatVersionId(seq: number, eventContentId: string): string {
 
 /** A mind at one version of its identity (core 6.1, `versioned-mind`). */
 export interface VersionedMind {
+  /** The mind's address. */
   readonly mind: string;
   /** The version as written, `<seq>-<content-id>`. */
   readonly versionId: string;
+  /** The version, read into its position and its event. */
   readonly version: VersionId;
 }
 
@@ -96,6 +98,7 @@ export function parseVersionedMind(value: unknown): VersionedMind | undefined {
 
 /** A reference to an operational key, pinned to a version of its mind's identity (core 6.2). */
 export interface KeyRef extends VersionedMind {
+  /** Marks a `key-ref`, as against a `control-key-ref`. */
   readonly kind: "key";
   /** The key, as a Multikey string. Its type is checked when it is used (core 4.2). */
   readonly key: string;
@@ -103,6 +106,7 @@ export interface KeyRef extends VersionedMind {
 
 /** A reference to a control key, which names only the key (core 6.2). */
 export interface ControlKeyRef {
+  /** Marks a `control-key-ref`, as against a `key-ref`. */
   readonly kind: "control";
   /** The key, as a Multikey string. */
   readonly key: string;
@@ -163,6 +167,7 @@ export function formatControlKeyRef(key: string): string {
 export interface RecordRef {
   /** The mind whose records to fetch it from. Only a hint: it is ignored when matching. */
   readonly mind: string;
+  /** The record's content ID. It alone decides which record is named. */
   readonly contentId: string;
 }
 

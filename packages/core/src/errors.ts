@@ -59,9 +59,13 @@ export function problemCode(type: unknown): ProblemCode | undefined {
 
 /** RFC 9457 problem details, as an OIP service returns them. */
 export interface ProblemDetails {
+  /** The problem type. For a problem of core 10.2 it is `urn:oip:error:<code>`. */
   readonly type: string;
+  /** The meaning of the type, the same for every problem of that type. */
   readonly title: string;
+  /** The HTTP status of the response. */
   readonly status: number;
+  /** For a person: what went wrong this time. */
   readonly detail?: string;
   /** The reasons, when the problem is a rejected record or proof. An extension member (RFC 9457, 3.2). */
   readonly issues?: readonly Issue[];
@@ -99,6 +103,7 @@ export interface OipErrorOptions {
  * their messages from constants.
  */
 export class OipError extends Error {
+  /** The name every error of this class has. */
   override readonly name = "OipError";
   /** One of the codes of core 10.2. */
   readonly code: ProblemCode;

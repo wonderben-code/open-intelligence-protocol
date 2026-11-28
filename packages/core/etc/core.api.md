@@ -62,7 +62,6 @@ export function contentIdOfDigest(digest: Uint8Array): string;
 // @public
 export interface ControlKeyRef {
     readonly key: string;
-    // (undocumented)
     readonly kind: "control";
 }
 
@@ -209,7 +208,6 @@ export function keyHash(multikey: string): string;
 // @public
 export interface KeyRef extends VersionedMind {
     readonly key: string;
-    // (undocumented)
     readonly kind: "key";
 }
 
@@ -255,7 +253,6 @@ export class OipError extends Error {
     readonly code: ProblemCode;
     readonly detail: string;
     readonly issues: readonly Issue[];
-    // (undocumented)
     readonly name = "OipError";
     toProblem(): ProblemDetails;
 }
@@ -335,14 +332,10 @@ export function problemCode(type: unknown): ProblemCode | undefined;
 
 // @public
 export interface ProblemDetails {
-    // (undocumented)
     readonly detail?: string;
     readonly issues?: readonly Issue[];
-    // (undocumented)
     readonly status: number;
-    // (undocumented)
     readonly title: string;
-    // (undocumented)
     readonly type: string;
 }
 
@@ -431,7 +424,6 @@ export function purposeFor(type: string): ProofPurpose;
 
 // @public
 export interface RecordRef {
-    // (undocumented)
     readonly contentId: string;
     readonly mind: string;
 }
@@ -471,7 +463,6 @@ export function signerFromPrivateKey(privateKey: Uint8Array): SyncSigner;
 
 // @public
 export interface SyncSigner extends Signer {
-    // (undocumented)
     sign(message: Uint8Array): Uint8Array;
 }
 
@@ -512,9 +503,7 @@ export function verifyProofs(record: unknown): ProofVerdicts;
 
 // @public
 export interface VersionedMind {
-    // (undocumented)
     readonly mind: string;
-    // (undocumented)
     readonly version: VersionId;
     readonly versionId: string;
 }

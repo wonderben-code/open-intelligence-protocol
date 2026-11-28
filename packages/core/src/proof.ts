@@ -366,6 +366,7 @@ export interface Signer {
 
 /** A signer that answers at once, such as one that holds its key in memory. */
 export interface SyncSigner extends Signer {
+  /** Signs a message with Ed25519 (RFC 8032): 64 bytes, returned at once. */
   sign(message: Uint8Array): Uint8Array;
 }
 

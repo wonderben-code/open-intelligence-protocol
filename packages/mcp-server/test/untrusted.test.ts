@@ -139,8 +139,9 @@ describe(`${clause("L0 2.2")} what another mind wrote`, () => {
     );
   });
 
-  it("has room for so much in one result, counted as it is shown: what is beyond is said to be left out", () => {
-    // A character that is shown as six. Four thousand of them are 24,000 characters.
+  it("has room for so much in one result, counted as it is written there: what is beyond is said to be left out", () => {
+    // A character that is shown as six, and that a result's JSON writes as seven. Four
+    // thousand of them are 28,000 characters of a result.
     const wall = String.fromCodePoint(0x85).repeat(4000);
     const within = room(30_000);
     const first = safe({ a: wall, b: wall, c: wall, d: [wall, wall] }, within) as Record<
@@ -151,24 +152,70 @@ describe(`${clause("L0 2.2")} what another mind wrote`, () => {
     expect(String(first["a"])).toHaveLength(24_000);
     // The second is cut where the room ends, between two escapes and never through one.
     expect(String(first["b"])).toMatch(/^(?:\\u0085)+ … \[more, not shown\]$/u);
-    expect(String(first["b"]).length).toBeLessThan(6020);
+    expect(String(first["b"]).length).toBeLessThan(2000);
     // And nothing after it is begun.
     expect(first["c"]).toBeUndefined();
     expect(first["…"]).toBe("[more, not shown]");
-    expect(JSON.stringify(first).length).toBeLessThan(31_000 * 1.2);
+    // What is written of the copy is no more than the room, and the note that says so.
+    expect(JSON.stringify(first, null, 2).length).toBeLessThan(30_000 + 50);
     // The same room serves every copy of one result: once it is spent, a text is not shown.
     expect(safe("more", within)).toBe("[more, not shown]");
     expect(safe(["more"], within)).toStrictEqual(["[more, not shown]"]);
     expect(untrusted({ more: 1 }, within)).toStrictEqual({
       untrusted: { "…": "[more, not shown]" },
     });
-    // The names of members are counted too.
-    const names = room(10);
-    safe({ abcdefgh: 1, ijklmnop: 2 }, names);
-    expect(names.characters).toBe(0);
+    // The names of members are counted too, and what is no text.
+    const names = room(40);
+    expect(safe({ abcdefgh: 1, ijklmnop: 2 }, names)).toStrictEqual({
+      abcdefgh: 1,
+      "…": "[more, not shown]",
+    });
+    expect(names.characters).toBeLessThanOrEqual(0);
     // A copy of its own has the room of a result.
     expect(room().characters).toBe(MAX_CHARACTERS);
     expect(String((safe([wall, wall, wall, wall]) as string[])[2])).toContain("[more, not shown]");
+  });
+
+  it("counts what is written, whatever it is: numbers, empty texts, quotation marks and structure fill a result as letters do", () => {
+    const text = (value: unknown): number => JSON.stringify(value, null, 2).length;
+    const deep = (value: unknown, levels: number): unknown =>
+      levels === 0 ? value : [deep(value, levels - 1)];
+    for (const [what, value] of [
+      ["numbers", Array.from({ length: 499 }, (_, n) => n)],
+      [
+        "empty texts, twelve lists deep",
+        deep(
+          Array.from({ length: 480 }, () => ""),
+          12,
+        ),
+      ],
+      ["quotation marks", Array.from({ length: 15 }, () => '"'.repeat(4000))],
+      ["backslashes", Array.from({ length: 15 }, () => "\\".repeat(4000))],
+      [
+        "characters that are shown as escapes",
+        Array.from({ length: 15 }, () => String.fromCodePoint(0x85).repeat(4000)),
+      ],
+      ["truths and nothings", Array.from({ length: 499 }, (_, n) => (n % 2 === 0 ? true : null))],
+      [
+        "members with names and no more",
+        Object.fromEntries(Array.from({ length: 400 }, (_, n) => [`n${String(n)}`, {}])),
+      ],
+    ] as const) {
+      const within = room(3000);
+      const copy = safe(value, within);
+      // What the copy takes of a result's text is within the room it was given, but for the
+      // notes that say where it ends.
+      expect(text(copy), what).toBeLessThan(3000 + 200);
+      expect(within.characters, what).toBeLessThanOrEqual(0);
+      expect(JSON.stringify(copy), what).toContain("[more, not shown]");
+    }
+    // In the room of a result, the same values are within it too.
+    for (const value of [
+      Array.from({ length: 15 }, () => '"'.repeat(4000)),
+      Array.from({ length: 15 }, () => String.fromCodePoint(0x85).repeat(4000)),
+    ]) {
+      expect(text(safe(value))).toBeLessThan(MAX_CHARACTERS + 200);
+    }
   });
 
   it("keeps a member named `__proto__` a member: the copy's prototype is no stranger's to choose", () => {

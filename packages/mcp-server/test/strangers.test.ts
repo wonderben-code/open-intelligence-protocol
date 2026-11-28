@@ -619,18 +619,71 @@ describe("a mailbox that a stranger fills", () => {
     expect(packet?.["cut"]).toBe(
       `not all of it is here: oip_inbox { "packet": "${cut}" } reads it whole`,
     );
-    const size = JSON.stringify(read).length;
+    const size = JSON.stringify(read, null, 2).length;
     expect(size).toBeGreaterThan(MAX_CHARACTERS / 2);
-    // With what JSON adds to each escape, and the server's own words.
-    expect(size).toBeLessThan(MAX_CHARACTERS * 1.25 + 4000);
+    // As the result is written, with what JSON adds to each escape, and the server's own words.
+    expect(size).toBeLessThan(MAX_CHARACTERS + 4000);
     // One packet read by its ID has more room, and that is bounded too.
     expect(sent).toContain(cut);
     const whole = await call(adas, "oip_inbox", { packet: cut });
-    expect(JSON.stringify(whole).length).toBeGreaterThan(size);
-    expect(JSON.stringify(whole).length).toBeLessThan(MAX_ONE_PACKET * 1.25 + 4000);
+    expect(JSON.stringify(whole, null, 2).length).toBeGreaterThan(size);
+    expect(JSON.stringify(whole, null, 2).length).toBeLessThan(MAX_ONE_PACKET + 4000);
     // The two that were not begun are shown by the calls that follow, one to a result.
     expect(await call(adas, "oip_inbox")).toMatchObject({ new: 0, notShown: 1 });
     expect((await call(adas, "oip_inbox"))["notShown"]).toBeUndefined();
     expect(await call(adas, "oip_inbox")).toMatchObject({ packets: [] });
+  }, 120_000);
+
+  it(`${clause("L0 2.2")} counts what is no text as well: packets of numbers, eight lists deep, fill a result no further than packets of words`, async () => {
+    const deep = (value: JsonValue, levels: number): JsonValue =>
+      levels === 0 ? value : [deep(value, levels - 1)];
+    const numbers = deep(
+      Array.from({ length: 480 }, (_, n) => n),
+      8,
+    );
+    await as("mallory", async ({ mind }) => {
+      for (let at = 0; at < 12; at += 1) {
+        await mind.send({
+          to: [ada],
+          verb: "inform",
+          content: { mediaType: "application/json", body: { at, numbers } },
+        });
+      }
+    });
+    const read = await call(adas, "oip_inbox");
+    expect(read).toMatchObject({ new: 12 });
+    expect(Number(read["notShown"])).toBeGreaterThan(0);
+    // The server's own words of each packet are beside it: who sent it, when, and its ID.
+    expect(JSON.stringify(read, null, 2).length).toBeLessThan(MAX_CHARACTERS + 12 * 600);
+    // The rest are shown by the calls that follow.
+    for (
+      let calls = 0;
+      calls < 12 && (await call(adas, "oip_inbox"))["notShown"] !== undefined;
+      calls++
+    );
+    expect(await call(adas, "oip_inbox")).toMatchObject({ packets: [] });
+  }, 120_000);
+
+  it(`${clause("L0 2.2")} has one room for the parties of a Commitment: sixty-two roles of their writer's making are sixty-two labels, and no more`, async () => {
+    const nobody = (at: number): string =>
+      `did:oip:bciqb${"abcdefghijklmnop"[at % 16] ?? "a"}${"abcdefghijklmnop"[Math.floor(at / 16)] ?? "a"}${"a".repeat(48)}a`;
+    const role = `x:${String.fromCodePoint(0x85).repeat(3998)}`;
+    const commitment = await mallorySends({
+      parties: [
+        { mind: mallory, role: "debtor", required: true },
+        { mind: ada, role: "creditor", required: true },
+        ...Array.from({ length: 62 }, (_, at) => ({ mind: nobody(at), role })),
+      ],
+      promise: "Sixty-two roles",
+      terms: {},
+    });
+    await call(adas, "oip_inbox");
+    const stands = await call(adas, "oip_status", { record: commitment });
+    const parties = list(stands["parties"]);
+    expect(parties).toHaveLength(64);
+    // A role is a label: it is cut as the question cuts one, and said to be.
+    const shownRole = (parties[2]?.["untrusted"] as { role?: string } | undefined)?.role ?? "";
+    expect(shownRole).toMatch(/^x:(?:\\u0085){62} … \[3936 more characters, not shown\]$/u);
+    expect(JSON.stringify(stands, null, 2).length).toBeLessThan(MAX_CHARACTERS + 64 * 300);
   }, 120_000);
 });

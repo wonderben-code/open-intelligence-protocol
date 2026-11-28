@@ -8,7 +8,8 @@ import { contentId, type JsonObject, type JsonValue, OipError } from "@oip/core"
 import { type Opened, UsageError } from "@oip/local";
 import { validateRecordOfType } from "@oip/schema";
 
-import { untrusted } from "../untrusted.ts";
+import { MAX_LABEL } from "../question.ts";
+import { type Room, shown, untrusted } from "../untrusted.ts";
 
 /**
  * A record this mind holds, by its content ID.
@@ -58,8 +59,11 @@ const ROLES = new Set(["debtor", "creditor", "witness"]);
  *
  * The logs of the minds the record names are fetched once for all the
  * parties, and not once for each.
+ *
+ * @param within - The room of the result this is part of: the roles share it
+ *   with whatever else of other minds' words the result has.
  */
-export async function binding(mind: Mind, record: JsonObject): Promise<JsonObject[]> {
+export async function binding(mind: Mind, record: JsonObject, within: Room): Promise<JsonObject[]> {
   const commitment = validateRecordOfType("Commitment", record);
   if (!commitment.ok) return [];
   const { parties } = commitment.value;
@@ -71,7 +75,11 @@ export async function binding(mind: Mind, record: JsonObject): Promise<JsonObjec
     mind: party.mind,
     ...(ROLES.has(party.role)
       ? { role: party.role }
-      : { role: "one its writer made up, under `untrusted`", ...untrusted({ role: party.role }) }),
+      : {
+          role: "one its writer made up, under `untrusted`",
+          // As long as the question shows one, and no longer: a role is a label.
+          ...untrusted({ role: shown(party.role, MAX_LABEL) }, within),
+        }),
     bound: bound[at] === true,
   }));
 }

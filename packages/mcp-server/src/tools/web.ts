@@ -46,7 +46,7 @@ import {
   TIME,
   type Tool,
 } from "../tool.ts";
-import { NOTICE, untrusted } from "../untrusted.ts";
+import { NOTICE, room, untrusted } from "../untrusted.ts";
 import { binding, held, saying, share } from "./shared.ts";
 
 const SEND_TO = listOf(`Minds to send it to, sealed, once it is signed: each ${ADDRESS}.`, 64);
@@ -521,7 +521,7 @@ export const commit: Tool = {
             already: "the mind had signed it before this call",
             commitment: plan.id,
             status: (await statusOf(mind, plan.record)) ?? null,
-            parties: await binding(mind, plan.record),
+            parties: await binding(mind, plan.record, room()),
             notice: NOTICE,
           },
         };
@@ -592,18 +592,20 @@ export const commit: Tool = {
           ? await mind.cosign(plan.record)
           : await mind.commitment(plan.fields as unknown as Parameters<typeof mind.commitment>[0]);
       const signed = record as JsonObject;
+      // One room for the result: the parties' roles and what the Commitment says share it.
+      const within = room();
       return {
         result: {
           signed: true,
           confirmedBy: decided === "policy" ? "the user's policy" : "the user",
           commitment: contentId(signed),
           status: (await statusOf(mind, signed)) ?? null,
-          parties: await binding(mind, signed),
+          parties: await binding(mind, signed, within),
           // What the user's own call wrote is theirs. What another mind wrote, a whole
           // Commitment or the Offer one was made of, is another's words, signed or not.
           ...(plan.doing === "write" && plan.offer === undefined
             ? { says: saying(signed) }
-            : { notice: NOTICE, ...untrusted({ says: saying(signed) }) }),
+            : { notice: NOTICE, ...untrusted({ says: saying(signed) }, within) }),
           ...(await share(mind, signed, {
             publish: false,
             sendTo,

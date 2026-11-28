@@ -15,10 +15,12 @@
  * cut short with a note of how much is missing, and large structures end
  * with a note in place of what was left out.
  *
- * A copy has a budget of characters, counted as they are shown, with
- * every escape written out. One result shares one budget among all the
- * copies in it: a model's context is filled by the whole of a result, and
- * not by each text of it.
+ * A copy has a budget of characters, counted as they are written in the
+ * result: every text with its quotation marks and with what JSON escapes
+ * written out, every number, every name, and a place for each value, on a
+ * line of its own. One result shares one budget among all the copies in
+ * it: a model's context is filled by the whole of a result, and not by
+ * each text of it, and an empty text or a number fills it as well.
  */
 
 import type { JsonValue } from "@oip/core";
@@ -34,9 +36,19 @@ export const MAX_VALUES = 500;
 export const MAX_DEPTH = 16;
 /**
  * The most characters of other minds' data in one result, counted as they
- * are shown: after escaping, which makes six of one.
+ * are written there: after escaping, which makes six of one and then seven
+ * in JSON, and with the place each value takes.
  */
 export const MAX_CHARACTERS = 60_000;
+
+/** How deep under the top of a result a copy stands, more or less: in a list of the result's, and under `untrusted`. */
+const NESTED = 4;
+
+/** What a value takes of a result's text besides its own characters: a line of its own, indented, and a comma. */
+const placeAt = (depth: number): number => 2 * (depth + NESTED) + 2;
+
+/** What a text takes written as JSON: its quotation marks, and two characters for each that JSON escapes. */
+const written = (text: string): number => JSON.stringify(text).length;
 
 /** What is left of a result's room for other minds' data. A tool makes one for a result, and shares it. */
 export interface Room {
@@ -83,29 +95,52 @@ export function safe(value: unknown, within: Room = room()): JsonValue {
 
 const LEFT_OUT = "[more, not shown]";
 
-/** A text as it is given, within the room that is left: cut, with a note, where there is not room for all of it. */
-function fitted(text: string, most: number, left: { room: Room }): string {
+/**
+ * A text as it is given, within the room that is left: cut, with a note,
+ * where there is not room for all of it.
+ *
+ * @param depth - How deep in its copy the text stands: its place is counted with it.
+ */
+function fitted(text: string, most: number, left: { room: Room }, depth: number): string {
   const whole = shown(text, most);
-  if (whole.length <= left.room.characters) {
-    left.room.characters -= whole.length;
+  const takes = written(whole) + placeAt(depth);
+  if (takes <= left.room.characters) {
+    left.room.characters -= takes;
     return whole;
   }
-  // Cut where the room ends, and not through an escape: half of one would read as another text.
-  const kept = whole.slice(0, Math.max(0, left.room.characters)).replace(/\\u?[0-9a-f]{0,3}$/u, "");
+  // Cut where the room ends, counted as JSON writes each character.
+  const note = ` … ${LEFT_OUT}`;
+  const budget = left.room.characters - placeAt(depth) - written(note);
+  let kept = 0;
+  let used = 0;
+  for (const character of whole) {
+    used += written(character) - 2;
+    if (used > budget) break;
+    kept += character.length;
+  }
   left.room.characters = 0;
-  return `${kept} … ${LEFT_OUT}`;
+  // And not through an escape: half of one would read as another text.
+  return `${whole.slice(0, kept).replace(/\\u?[0-9a-f]{0,3}$/u, "")}${note}`;
 }
 
 function copy(value: unknown, depth: number, left: { values: number; room: Room }): JsonValue {
   left.values--;
   if (typeof value === "string") {
-    return left.room.characters <= 0 ? LEFT_OUT : fitted(value, MAX_TEXT, left);
+    return left.room.characters <= 0 ? LEFT_OUT : fitted(value, MAX_TEXT, left, depth);
   }
-  if (typeof value === "number") return Number.isFinite(value) ? value : null;
-  if (typeof value === "boolean" || value === null) return value;
-  if (typeof value === "bigint") return String(value);
-  if (typeof value !== "object") return null;
+  // What is no text is written too: a number by its digits, and each on a line of its own.
+  const plain = <T extends number | boolean | string | null>(given: T): T => {
+    left.room.characters -=
+      (typeof given === "string" ? written(given) : String(given).length) + placeAt(depth);
+    return given;
+  };
+  if (typeof value === "number") return plain(Number.isFinite(value) ? value : null);
+  if (typeof value === "boolean" || value === null) return plain(value);
+  if (typeof value === "bigint") return plain(String(value));
+  if (typeof value !== "object") return plain(null);
   if (depth >= MAX_DEPTH) return LEFT_OUT;
+  // Its brackets, and the line the second of them is on.
+  left.room.characters -= 2 + placeAt(depth);
   if (Array.isArray(value)) {
     const items: JsonValue[] = [];
     for (const item of value as readonly unknown[]) {
@@ -125,7 +160,7 @@ function copy(value: unknown, depth: number, left: { values: number; room: Room 
     }
     // A name is another's word as much as a value is. Two names that are cut to the same
     // are told apart by nothing here: the first is kept.
-    const key = fitted(name, MAX_NAME, left);
+    const key = fitted(name, MAX_NAME, left, depth + 1);
     if (Object.hasOwn(members, key)) continue;
     // Defined, and not assigned: a member named `__proto__` is a member like another, and
     // assigning to that name would make the stranger's value the copy's prototype.

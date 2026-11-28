@@ -10,7 +10,7 @@ import type { CapabilityQuery } from "@oip/schema";
 
 import { count, only, recordId, text, texts } from "../given.ts";
 import { countOf, listOf, objectOf, RECORD, textOf, type Tool } from "../tool.ts";
-import { NOTICE, safe, untrusted } from "../untrusted.ts";
+import { NOTICE, room, safe, untrusted } from "../untrusted.ts";
 import { binding, held, saying } from "./shared.ts";
 
 export const whoami: Tool = {
@@ -164,6 +164,8 @@ export const find: Tool = {
         records.add(record, seen);
       }
       const unanswered = finding.sources.filter(({ results }) => results === undefined);
+      // One room for the result: what the first records found take, the later ones have not.
+      const within = room();
       return {
         result: {
           notice: NOTICE,
@@ -172,7 +174,7 @@ export const find: Tool = {
             record: found.id,
             type: found.record.type,
             current: found.current,
-            ...untrusted(foundSays(found)),
+            ...untrusted(foundSays(found), within),
           })),
           indexersAsked: finding.sources.length,
           indexersThatAnswered: finding.sources.length - unanswered.length,
@@ -220,7 +222,7 @@ export const status: Tool = {
       const { mind } = opened;
       const record = held(opened, id, "the record");
       const stands = await statusOf(mind, record);
-      const parties = await binding(mind, record);
+      const parties = await binding(mind, record, room());
       const { type, author } = record;
       return {
         result: {

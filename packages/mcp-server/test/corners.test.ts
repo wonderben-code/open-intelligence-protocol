@@ -15,6 +15,8 @@ import { Home, lockOf, optionsOf } from "@oip/local";
 import { clause } from "@oip/testkit";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { MAX_CHARACTERS } from "../src/untrusted.ts";
+
 import { NOTICE, type Work } from "../src/index.ts";
 import { besides } from "../src/tools/packets.ts";
 import { room } from "../src/untrusted.ts";
@@ -78,6 +80,39 @@ describe("where a service is out of reach", () => {
     expect(list(found["found"]).map((one) => one["record"])).toContain(offered["offer"]);
     expect(found).not.toHaveProperty("refused");
   });
+
+  it(`${clause("L0 2.2")} oip_find has one room for all it found: six long Offers are not six results' worth of a stranger's words`, async () => {
+    const opened = await place.mind("bob");
+    try {
+      for (let at = 0; at < 6; at += 1) {
+        const offer = await opened.mind.offer({
+          provides: `A thesis read for its commas, ${String(at)}`,
+          terms: {
+            summary: "At length.",
+            conditions: Array.from({ length: 14 }, (_, n) => `${String(n)} `.padEnd(4000, "x")),
+          },
+        });
+        await opened.mind.publishRecord(offer);
+      }
+    } finally {
+      opened.mind.close();
+    }
+    const found = await call(adas, "oip_find", {
+      want: "thesis commas",
+      kinds: ["offer"],
+      limit: 100,
+    });
+    const offers = list(found["found"]).filter(
+      (one) => one["mind"] === bob && one["type"] === "Offer",
+    );
+    expect(offers.length).toBeGreaterThanOrEqual(6);
+    // The first is given whole. The room ends in one of those after it, and the rest are
+    // named, with none of their words.
+    expect(JSON.stringify(under(offers[0]))).not.toContain("[more, not shown]");
+    expect(JSON.stringify(under(offers.at(-1)))).toContain("[more, not shown]");
+    expect(JSON.stringify(under(offers.at(-1))).length).toBeLessThan(200);
+    expect(JSON.stringify(found, null, 2).length).toBeLessThan(MAX_CHARACTERS + 4000);
+  }, 60_000);
 
   it("a record that was signed is told of, with what did not follow its signing", async () => {
     // No host takes it: it is signed, and not published.

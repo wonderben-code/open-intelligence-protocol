@@ -101,7 +101,7 @@ A record is named by its content ID (`bciq…`): one the mind signed, one `oip_i
 
 ### What a result looks like
 
-A result is JSON, as text for the model and as structured content for a program. What the server verified is at the top. What another party said is under `untrusted`, where control characters and characters that hide or reorder text are written as escapes, and long texts are cut. One result has room for 60,000 characters of other parties' words, counted as they are shown:
+A result is JSON, as text for the model and as structured content for a program. What the server verified is at the top. What another party said is under `untrusted`, where control characters and characters that hide or reorder text are written as escapes, and long texts are cut. One result has room for 60,000 characters of other parties' words, counted as they are written in it: each text with its quotation marks and escapes, each number, each name, and a place for every value. Everything in a result shares that room: the packets of a reading, the records a search found, the roles of a Commitment's parties. A result looks like this:
 
 ```json
 {

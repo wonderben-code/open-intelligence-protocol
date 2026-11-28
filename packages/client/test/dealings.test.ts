@@ -1092,7 +1092,7 @@ describe(`${clause("L1 11.5")} a verifier that looks before it acts`, () => {
     expect(await agent.delegationsStand(offered)).toBe(false);
   });
 
-  it("gives a reading up where its caller's time is spent, before the next record is fetched", async () => {
+  it("gives a reading up where its caller's time is spent, before the next page of a feed is asked for and before the next record is fetched", async () => {
     const { amina, assistant, agent } = await cast();
     const sending = await amina.delegate({
       delegate: assistant.address,
@@ -1106,11 +1106,24 @@ describe(`${clause("L1 11.5")} a verifier that looks before it acts`, () => {
       { author: amina.address, want: "A lease translated." },
       { chain: [sending] },
     );
-    const before = world.asked.filter((line) => line.includes("/obj/")).length;
+    const asked = (what: string): number =>
+      world.asked.filter((line) => line.includes(what)).length;
+    const before = [asked("/feed"), asked("/obj/")];
     expect(await refusal(() => agent.holdRevocations(wanted, { spent: () => true }))).toBe(
       "transport: timeout",
     );
-    expect(world.asked.filter((line) => line.includes("/obj/")).length).toBe(before);
+    // The time is the reading's whole: a home chooses how many pages its feed is.
+    expect([asked("/feed"), asked("/obj/")]).toStrictEqual(before);
+    // Spent once the feed is read: the Revocation it lists is not fetched.
+    let pages = 0;
+    const afterTheFeed = (): boolean => {
+      pages += 1;
+      return pages > 1;
+    };
+    expect(await refusal(() => agent.holdRevocations(wanted, { spent: afterTheFeed }))).toBe(
+      "transport: timeout",
+    );
+    expect([asked("/feed"), asked("/obj/")]).toStrictEqual([(before[0] ?? 0) + 1, before[1]]);
     expect(await agent.holdRevocations(wanted, { spent: () => false })).toBe(1);
   });
 

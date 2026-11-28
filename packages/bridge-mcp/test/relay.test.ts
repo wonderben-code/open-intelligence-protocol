@@ -21,7 +21,7 @@ import {
 } from "@oip/core";
 import { fileNameOf, keepRecords, openMind, Store, UsageError } from "@oip/local";
 import { clause } from "@oip/testkit";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   CREDENTIALS_FILE,
@@ -1262,6 +1262,110 @@ describe("a Commitment the bridged mind entered into", () => {
     expect(parts[1]?.body).toStrictEqual(receipt);
     const { feed } = await place.reader().feed(bridged);
     expect(feed.entries.filter(({ entry }) => entry.object === contentId(receipt))).toHaveLength(1);
+  });
+
+  it(`${clause("L0 1.4")} writes down what a tool returned before it signs: a pass that stops between the Receipt and the answer brings that Receipt, and says nothing of not knowing`, async () => {
+    const { ref } = await entered("The server echoes for Amina, and the pass stops.");
+    const id = await call(
+      "amina",
+      "echo",
+      { text: "Returned once." },
+      { context: { refs: [ref] } },
+    );
+    const calls = new Store<JsonObject>(join(directory, "calls"));
+    // The answer cannot be written down, once: a full disk, or a process that is killed there.
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- it is called with its store, below
+    const put = Store.prototype.put;
+    let stopped = 0;
+    const failing = vi.spyOn(Store.prototype, "put").mockImplementation(function (
+      this: Store<unknown>,
+      key: string,
+      value: unknown,
+    ) {
+      if (stopped === 0 && (value as { state?: string }).state === "answered") {
+        stopped += 1;
+        throw new Error("no space left on device");
+      }
+      put.call(this, key, value);
+    });
+    let first;
+    try {
+      first = await relay();
+    } finally {
+      failing.mockRestore();
+    }
+    expect(stopped).toBe(1);
+    expect(first.receipts).toStrictEqual([]);
+    expect(first.failed).toMatchObject([{ packet: id }]);
+    // What is written of the call says that the tool returned, and what.
+    const body = { content: [{ type: "text", text: "Returned once." }] };
+    expect(calls.get(id)).toStrictEqual({
+      state: "returned",
+      tool: "echo",
+      body,
+      failed: false,
+      commitment: ref,
+    });
+    const signed = async (): Promise<JsonObject[]> => {
+      const its = await openMind({ edges: place.machine(), dir: directory });
+      try {
+        return (its.mind.records() as unknown as JsonObject[]).filter(
+          (record) =>
+            record["type"] === "Receipt" &&
+            JSON.stringify(record["evidence"] ?? null).includes(`${amina}/${id}`),
+        );
+      } finally {
+        its.mind.close();
+      }
+    };
+    const [receipt] = await signed();
+    expect(receipt).toBeDefined();
+
+    // The next pass does not call the tool, signs no second Receipt, and brings the first.
+    const made = tools.calls.length;
+    const did = await relay();
+    expect(tools.calls).toHaveLength(made);
+    expect(did.receipts).toStrictEqual([{ id: contentId(receipt ?? {}), about: ref }]);
+    expect(await signed()).toStrictEqual([receipt]);
+    const brought = await answer("amina");
+    expect(brought.verb).toBe("deliver");
+    const { parts } = brought.content as { parts: { body: unknown }[] };
+    expect(parts[0]?.body).toStrictEqual(body);
+    expect(parts[1]?.body).toStrictEqual(receipt);
+  });
+
+  it("makes the answer of what was written down where a pass stopped before it signed: the tool is not called again", async () => {
+    const { ref } = await entered("The server echoes for Amina, and the pass stops sooner.");
+    const id = await call("amina", "echo", { text: "Never sent." }, { context: { refs: [ref] } });
+    // As a pass leaves it that stopped once the tool had returned: what it returned, and no more.
+    const body = { content: [{ type: "text", text: "Written down." }] };
+    new Store<unknown>(join(directory, "calls")).put(id, {
+      state: "returned",
+      tool: "echo",
+      body,
+      failed: false,
+      commitment: ref,
+    });
+    const made = tools.calls.length;
+    const did = await relay();
+    expect(tools.calls).toHaveLength(made);
+    expect(did.receipts).toMatchObject([{ about: ref }]);
+    const { parts } = (await answer("amina")).content as { parts: { body: JsonObject }[] };
+    expect(parts[0]?.body).toStrictEqual(body);
+    expect(parts[1]?.body).toMatchObject({ type: "Receipt", outcome: "progress", about: ref });
+    expect(contentId(parts[1]?.body ?? {})).toBe(did.receipts[0]?.id);
+    // A result the server marked as an error is answered as one, with no Receipt.
+    const failed = await call("amina", "echo", { text: "x" }, { context: { refs: [ref] } });
+    new Store<unknown>(join(directory, "calls")).put(failed, {
+      state: "returned",
+      tool: "echo",
+      body: { isError: true, content: [] },
+      failed: true,
+      commitment: ref,
+    });
+    expect((await relay()).receipts).toStrictEqual([]);
+    expect(await answer("amina")).toMatchObject({ verb: "error" });
+    expect(tools.calls).toHaveLength(made);
   });
 });
 

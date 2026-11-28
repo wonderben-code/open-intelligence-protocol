@@ -31,3 +31,4 @@ What the independent review of the gateway changed ([ADR-0034](../docs/adr/0034-
 - `credentials.json` has `notSecret` (`NOT_SECRET`) for what a server needs and nobody need keep. It is sent the same way and is not searched for.
 - A number in JSON text that a double reads otherwise is no call (Layer 0, 2.1; OEP-0006, item 9).
 - Under `serve`, each server has a turn of its own. A bridged mind brings an answer to three endpoints of a requester at most, for twelve seconds (`DELIVERY`), and tries what no endpoint took last in a pass.
+- What a tool returned is written down before a Receipt is signed of it. A pass that stopped between the Receipt and the answer told the requester that nobody knew whether the tool ran, while the mind held its own Receipt of the result. The next pass now makes the answer of what was written down, and brings the Receipt that was signed: one for a call.

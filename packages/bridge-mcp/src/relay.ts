@@ -123,6 +123,22 @@ type Call =
       readonly state: "calling";
     }
   | {
+      /**
+       * The tool returned, and what it returned is written down. The answer
+       * is made of this, by the pass that wrote it or by the next. A pass
+       * that stops once the Receipt is signed leaves no pass to say that the
+       * gateway does not know whether the tool ran.
+       */
+      readonly state: "returned";
+      readonly tool: string;
+      /** The result, as a packet carries it. */
+      readonly body: Part["body"];
+      /** Whether the server marked the result as an error. */
+      readonly failed: boolean;
+      /** The Commitment the call was made under, if it was made under one. */
+      readonly commitment?: string;
+    }
+  | {
       /** The request has its answer. It is sent, and sent again by a pass that finds it here. */
       readonly state: "answered";
       readonly verb: "deliver" | "error" | "decline";
@@ -377,6 +393,12 @@ export class Relay {
       await this.#finish(kept, before, false);
       return;
     }
+    if (before?.state === "returned") {
+      // A pass stopped once the tool had returned. The tool is not called again: the answer
+      // is made of what was written down, with the Receipt that pass signed if it signed one.
+      await this.#answer(kept, await this.#settle(kept, before));
+      return;
+    }
     // Something is written of the request that cannot be read: it may be that its tool was
     // being called. "Not read" is not taken for "not there", and the tool is not called.
     if (before?.state === "calling" || (before === undefined && this.#calls.has(id))) {
@@ -460,11 +482,11 @@ export class Relay {
     }
     // The tool ran. Whatever goes wrong from here, the requester is told so, and no pass
     // finds `calling` and says that the gateway stopped.
-    let answered: Extract<Call, { state: "answered" }>;
+    let returned: Extract<Call, { state: "answered" | "returned" }>;
     try {
-      answered = await this.#answerOf(kept, asked.tool, result, commitment);
+      returned = this.#returned(asked.tool, result, commitment);
     } catch (error) {
-      answered = {
+      returned = {
         state: "answered",
         verb: "error",
         content: [
@@ -476,7 +498,14 @@ export class Relay {
         ],
       };
     }
-    await this.#answer(kept, answered);
+    if (returned.state === "answered") {
+      await this.#answer(kept, returned);
+      return;
+    }
+    // Written down before anything is signed of it: what stops the pass from here on is found
+    // by the next as "the tool returned this", and not as "the tool was being called".
+    this.#calls.put(id, returned);
+    await this.#answer(kept, await this.#settle(kept, returned));
   }
 
   /** Whether a request that waits has waited as long as it may. */
@@ -489,13 +518,17 @@ export class Relay {
     return since !== undefined && now - since > BigInt(MAX_WAITING_SECONDS) * SECOND;
   }
 
-  /** What a request is answered with, of the result its tool returned. */
-  async #answerOf(
-    kept: KeptPacket,
+  /**
+   * What is written down of a result its tool returned: the result as a
+   * packet carries it, or the answer where no packet carries it.
+   *
+   * @throws Unsayable for a result JSON cannot say.
+   */
+  #returned(
     tool: string,
     result: unknown,
     commitment: string | undefined,
-  ): Promise<Extract<Call, { state: "answered" }>> {
+  ): Extract<Call, { state: "answered" | "returned" }> {
     const body = carriedJson(result);
     if (repeatsSecret(result, this.#secrets)) {
       return {
@@ -522,8 +555,39 @@ export class Relay {
     }
     // Layer 0, 2.1: a result the server marks as an error is returned as one, and says so.
     const failed = isObject(result) && result["isError"] === true;
+    return {
+      state: "returned",
+      tool,
+      body,
+      failed,
+      ...(commitment === undefined ? {} : { commitment }),
+    };
+  }
+
+  /**
+   * The answer to a request whose tool returned, with a Receipt where the
+   * call was made under a Commitment. One Receipt is signed for a call: a
+   * pass that finds the Receipt of an earlier pass among the mind's records
+   * brings that one.
+   */
+  async #settle(
+    kept: KeptPacket,
+    { tool, body, failed, commitment }: Extract<Call, { state: "returned" }>,
+  ): Promise<Extract<Call, { state: "answered" }>> {
+    // The request the result answers: what the Receipt's evidence names.
+    const request = formatRecordRef(kept.from, kept.id);
     let receipt: JsonObject | undefined;
     if (!failed && commitment !== undefined) {
+      receipt = (this.#mind.records() as unknown as JsonObject[]).find(
+        (record) =>
+          record["type"] === "Receipt" &&
+          record["author"] === this.#mind.address &&
+          record["about"] === commitment &&
+          Array.isArray(record["evidence"]) &&
+          record["evidence"].some((item) => isObject(item) && item["ref"] === request),
+      );
+    }
+    if (!failed && commitment !== undefined && receipt === undefined) {
       // Layer 0, 1.4: what the gateway observed, and no more. It saw a result. Whether the
       // result keeps the promise is not the gateway's to say, so the outcome is `progress`,
       // which changes how no Commitment stands (Layer 2, 8.3). The tool's name is the
@@ -538,7 +602,7 @@ export class Relay {
           {
             kind: "hash",
             // The request the result answers. The digest is of the result's body.
-            ref: formatRecordRef(kept.from, kept.id),
+            ref: request,
             digest: digestOf(body),
             mediaType: "application/json",
             note: "The digest is of the body returned for the request that `ref` names.",

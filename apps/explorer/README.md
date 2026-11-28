@@ -66,6 +66,7 @@ A test walks the site in Chromium and reads the list of every origin the page as
 
 - **Services are HTTPS origins.** The page asks nothing over plain HTTP.
 - **A status is worked out from what was read.** The page judges a Commitment by the feed in front of it. A Receipt on a feed that was not read is not counted, and the page says so.
+- **A feed does not verify across a change of key.** A signature counts from when this browser first sees it, and a key the mind has since given up signs nothing that counts then (core 9.3). So the entries a mind published before it changed its key have no place in its feed for a reader that comes after, and neither has anything that follows them. The page says how many entries a home served that it could not place, and does not list them. How a feed stays readable across a change of key is a question for the specification.
 - **Checkpoints are not fetched.** No service serves a mind's checkpoints yet. The page shows what one must say, to compare with one from elsewhere.
 - **A profile is the mind's own word.** The page shows that a mind calls itself "Lexis Ltd", not that it is the firm. Verified aliases (Layer 0, Section 4) are not shown yet.
 - **Whoever serves the site serves the verifier.** If that matters, build it yourself and serve it from your own machine (`pnpm --filter @oip/explorer preview`). Opened as a file from a disk the page is blank: a browser refuses a script that has no origin.

@@ -48,6 +48,9 @@ export function toldOf(view: FeedView): string {
     view.equivocation > 0
       ? `${String(view.equivocation)} entries stand at one place of the feed, and it is verified no further.`
       : "";
+  if (total === 0 && twice === "" && view.unplaced > 0) {
+    return "No entry of the feed could be verified here.";
+  }
   if (total === 0) return twice === "" ? "The feed is empty." : twice;
   return `${String(view.read)} of ${String(total)} ${total === 1 ? "entry" : "entries"} read.${twice === "" ? "" : ` ${twice}`}`;
 }
@@ -194,7 +197,7 @@ export function Entries({
   const total = view.entries.length;
   return (
     <>
-      {total === 0 && view.equivocation === 0 && view.refused === 0 ? (
+      {total === 0 && view.equivocation === 0 && view.refused === 0 && view.unplaced === 0 ? (
         <p>The feed is empty: this mind has published nothing.</p>
       ) : (
         <>
@@ -212,6 +215,17 @@ export function Entries({
               {String(view.equivocation)} entries that the mind signed stand at place{" "}
               {String(total)} of its feed, where one belongs. Nothing in them tells which the mind
               stands by: the feed is verified up to the entry before them, and no further.
+            </p>
+          )}
+          {view.unplaced > 0 && (
+            <p className="failed">
+              {view.unplaced === 1
+                ? "1 entry that a home served in this mind's name has no place in the feed as it is verified here, and is not listed."
+                : `${String(view.unplaced)} entries that a home served in this mind's name have no place in the feed as it is verified here, and are not listed.`}{" "}
+              A signature counts from when this browser first sees it, and a key the mind has since
+              given up signs nothing that counts then. What follows such an entry has no place
+              either. A mind that has changed its key leaves its feed so to a reader that comes
+              after, until it signs its entries anew.
             </p>
           )}
           {view.refused > 0 && (

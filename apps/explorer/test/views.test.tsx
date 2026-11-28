@@ -462,6 +462,7 @@ const feed: FeedView = {
   covering: { size: 5, head: id("y"), root: id("z") },
   equivocation: 0,
   refused: 0,
+  unplaced: 0,
   sources: [
     { home: "https://home.one.example" },
     { home: "https://home.two.example", failure: `no feed\u202E` },
@@ -520,6 +521,26 @@ describe("a feed that was read, as its page lays it out", () => {
       "1 of 1 entry read.",
     );
     expect(toldOf({ ...first, equivocation: 0 })).toBe("The feed is empty.");
+  });
+
+  it("says that entries a home served have no place in the feed as verified, and does not call such a feed empty", () => {
+    expect(text).not.toContain("no place in the feed");
+    const beside = textOf(<Entries view={{ ...feed, unplaced: 2 }} fed={new Set()} />);
+    expect(beside).toContain(
+      "in the chain." +
+        "2 entries that a home served in this mind's name have no place in the feed as it is verified here, and are not listed. " +
+        "A signature counts from when this browser first sees it, and a key the mind has since given up signs nothing that counts then.",
+    );
+    // A mind that changed its key before this browser first read its feed: nothing of the feed
+    // verifies, and the page says that, and not that the mind has published nothing.
+    const { covering: _, ...none } = { ...feed, entries: [], read: 0, unplaced: 1 };
+    const said = textOf(<Entries view={none} fed={new Set()} />);
+    expect(said).toContain(
+      "No entry of this feed is verified." +
+        "1 entry that a home served in this mind's name has no place in the feed as it is verified here, and is not listed.",
+    );
+    expect(said).not.toContain("The feed is empty");
+    expect(toldOf(none)).toBe("No entry of the feed could be verified here.");
   });
 
   it("says what a checkpoint over the feed must say: how many entries, the last of them, and the Merkle root, each in its place", () => {

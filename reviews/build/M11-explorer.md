@@ -59,7 +59,7 @@ This file records every finding and what was done about it. Nothing was waived: 
 
 32 of the review's 42 faults survived the tests the milestone had. They were planted again once the fixes were in, each as the code now has it, with others of the same kind beside them: 52 in the components, 9 in the modules that make a view, 17 in a browser. All are killed but two that change nothing: a failure's message read from one member or another that hold the same text.
 
-Planting them found one thing more, which no finding of the review named. A feed with two valid entries at one place is verified up to the entry before them, and no further (Layer 1, 10.3). The page said "N more stand at a place the feed had filled already", and called a feed whose first place has two entries empty. It now says how many stand at which place, that nothing tells which the mind stands by, and that the feed is verified no further.
+Planting them found one thing more, which no finding of the review named. A feed with two valid entries at one place is verified up to the entry before them, and no further (Layer 1, 10.3). The page said "N more stand at a place the feed had filled already", and called a feed whose first place has two entries empty. It now says how many stand at which place, that nothing tells which the mind stands by, and that the feed is verified no further. The same was so of a feed whose entries a key since given up signed, which a reader that comes after cannot verify: the page called it empty, and now says how many entries a home served that it could not place.
 
 ## What the review did not reach
 

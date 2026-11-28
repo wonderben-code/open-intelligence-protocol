@@ -75,6 +75,7 @@ describe("a feed, as a page shows it", () => {
       author: told.cast["amina"],
       equivocation: 0,
       refused: 0,
+      unplaced: 0,
       read: 3,
     });
     expect(
@@ -278,6 +279,8 @@ describe("a feed with more in it than its chain", () => {
     const one = await twice.mind.sign(entry(1, second, first));
     const two = await twice.mind.sign(entry(1, third, first));
     const stray = await other.mind.sign({ ...entry(0, intent), author: other.mind.address });
+    // And an entry in the mind's name that another mind signed: well formed, and no entry of its.
+    const forged = await other.mind.sign(entry(7, third, first));
     const id = address.slice("did:oip:".length);
     const served = (entries: readonly object[]): PageClient =>
       pageClient(stage, {}, [], (url) => {
@@ -287,13 +290,14 @@ describe("a feed with more in it than its chain", () => {
         }
         return intents.find((record) => url.pathname.endsWith(`/obj/${contentId(record)}`));
       });
-    const page = served([first, one, two, stray]);
+    const page = served([first, one, two, stray, forged]);
     const view = await reading(page, () => readFeed(page.lookup, page.reader, address));
     expect(
       view.entries.map(({ id: entryId, type, status }) => [entryId, type, status]),
     ).toStrictEqual([[contentId(first), "Intent", "open"]]);
     expect(view.equivocation).toBe(2);
     expect(view.refused).toBe(1);
+    expect(view.unplaced).toBe(1);
     // What a checkpoint must say is said of the one entry that is verified.
     expect(view.covering).toStrictEqual({
       size: 1,
@@ -303,7 +307,13 @@ describe("a feed with more in it than its chain", () => {
     // Two at the first place: no entry of the feed is verified, which is not an empty feed.
     const none = served([first, await twice.mind.sign(entry(0, second))]);
     const nothing = await reading(none, () => readFeed(none.lookup, none.reader, address));
-    expect(nothing).toMatchObject({ entries: [], read: 0, equivocation: 2, refused: 0 });
+    expect(nothing).toMatchObject({
+      entries: [],
+      read: 0,
+      equivocation: 2,
+      refused: 0,
+      unplaced: 0,
+    });
     expect(nothing.covering).toBeUndefined();
   });
 });

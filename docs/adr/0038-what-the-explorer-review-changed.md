@@ -32,6 +32,8 @@ An independent review reproduced five breaks of that promise in the built site. 
 
 10. **The pages that show something are held by axe.** Lighthouse scores the two pages a reader meets before choosing a service. The walk runs `axe-core` on every page it shows, in both colour schemes, and on a mind's page with its feed at the width of a phone. `axe-core` is a development dependency of the Explorer, pinned to the version Lighthouse brings, so the lockfile gains no package. It is the engine Lighthouse itself runs for accessibility, is licensed under MPL-2.0, and is in nothing that is shipped. The test runs it in the page as a debugger would: the page's policy would not let the site load it.
 
+11. **A feed that does not verify whole is not called empty.** The page says how many entries stand at one place, where there are two, and that the feed is verified no further (Layer 1, 10.3). It says how many entries a home served that have no place in the feed as verified, which is what a reader meets after a mind has changed its key (core 9.3). It lists neither, and takes nothing on their word.
+
 ## Consequences
 
 - A listing can be shorter than what an indexer named: a profile that the chosen services cannot verify is left out, and the page says so.

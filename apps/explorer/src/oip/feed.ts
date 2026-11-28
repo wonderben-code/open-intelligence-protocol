@@ -88,6 +88,16 @@ export interface FeedView {
   readonly equivocation: number;
   /** How many of the values the homes served are no entry of this feed. */
   readonly refused: number;
+  /**
+   * How many well-formed entries the homes served in the mind's name that
+   * have no place in the feed as verified, and are none of the two at one
+   * place. No signature of the mind's counts for such an entry as this
+   * browser first sees it, or it follows one of which that is so: a
+   * signature counts from when it is first seen, and a key the mind has
+   * since given up signs nothing that counts then (core 9.3). They are not
+   * listed, and nothing is taken on their word.
+   */
+  readonly unplaced: number;
   /** What each home answered. */
   readonly sources: readonly { readonly home: string; readonly failure?: string }[];
 }
@@ -127,6 +137,7 @@ export async function openFeed(lookup: Lookup, mind: string): Promise<FeedView> 
       : { covering: { size: feed.entries.length, head, root } }),
     equivocation: feed.equivocation.length,
     refused: feed.refused.length,
+    unplaced: feed.unplaced.length,
     sources: sources.map(({ home, failure }) => ({
       home,
       ...(failure === undefined ? {} : { failure }),

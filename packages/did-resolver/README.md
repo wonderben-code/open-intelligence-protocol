@@ -67,6 +67,8 @@ The document is the one Layer 1, 5.2 defines, in the JSON representation of DID 
 | The mind has retired                                         | Its document, with `deactivated: true`, whichever of its versions is asked for |
 | The DID URL has `?versionId=<version>`                       | The document of the log up to that event, with its keys named by the version   |
 | The DID URL has `?versionTime=<time>`                        | `error: "invalidDidUrl"`: a version is named by its identifier, and by no time |
+| The DID URL has `versionId` more than once                   | `error: "invalidDidUrl"`: one version is asked for, or none                    |
+| Parameters in the name and in the query of the request       | They are one list: none is dropped                                             |
 | The mind is duplicitous for the resolvers asked              | The document of the state before its branches part, with `duplicitous: true`   |
 | No resolver holds the mind                                   | `error: "notFound"`                                                            |
 | The name is no DID, or no `did:oip` address                  | `error: "invalidDid"`                                                          |

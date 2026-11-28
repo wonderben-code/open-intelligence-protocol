@@ -329,19 +329,28 @@ describe.concurrent("a resolver with a fault fails the checks that the fault bre
         // stream cut before it began would tell another fault than this one.
         const reader = response.body?.getReader();
         const chunks: Uint8Array[] = [];
-        for (;;) {
+        /** What comes next, or `undefined` if nothing comes for a moment. */
+        const next = async (): Promise<{ done: boolean; value?: unknown } | undefined> => {
           const read = reader?.read();
-          const chunk =
-            chunks.length === 0
-              ? await read
-              : await Promise.race([
-                  read,
-                  new Promise<undefined>((resolve) => {
-                    setTimeout(() => {
-                      resolve(undefined);
-                    }, 150);
-                  }),
-                ]);
+          if (chunks.length === 0) return read;
+          let came: { done: boolean; value?: unknown } | undefined;
+          void read?.then((chunk) => {
+            came = chunk;
+          });
+          const moment = Date.now() + 250;
+          while (came === undefined && Date.now() < moment) {
+            await new Promise((resolve) => setTimeout(resolve, 10));
+          }
+          // A machine that stood still for that moment has what came in it still to read: the
+          // clock ran, and the loop did not. Nothing is taken for silence until the loop has
+          // had its turns to bring what is there already.
+          for (let turn = 0; turn < 20 && came === undefined; turn++) {
+            await new Promise((resolve) => setImmediate(resolve));
+          }
+          return came;
+        };
+        for (;;) {
+          const chunk = await next();
           if (chunk === undefined || chunk.done) break;
           chunks.push(chunk.value as Uint8Array);
         }

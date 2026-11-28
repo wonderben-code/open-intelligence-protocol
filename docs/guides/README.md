@@ -20,4 +20,6 @@ Where a guide gives commands to type, [`scripts/check-guides.ts`](../../scripts/
 - `<!-- guide: fails -->` before a block whose last command is to end with something other than 0, as a verification that says no;
 - `<!-- guide: expect "text" -->` after either, for what that block prints.
 
+The [`did:oip` method](../did-method.md) describes a mind's address as a DID method, in the form the W3C registry asks for, for implementers of DID tooling.
+
 Each package has a README of its own, with a reference of what it exports. The decisions behind the design are in [docs/adr](../adr/README.md), and what each part defends against is in [docs/threat-models](../threat-models/README.md).

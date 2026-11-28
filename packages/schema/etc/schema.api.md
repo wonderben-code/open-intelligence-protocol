@@ -335,8 +335,6 @@ export type Controller = Static<typeof Controller>;
 // @public
 export const CUT_SHORT = "this could not be judged: the call stack was too nearly spent, or the process is in no state to serialise anything. Ask again";
 
-// Warning: (ae-forgotten-export) The symbol "Refusal" needs to be exported by the entry point index.d.ts
-//
 // @public
 export function cutShort(): Refusal;
 
@@ -1251,6 +1249,11 @@ export interface ReferencedContent {
     mediaType: string;
     ref: string;
 }
+
+// @public
+export type Refusal = Extract<Validation<never>, {
+    readonly ok: false;
+}>;
 
 // @public
 export const RESERVED_RECORD_TYPES: readonly ["Merge"];

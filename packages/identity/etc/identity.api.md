@@ -310,11 +310,15 @@ export interface ReadingOptions {
 }
 
 // @public
+export type Rejection = Extract<Validation<never>, {
+    readonly ok: false;
+}>;
+
+// @public
 export function removalTime(log: VerifiedLog, position: number, key: string, set: "keys" | "invocation"): Instant | undefined;
 
 // @public
 export interface Replayed {
-    // Warning: (ae-forgotten-export) The symbol "Rejection" needs to be exported by the entry point index.d.ts
     readonly failure: Rejection | undefined;
     readonly log: VerifiedLog | undefined;
     readonly undecided: boolean;

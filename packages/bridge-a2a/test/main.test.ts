@@ -5,7 +5,7 @@
 
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, createServer as createTcpServer } from "node:net";
 import { join } from "node:path";
 
 import { canonicalBytes } from "@oip/core";
@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { type Host, main, type Reach, type Serving } from "../src/index.ts";
 import { ALLOW_VARIABLE, guarded, HOLD_FILE, machineOf } from "../src/main.ts";
-import { cardOf, Place, served } from "./harness.ts";
+import { cardOf, PASSPHRASE, Place, served } from "./harness.ts";
 
 const LEXIS = "https://lexis.example";
 const SIGNED = "https://signed.example";
@@ -754,6 +754,58 @@ describe("what the program asks of the network by itself", () => {
       await new Promise((resolve) => local.close(resolve));
     }
   });
+
+  it("gives its minds that guard where nobody gives it a machine: a requester whose record says it is reached at a port of this machine is sent nothing there", async () => {
+    // A port of this machine that counts who connects to it.
+    let connections = 0;
+    const inside = createTcpServer((socket) => {
+      connections += 1;
+      socket.destroy();
+    });
+    await new Promise<void>((resolve) => inside.listen(0, "127.0.0.1", resolve));
+    const { port } = inside.address() as AddressInfo;
+    const ran = host();
+    let serving: Serving | undefined;
+    try {
+      // A requester whose own record names that port as where it takes packets.
+      const insider = await place.make("insider", { kind: "agent" });
+      const bridged = (await run("agents")).out.split("\n").find((line) => line.startsWith(LEXIS));
+      const opened = await place.mind("insider");
+      try {
+        await opened.mind.publishLocation({
+          endpoints: [
+            { binding: "https", url: `https://127.0.0.1:${String(port)}/taken`, priority: 0 },
+          ],
+        });
+        await opened.mind.send({
+          to: [bridged?.split("  ")[1] ?? ""],
+          verb: "request",
+          content: { mediaType: "text/plain", body: "Translate the lease, and tell me inside." },
+        });
+      } finally {
+        opened.mind.close();
+      }
+      // The program as it is started: with the agents of the tests, and no machine but its own.
+      const { get, ask } = reach();
+      const code = await main(
+        ["--dir", join(place.root, "gateway"), "serve", "--every", "1"],
+        { ...ran.process, env: { OIP_PASSPHRASE: PASSPHRASE } },
+        { get, ask },
+      );
+      if (typeof code === "number") throw new Error(`the program ended: ${ran.err()}`);
+      serving = code;
+      for (let tries = 0; tries < 800 && !ran.err().includes(`took what was sent`); tries++) {
+        await sleep(25);
+      }
+      // The answer was made, and it was not brought: nothing of it left for that port.
+      expect(ran.err()).toContain(`no endpoint of ${insider} took what was sent.`);
+      expect(connections).toBe(0);
+    } finally {
+      ran.stop();
+      await serving?.ended;
+      await new Promise((resolve) => inside.close(resolve));
+    }
+  }, 60_000);
 
   it("allows what its operator allows beside the public addresses, and takes no list that is none", async () => {
     const allowed = machineOf({ env: { [ALLOW_VARIABLE]: " 10.0.0.0/8 , 192.168.0.0/16," } });

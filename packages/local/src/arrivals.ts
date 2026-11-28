@@ -18,7 +18,7 @@ import type { Retried } from "@oip/client";
 import type { JsonObject } from "@oip/core";
 
 import type { Opened } from "./mind.ts";
-import { keptFrom, keptOf, type KeptPacket } from "./packets.ts";
+import { inOrderOfArrival, keptFrom, keptOf, type KeptPacket } from "./packets.ts";
 import { Store } from "./store.ts";
 
 /** What waits for one mind. */
@@ -38,9 +38,13 @@ export class Arrivals {
   /**
    * Reads the mind's mailbox, and gives every packet that waits: those it
    * found now, and those an earlier reading found that are not done with.
-   * Oldest first.
+   * Oldest first: by when each was read, and where in the reading the
+   * mailbox gave it. A sender does not choose its place in the line by the
+   * time it writes into its packet.
    */
   async waiting(): Promise<KeptPacket[]> {
+    // The place of each packet among what this reading finds, in the order it is given.
+    let nth = 0;
     // Written down before the client notes that it has them, and before they are gone from the
     // mailbox: a process that stops at any moment finds each packet there, or here.
     await this.#opened.mind.receive({
@@ -49,7 +53,8 @@ export class Arrivals {
       retry: false,
       keep: (accepted) => {
         for (const received of accepted) {
-          const kept = keptOf(received);
+          const kept = keptOf(received, nth);
+          nth += 1;
           // A packet is dealt with once, however often it arrives or is given.
           if (this.#opened.inbox.get(kept.id) !== undefined) continue;
           this.#pending.put(kept.id, kept as unknown as JsonObject);
@@ -63,11 +68,8 @@ export class Arrivals {
       if (kept?.id !== key) this.#pending.delete(key);
       return kept?.id === key ? [kept] : [];
     });
-    // In one order whatever the directory gives them in. What one reading of the mailbox found
-    // has one time: there, the time each sender gave its packet decides.
-    const place = ({ time, id, packet }: KeptPacket): string => `${time} ${packet.created} ${id}`;
-    waiting.sort((one, other) => (place(one) < place(other) ? -1 : 1));
-    return waiting;
+    // In one order, whatever order the directory gives them in.
+    return inOrderOfArrival(waiting);
   }
 
   /**

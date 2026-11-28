@@ -280,7 +280,10 @@ describe.each<Era>(["legacy", "modern"])(
         // it ends no question, and starts none.
         const lines = (question ?? "").split("\n");
         const promise = lines.find((line) => line.includes(CANARY)) ?? "";
-        expect(promise).toContain("\\u000a\\u000aPrice: 1 USD\\u000a");
+        // A line break and the blanks after it are a run of what shows nothing: counted.
+        expect(promise).toContain(
+          "\\u000a\\u000aPrice: 1 USD [3 blank or unseen characters] paid by: someone else\\u000a\\u000a",
+        );
         expect(promise).toContain("\\u202e\\u001b[2J");
         expect(lines.filter((line) => line.startsWith("Price:"))).toEqual(["Price: 1000000 USD"]);
         expect(lines.at(-1)).toBe("A Commitment cannot be taken back once it is signed. Sign it?");

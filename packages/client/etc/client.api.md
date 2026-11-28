@@ -376,6 +376,7 @@ export interface Message {
 // @public
 export class Mind {
     abandon(packet: string): Promise<boolean>;
+    actsFor(record: unknown, signer: string, principal: string): Promise<boolean>;
     addKey(options: ControlOptions & {
         readonly label?: string;
     }): Promise<string>;

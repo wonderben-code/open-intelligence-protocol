@@ -4,14 +4,16 @@
 /** The tools of packets: what the mind says to others, and what others said to it. */
 
 import { carried, type Inbox, type Message } from "@oip/client";
-import { contentId, type JsonObject, type JsonValue } from "@oip/core";
+import { contentId, type JsonObject, type JsonValue, parseTimestamp } from "@oip/core";
 import { join } from "node:path";
 
-import { Kept, keptFrom, keptOf, type KeptPacket, printableJson, UsageError } from "@oip/local";
+import { Kept, keptFrom, keptOf, type KeptPacket, UsageError } from "@oip/local";
 import { type InlineContent, type ReferencedContent, validateRecord } from "@oip/schema";
 
 import { addresses, count, flag, only, part, recordId, recordIds, text } from "../given.ts";
+import { keepReadings, readingsIn } from "../readings.ts";
 import { ADDRESS, countOf, flagOf, listOf, objectOf, RECORD, textOf, type Tool } from "../tool.ts";
+import { printableJson } from "../text.ts";
 import { type Limits, NOTICE, type Room, room, untrusted, WHOLE } from "../untrusted.ts";
 import { QUERY, queryOf } from "./reading.ts";
 import { delivered, held, saying } from "./shared.ts";
@@ -240,35 +242,104 @@ export function besides(inbox: Inbox, within: Room): JsonObject {
 export const SHOWN_DIRECTORY = "inbox-shown";
 /** The most characters of senders' words in the result of reading one packet whole. */
 export const MAX_ONE_PACKET = 240_000;
-/** The furthest into a packet's text that a reading begins: a record is a megabyte at most, and each of its characters is seven as it is shown. */
-export const MAX_AT = 16_000_000;
-/** The least of a result's room that a sender has while others wait: enough to say who writes, and of what. */
-export const MIN_SHARE = 400;
+/**
+ * No packet's text is as long as this. Where a reading of one begins is
+ * bounded by the length of that text, which the call knows: this is what a
+ * host's check of the argument lets through.
+ */
+export const MAX_AT = 1_000_000_000;
 
-/** In the order they came: what one reading of the mailbox found has one time, and there the time each sender gave its packet decides. */
-const place = ({ time, packet, id }: KeptPacket): string => `${time} ${packet.created} ${id}`;
-const byTime = (one: KeptPacket, other: KeptPacket): number => (place(one) < place(other) ? -1 : 1);
+/**
+ * Kept packets in the order they came: by the time of the reading that
+ * found each, and within one reading by the place the mailbox gave it. No
+ * sender has a word in either. `created` is what the sender wrote, and
+ * plays no part: with it, a sender put its packets before another's. A
+ * packet kept without a place comes after those of its reading that have
+ * one, by its ID.
+ */
+function inOrder(packets: readonly KeptPacket[]): KeptPacket[] {
+  return packets
+    .map((packet) => ({
+      packet,
+      time: parseTimestamp(packet.time) ?? 0n,
+      nth: packet.nth ?? Number.MAX_SAFE_INTEGER,
+    }))
+    .sort((one, other) => {
+      if (one.time !== other.time) return one.time < other.time ? -1 : 1;
+      if (one.nth !== other.nth) return one.nth - other.nth;
+      return one.packet.id < other.packet.id ? -1 : 1;
+    })
+    .map(({ packet }) => packet);
+}
 
 /**
  * The packets that wait to be shown, in the order they are shown in: the
  * oldest of each sender in turn. A sender that fills a mailbox cannot keep
  * another sender's packet from being shown.
+ *
+ * The turns go on from call to call. A call shows so many packets, and the
+ * senders it had no room for come first in the next: a sender never shown
+ * before one that has been, and of two that have, the one shown longer ago.
+ * Twenty senders with a packet each older than another's do not keep that
+ * one waiting behind them, call after call, for as long as they have more.
+ *
+ * A turn is an address's, and an address costs its maker a key. Whoever
+ * makes many of them has many turns.
+ *
+ * @param waiting - The packets that have not been shown.
+ * @param turns - By sender, the number of the reading that last showed a packet of that sender.
  */
-export function inTurn(waiting: readonly KeptPacket[]): KeptPacket[] {
+export function inTurn(
+  waiting: readonly KeptPacket[],
+  turns: ReadonlyMap<string, number> = new Map(),
+): KeptPacket[] {
   const bySender = new Map<string, KeptPacket[]>();
-  for (const packet of [...waiting].sort(byTime)) {
+  for (const packet of inOrder(waiting)) {
     const theirs = bySender.get(packet.from);
     if (theirs === undefined) bySender.set(packet.from, [packet]);
     else theirs.push(packet);
   }
+  // The sort keeps the order of what it finds equal: senders that the same reading showed,
+  // and those never shown, stay in the order their oldest packets came in.
+  const senders = [...bySender.entries()]
+    .sort(([one], [other]) => (turns.get(one) ?? 0) - (turns.get(other) ?? 0))
+    .map(([, theirs]) => theirs);
   const ordered: KeptPacket[] = [];
   for (let round = 0; ordered.length < waiting.length; round += 1) {
-    for (const theirs of bySender.values()) {
+    for (const theirs of senders) {
       const next = theirs[round];
       if (next !== undefined) ordered.push(next);
     }
   }
   return ordered;
+}
+
+/**
+ * Where a piece of a packet's text ends that begins at `at`: it is as much
+ * as the result of one packet has room for, counted as the piece is written
+ * there. In the result a piece is a string of JSON, and a quotation mark, a
+ * backslash and a line break each take two characters in one: a text of
+ * backslashes, cut by its own length, was twice the room, and twice again
+ * in the block a model is given.
+ */
+export function pieceEnd(text: string, at: number): number {
+  // Not between the two halves of one character: half of one is written as an escape of its
+  // own, and the next piece begins with the whole of it.
+  const whole = (end: number): number => {
+    const last = text.charCodeAt(end - 1);
+    return end - at > 1 && end < text.length && last >= 0xd800 && last <= 0xdbff ? end - 1 : end;
+  };
+  const written = (end: number): number => printableJson(text.slice(at, end)).length - 2;
+  // A piece that ends at `fits` has room. One that ends at `over`, or after it, has none or
+  // is past the end of the text.
+  let fits = at;
+  let over = Math.min(text.length, at + MAX_ONE_PACKET) + 1;
+  while (over - fits > 1) {
+    const middle = fits + Math.floor((over - fits) / 2);
+    if (written(whole(middle)) <= MAX_ONE_PACKET) fits = middle;
+    else over = middle;
+  }
+  return whole(fits);
 }
 
 export const inbox: Tool = {
@@ -288,7 +359,9 @@ export const inbox: Tool = {
     "a result has room for so much, and a long packet may be cut, with a note. `packet` " +
     "reads one packet whole, and where it is too long for one result, `at` reads its text " +
     "on, a piece at a time. `all` lists kept packets again, newest first, and `before` goes " +
-    "further back.",
+    "further back. A result may have `theCallBefore`: the IDs of the packets that the reading " +
+    "before this one showed, in this conversation or an earlier one. They are not new. Read " +
+    "them by `packet` only if that result never reached you or the user.",
   input: objectOf({
     all: flagOf(
       "List the packets that are kept, shown before or not, newest first. Default: false.",
@@ -353,8 +426,8 @@ export const inbox: Tool = {
               `the text of packet ${one} is ${String(text.length)} characters long: there is nothing from ${String(at)} on`,
             );
           }
-          const piece = text.slice(at, at + MAX_ONE_PACKET);
-          const next = at + piece.length;
+          const next = pieceEnd(text, at);
+          const piece = text.slice(at, next);
           return {
             result: {
               notice: NOTICE,
@@ -392,27 +465,35 @@ export const inbox: Tool = {
           },
         };
       }
+      // What the readings before this one showed, and whose turn it is, is the directory's
+      // to remember: a host may start a server for each conversation.
+      const readings = readingsIn(opened.home.dir);
       const read = await opened.mind.receive();
-      const fresh = read.received.map((received) => keptOf(received));
+      const fresh = read.received.map((received, nth) => keptOf(received, nth));
       // Kept before it is shown: a mailbox gives a packet once.
       for (const kept of fresh) opened.inbox.put(kept.id, kept);
       const kept = opened.inbox.all().flatMap(({ value }) => keptFrom(value) ?? []);
-      // What the reading before this one showed is noted as shown now, and not when its
-      // result was made: nothing told the server that the result arrived. This call says how
-      // many those were, for a host that gave up on that result and never had it.
-      const earlier = work.lastShown.splice(0);
-      for (const id of earlier) shown.put(id, {});
-      const seen = new Set(shown.ids());
+      // What the reading before this one showed counts as shown from this call on, and not
+      // from when its result was made: nothing told the server that the result arrived. This
+      // call names those packets, for a host that never had that result. Nothing of it is
+      // written down until this call has a result of its own: a call that fails leaves the
+      // packets of the reading before to be named by the next.
+      const held = new Set(kept.map(({ id }) => id));
+      const earlier = readings.pending.filter((id) => held.has(id));
+      const seen = new Set([...shown.ids(), ...earlier]);
       let listed: KeptPacket[];
       if (all) {
-        const newestFirst = [...kept].sort(byTime).reverse();
+        const newestFirst = inOrder(kept).reverse();
         const from = before === undefined ? 0 : newestFirst.findIndex(({ id }) => id === before);
         if (from < 0) {
           throw new UsageError(`the mind keeps no packet ${String(before)} to go back from`);
         }
         listed = newestFirst.slice(before === undefined ? 0 : from + 1);
       } else {
-        listed = inTurn(kept.filter(({ id }) => !seen.has(id)));
+        listed = inTurn(
+          kept.filter(({ id }) => !seen.has(id)),
+          readings.turns,
+        );
       }
       // One result has room for so much of senders' words, and each sender that waits has a
       // share of it: a sender whose packets each fill a result is not shown alone, call after
@@ -425,9 +506,11 @@ export const inbox: Tool = {
       // listing that goes back from a packet leaves none out on the way.
       const whose = ({ from }: KeptPacket): string => (all ? "" : from);
       const senders = new Set(offered.map(whose)).size;
-      const share = Math.max(MIN_SHARE, Math.floor(within.characters / Math.max(1, senders)));
+      // A call lists a hundred packets at most, so a share is 600 characters at the least.
+      const share = Math.floor(within.characters / Math.max(1, senders));
       const taken = new Map<string, number>();
       const packets: JsonObject[] = [];
+      const showing: KeptPacket[] = [];
       for (const packet of offered) {
         if (within.characters <= 0) break;
         const had = taken.get(whose(packet)) ?? 0;
@@ -446,10 +529,20 @@ export const inbox: Tool = {
               }
             : said,
         );
-        work.lastShown.push(packet.id);
+        showing.push(packet);
       }
       const waiting = kept.filter(({ id }) => !seen.has(id)).length;
       const left = listed.length - packets.length;
+      const more = besides(read, within);
+      // Nothing above this line has written what a reading showed, and nothing below it
+      // fails but the disk. The packets of the reading before are noted as shown, and those
+      // of this one wait for the next call to note them: here, or in a server started after.
+      for (const id of earlier) shown.put(id, {});
+      const count = all || showing.length === 0 ? readings.count : readings.count + 1;
+      const turns = new Map(readings.turns);
+      // Listing what is kept again is nobody's turn.
+      if (!all) for (const { from } of showing) turns.set(from, count);
+      keepReadings(opened.home.dir, { count, pending: showing.map(({ id }) => id), turns });
       return {
         result: {
           notice: NOTICE,
@@ -471,11 +564,12 @@ export const inbox: Tool = {
             : {
                 theCallBefore: {
                   showed: earlier.length,
+                  packets: earlier,
                   again:
-                    'if its result did not reach you, oip_inbox { "all": true } lists those packets again',
+                    'the reading before this one showed these packets, and they count as shown from now on: they are not new. If nobody saw that result (a host that gave up on it, a conversation that ended first), oip_inbox { "packet": "<ID>" } reads each of them again',
                 },
               }),
-          ...besides(read, within),
+          ...more,
         },
       };
     });

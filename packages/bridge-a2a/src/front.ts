@@ -715,7 +715,7 @@ export class Front {
     // What a mind delivers is added to what the task delivered, and is none of its messages.
     const delivers =
       ended === undefined ? packet.purpose.verb === "deliver" : ended === "TASK_STATE_COMPLETED";
-    if (!hasRoom(task, parts, delivers ? "delivery" : "message")) {
+    if (!hasRoom(task, parts, delivers ? "delivery" : "word")) {
       // The mind has said or delivered more than is kept of one task. What it sent now is not
       // added, and the task ends: its client is told why, in the gateway's own words.
       const full: A2aMessage = {

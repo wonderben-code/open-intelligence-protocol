@@ -1862,6 +1862,61 @@ describe("what a gateway that serves keeps to, whoever asks", () => {
     }
   });
 
+  it("keeps one place of a task's messages for the mind: a client's message does not take the last, and the mind's answer in words then has room", async () => {
+    const book = new Book(join(gateway.home.dir, "front"));
+    const withSoMany = (name: string, many: number): void => {
+      book.put({
+        id: name,
+        mind: mina,
+        contextId: "ctx-nearly-full",
+        state: "TASK_STATE_INPUT_REQUIRED",
+        at: new Date().toISOString(),
+        artifacts: [],
+        history: Array.from({ length: many }, (_, n) => ({
+          messageId: `m-${String(n)}`,
+          role: "ROLE_USER" as const,
+          parts: [{ text: "More." }],
+        })),
+        session: "bciqsession",
+        request: "bciqrequest",
+        announced: true,
+      });
+    };
+    withSoMany("one-place-left", MAX_TASK_MESSAGES - 1);
+    try {
+      // One place is left, and it is the mind's: the client's message is refused.
+      const refused = await ask("SendMessage", {
+        message: message("And more.", { taskId: "one-place-left" }),
+      });
+      expect(refused.error).toMatchObject({ code: -32004 });
+      expect(book.get(mina, "one-place-left")?.history).toHaveLength(MAX_TASK_MESSAGES - 1);
+      // The mind's word takes it, and the task goes on as the mind said: it does not fail for
+      // want of room, and nothing says the mind sent too much.
+      const opened = await place.mind("mina");
+      try {
+        await opened.mind.receive();
+        await opened.mind.send({
+          to: [own],
+          verb: "inform",
+          ...text("Here is where it stands."),
+          thread: "one-place-left",
+        });
+      } finally {
+        opened.mind.close();
+      }
+      expect(await front.pump()).toBe(1);
+      const told = book.get(mina, "one-place-left");
+      expect(told?.state).not.toBe("TASK_STATE_FAILED");
+      expect(told?.history).toHaveLength(MAX_TASK_MESSAGES);
+      expect(told?.history.at(-1)).toMatchObject({
+        role: "ROLE_AGENT",
+        parts: [{ text: "Here is where it stands." }],
+      });
+    } finally {
+      book.drop(mina, "one-place-left");
+    }
+  });
+
   it("holds so much of one task and no more: a message a task has no room for is refused, and a mind that sends more ends its task", async () => {
     const book = new Book(join(gateway.home.dir, "front"));
     const filled = (name: string): void => {

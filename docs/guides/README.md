@@ -9,6 +9,7 @@ How to use the Open Intelligence Protocol's reference implementation. The [speci
 | [Recipe: delegate to an agent](recipes/delegate-to-an-agent.md) | A firm lets its agent make Offers within a limit, a customer checks one, and the firm takes the delegation back   |
 | [Containers](containers.md)                                     | The images of the resolver, the host and the indexer, and a stack of all three for one machine                    |
 | [Operating the services](operating.md)                          | For whoever runs a resolver, a host or an indexer for others: what to decide, what to watch, backups and upgrades |
+| [The security model](security-model.md)                         | What the protocol lets you rely on, what it does not, and what is yours to protect                                |
 
 Where a guide gives commands to type, [`scripts/check-guides.ts`](../../scripts/check-guides.ts) runs them as they stand, in a home directory that holds nothing, and CI fails if one of them fails or does not print what the guide says. A guide marks the blocks it wants run:
 

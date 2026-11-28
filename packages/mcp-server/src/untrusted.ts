@@ -26,9 +26,12 @@
 import type { JsonValue } from "@oip/core";
 import { printable } from "./text.ts";
 
-/** The longest text of another mind that is given whole, in characters. */
+/**
+ * The longest text of another mind that is given whole, counted as a
+ * string's length is: a character beyond the Basic Multilingual Plane is two.
+ */
 export const MAX_TEXT = 4000;
-/** The longest name of a member of another mind's data that is given whole. */
+/** The longest name of a member of another mind's data that is given whole, counted the same way. */
 export const MAX_NAME = 128;
 /** The most values of one piece of another mind's data that are given. */
 export const MAX_VALUES = 500;
@@ -118,9 +121,9 @@ export function shown(text: string, most = MAX_TEXT): string {
  * @param limits - How long a text of it may be, how many values it may
  *   have and how deep it is followed. Default: `MAX_TEXT`, `MAX_VALUES`
  *   and `MAX_DEPTH`.
- * @returns The copy: texts and names escaped and cut, no more than
- *   `MAX_VALUES` values, `MAX_DEPTH` deep, and no more characters than
- *   there was room for.
+ * @returns The copy: texts and names escaped and cut, no more values and
+ *   no deeper than `limits` allows, and no more characters than there was
+ *   room for.
  */
 export function safe(value: unknown, within: Room = room(), limits: Limits = USUAL): JsonValue {
   return copy(value, 0, { values: limits.values, room: within, limits });

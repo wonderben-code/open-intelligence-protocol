@@ -62,6 +62,7 @@ describe("the README", () => {
         "LogContext",
         "LogEntry",
         "ReadingOptions",
+        "Rejection",
         "Replayed",
         "VerifiedLog",
       ].sort(),

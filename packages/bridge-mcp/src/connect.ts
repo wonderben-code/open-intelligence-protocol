@@ -73,11 +73,12 @@ export class Refused extends Error {
 export type Connect = (target: Target, credentials: Credentials) => Promise<Server>;
 
 /**
- * The most pages of `tools/list` that are read, and the most tools. The
- * client library walks the pages itself, and gives up at this many: a
- * server that lists more cannot be bridged.
+ * The most pages of `tools/list` that are read. The client library walks
+ * the pages itself, and gives up at this many: a server that lists more
+ * cannot be bridged.
  */
 export const MAX_PAGES = 32;
+/** The most tools of a server that are read, over all the pages of its list. */
 export const MAX_LISTED = 4096;
 const LABEL = /^[a-z0-9][a-z0-9._-]{0,63}$/u;
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);

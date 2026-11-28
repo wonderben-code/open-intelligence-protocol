@@ -96,7 +96,11 @@ export function parseVersionedMind(value: unknown): VersionedMind | undefined {
   return { mind: value.slice(0, ADDRESS_LENGTH), versionId, version };
 }
 
-/** A reference to an operational key, pinned to a version of its mind's identity (core 6.2). */
+/**
+ * A reference to a key of a mind, pinned to a version of the mind's identity
+ * (core 6.2): an operational key, or the invocation key a member signs
+ * another mind's identity event with (Layer 1, 3.11).
+ */
 export interface KeyRef extends VersionedMind {
   /** Marks a `key-ref`, as against a `control-key-ref`. */
   readonly kind: "key";

@@ -94,7 +94,7 @@ export class A2aError extends Error {
   }
 }
 
-/** The most parts of a message or an artifact that are read, and the most artifacts of a task. */
+/** The most parts of a message or an artifact that are read. */
 export const MAX_PARTS = 32;
 /** The most artifacts of a task that are read. */
 export const MAX_ARTIFACTS = 64;

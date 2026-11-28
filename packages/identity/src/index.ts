@@ -64,6 +64,7 @@ export {
   type Replayed,
   verifyLog,
 } from "./log.ts";
+export type { Rejection } from "./result.ts";
 export {
   collectiveSignedTime,
   type CountedProof,

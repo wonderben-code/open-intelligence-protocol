@@ -139,7 +139,7 @@ export const CUT_SHORT =
   "this could not be judged: the call stack was too nearly spent, or the process is in no state to serialise anything. Ask again";
 
 /** A refusal: the reasons there is no answer. */
-type Refusal = Extract<Validation<never>, { readonly ok: false }>;
+export type Refusal = Extract<Validation<never>, { readonly ok: false }>;
 
 const REFUSAL: Refusal = Object.freeze({
   ok: false,

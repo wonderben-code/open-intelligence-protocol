@@ -38,6 +38,7 @@ import type { Ask, Get } from "./a2a.ts";
 import { Front } from "./front.ts";
 import { BridgeError, DELIVERY, Gateway, type GatewayEdges } from "./gateway.ts";
 import { listen, type Served } from "./listen.ts";
+import type { Relayed } from "./relay.ts";
 import { A2aServer } from "./server.ts";
 import type { PublicJwk } from "./signature.ts";
 
@@ -245,6 +246,42 @@ function numberOf(
 }
 
 /**
+ * What a pass did, as lines of the log: what it passed on and sent, and of
+ * each thing that no endpoint took, whether it is kept or lost. Nothing
+ * where the pass did nothing. An operator who reads "1 packet sent" is told
+ * which did not arrive.
+ */
+export function passLines(origin: string, did: Relayed): string[] {
+  const lines: string[] = [];
+  if (did.passed.length + did.sent.length + did.receipts.length + did.failed.length > 0) {
+    lines.push(
+      `oip-bridge-a2a: ${origin}: ${counted(did.passed.length, "request")} passed on, ` +
+        `${counted(did.sent.length, "packet")} sent, ${counted(did.receipts.length, "Receipt")} brought, ` +
+        `${counted(did.open, "task")} open`,
+    );
+  }
+  for (const { request, to } of did.untaken) {
+    lines.push(
+      `oip-bridge-a2a: ${origin}: ${request}: no endpoint of ${to} took what was sent. ` +
+        "It is kept, and brought again",
+    );
+  }
+  for (const { request, to } of did.lost) {
+    // Said once, or more than is kept for one requester: the requester holds nothing of it.
+    lines.push(
+      `oip-bridge-a2a: ${origin}: ${request}: no endpoint of ${to} took what was sent. ` +
+        "It is not kept, and is lost",
+    );
+  }
+  for (const { packet, task, message } of did.failed) {
+    lines.push(
+      `oip-bridge-a2a: ${origin}: ${packet ?? `task ${JSON.stringify(task)}`}: ${message}`,
+    );
+  }
+  return lines;
+}
+
+/**
  * Runs the program.
  *
  * @param argv - Its arguments, without the program's own name.
@@ -410,23 +447,7 @@ export async function main(
           origin,
           () => stopping() || !held.held || Date.now() > until,
         );
-        if (did.passed.length + did.sent.length + did.receipts.length + did.failed.length > 0) {
-          log(
-            `oip-bridge-a2a: ${origin}: ${counted(did.passed.length, "request")} passed on, ` +
-              `${counted(did.sent.length, "packet")} sent, ${counted(did.receipts.length, "Receipt")} brought, ` +
-              `${counted(did.open, "task")} open`,
-          );
-        }
-        for (const { request, to } of did.untaken) {
-          // Sent, and not arrived: an operator who reads "1 packet sent" is told which did not.
-          log(
-            `oip-bridge-a2a: ${origin}: ${request}: no endpoint of ${to} took what was sent. ` +
-              "It is kept, and brought again",
-          );
-        }
-        for (const { packet, task, message } of did.failed) {
-          log(`oip-bridge-a2a: ${origin}: ${packet ?? `task ${JSON.stringify(task)}`}: ${message}`);
-        }
+        for (const line of passLines(origin, did)) log(line);
       } catch (error) {
         failed(error);
       }

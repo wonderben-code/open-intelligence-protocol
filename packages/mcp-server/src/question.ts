@@ -17,15 +17,22 @@
  *   in a dialogue, no question is put, and nothing is signed: the person
  *   reads the record with the `oip` command, which can show any length.
  * - **Every line begins with the server's own words.** Whatever the record
- *   says is another's text, the roles and the currency too. Each such text
- *   is on one line, after words of the server's, with nothing in it that
- *   breaks the line, moves a cursor, turns the text round or hides.
+ *   says is another's text, the roles, the currency and the name of every
+ *   member too. Each such text is on one line, after words of the server's,
+ *   with nothing in it that breaks the line, moves a cursor, turns the text
+ *   round or hides.
+ *
+ * Every text of another's is written by one of three functions here, and
+ * by nothing else: `words` for a text that is shown as it reads, `shown`
+ * for a value as the record has it, and `label` for a name. Each counts a
+ * run of blanks and does not show it.
  */
 
 import { contentId, isMindAddress } from "@oip/core";
 import { asciiJson, jsonText } from "@oip/local";
 
 import { type JsonObject, printable, withoutQuoteLookalikes, withoutRuns } from "./text.ts";
+import { MAX_NAME } from "./untrusted.ts";
 
 /** The longest text shown whole, in characters: a promise, a statement. */
 export const MAX_WORDS = 2000;
@@ -84,19 +91,35 @@ function shown(member: unknown, what: string): string {
   return text;
 }
 
+/**
+ * A short text of another's that is no value: the name of a member, a role,
+ * a currency. It is a string of JSON in ASCII, so that no text ends it
+ * early, breaks the line or looks like another, with a run of blanks
+ * counted and not shown as in a value: a name of a sentence, a screen of
+ * blanks and another sentence would else put the second where nobody looks.
+ *
+ * @param most - The longest it may be, in characters.
+ */
+function label(text: string, what: string, most: number): string {
+  if (text.length > most) {
+    throw new Unshowable(
+      `${what} is ${String(text.length)} characters long, and a question shows ${String(most)} of one at most`,
+    );
+  }
+  return withoutQuoteLookalikes(withoutRuns(asciiJson(text), true));
+}
+
+/** The name of a member that the server has no words for, as a question shows it. */
+const nameOf = (name: string, what: string): string => label(name, `the name of ${what}`, MAX_NAME);
+
 /** The roles the protocol defines (Layer 2, 5.1). Any other is its writer's own. */
 const ROLES = new Set(["debtor", "creditor", "witness"]);
 
 /** A role, as a question shows it. One that the record's writer made up is quoted, and said to be so. */
 function roleOf(role: unknown): string {
   if (typeof role === "string" && ROLES.has(role)) return role;
-  if (typeof role !== "string" || role.length > MAX_LABEL) {
-    throw new Unshowable(
-      `a party's role is longer than ${String(MAX_LABEL)} characters, or is no text`,
-    );
-  }
-  // A string of JSON in ASCII: no text ends it early, breaks the line or looks like another.
-  return `a role its writer made up, ${asciiJson(role)}`;
+  if (typeof role !== "string") throw new Unshowable("a party's role is no text");
+  return `a role its writer made up, ${label(role, "a party's role", MAX_LABEL)}`;
 }
 
 /**
@@ -110,22 +133,18 @@ const CODE = /^[A-Z]{3,5}$/u;
 function priceOf(price: unknown, named: (mind: unknown) => string, lead: string): string[] {
   if (!isObject(price)) return [`${lead}: ${shown(price, "the price")}`];
   const { amount, currency, payer, payee, ...more } = price;
-  if (typeof currency !== "string" || currency.length > MAX_LABEL) {
-    throw new Unshowable(
-      `the currency of the price is longer than ${String(MAX_LABEL)} characters, or is no text`,
-    );
-  }
+  if (typeof currency !== "string") throw new Unshowable("the currency of the price is no text");
   const sum = typeof amount === "string" ? line(amount) : shown(amount, "the amount");
   return [
     CODE.test(currency)
       ? `${lead}: ${sum} ${currency}`
-      : `${lead}: ${sum}, counted in what the record calls ${asciiJson(currency)}`,
+      : `${lead}: ${sum}, counted in what the record calls ${label(currency, "the currency of the price", MAX_LABEL)}`,
     // An Offer's price names nobody: who pays is whoever takes it up.
     `  paid by: ${payer === undefined ? "nobody is named" : named(payer)}`,
     `  paid to: ${payee === undefined ? "nobody is named" : named(payee)}`,
-    ...Object.entries(more).map(
-      ([name, member]) =>
-        `  and of the price, ${asciiJson(name)}: ${shown(member, "a member of the price")}`,
+    // What a schema has no name for: a member to a line, and one too long for a line taken apart.
+    ...Object.entries(more).flatMap(([name, member]) =>
+      partsOf(name, member, "a member of the price", 1, "and of the price, "),
     ),
   ];
 }
@@ -152,32 +171,45 @@ function partiesOf(parties: unknown, named: (mind: unknown) => string): string[]
   if (!Array.isArray(parties)) {
     return [`  its parties, as the record has them: ${shown(parties, "the parties")}`];
   }
-  return (parties as readonly unknown[]).map((party) => {
-    if (!isObject(party)) return `  a party, as the record has it: ${shown(party, "a party")}`;
+  return (parties as readonly unknown[]).flatMap((party) => {
+    if (!isObject(party)) return [`  a party, as the record has it: ${shown(party, "a party")}`];
     const { mind, role, required, ...more } = party;
-    const extra = Object.entries(more).map(
-      ([name, member]) => `, ${asciiJson(name)}: ${shown(member, "a member of a party")}`,
-    );
     const must = required === true ? ", who must sign" : "";
-    return `  ${roleOf(role)}: ${named(mind)}${must}${extra.join("")}`;
+    return [
+      `  ${roleOf(role)}: ${named(mind)}${must}`,
+      // What a schema has no name for, beneath the party it is of.
+      ...Object.entries(more).flatMap(([name, member]) =>
+        partsOf(name, member, "a member of a party", 2, "and of this party, "),
+      ),
+    ];
   });
 }
 
-/** The terms of a Commitment, as lines: every member of them. */
-function termsOf(terms: unknown, named: (mind: unknown) => string): string[] {
+/**
+ * The terms of a Commitment, as lines: every member of them.
+ *
+ * @param ofAnOffer - Whether this server wrote the Commitment to take an
+ *   Offer up, and the terms carry the Offer's summary of itself.
+ */
+function termsOf(terms: unknown, named: (mind: unknown) => string, ofAnOffer: boolean): string[] {
   if (!isObject(terms)) return ["", `Its terms: ${shown(terms, "the terms")}`];
-  const { price, deadline, conditions, deliverables, selfReport, summary, ...more } = terms;
+  const { price, deadline, conditions, deliverables, selfReport, ...rest } = terms;
+  // A Commitment's terms have no summary by any schema. One that this server carried over
+  // from an Offer is the Offer's writer's, and is said to be: as long as a promise may be,
+  // and shown as one is. In a Commitment another wrote it is a member its writer made up,
+  // and is shown among those, quoted: no heading of the server's vouches for it.
+  const { summary, ...beside } = rest;
+  const carried = ofAnOffer && typeof summary === "string";
+  const more = carried ? beside : rest;
   const lines: string[] = [
     "",
     ...(price === undefined ? ["No price is named."] : priceOf(price, named, "Price")),
   ];
-  // The terms of an Offer in its writer's plain words, which a Commitment that takes the
-  // Offer up carries: as long as a promise may be, and shown as one is.
-  if (summary !== undefined) {
+  if (carried) {
     lines.push(
       "",
-      "Its terms in plain words, as the record has them:",
-      `  ${typeof summary === "string" ? words(summary, "the summary of the terms") : shown(summary, "the summary of the terms")}`,
+      "The Offer's own summary of its terms, in its writer's words:",
+      `  ${words(summary, "the summary of the terms")}`,
     );
   }
   if (deadline !== undefined) lines.push("", `Deadline: ${shown(deadline, "the deadline")}`);
@@ -232,11 +264,18 @@ const MAX_PARTS_DEEP = 4;
  * @param name - The member's name, or its place in a list, from 1.
  * @param what - What it is to the record, for the reason no question is put.
  * @param deep - How far in it stands: 1 for a member of the record, or of its terms.
+ * @param before - Words of the server's before the name, on the member's first line.
  */
-function partsOf(name: string | number, member: unknown, what: string, deep = 1): string[] {
+function partsOf(
+  name: string | number,
+  member: unknown,
+  what: string,
+  deep = 1,
+  before = "",
+): string[] {
   const indent = "  ".repeat(deep);
   // A name is its writer's text: quoted, in ASCII, so that no name reads as a line of the server's.
-  const lead = typeof name === "number" ? `${String(name)}.` : asciiJson(name);
+  const lead = typeof name === "number" ? `${String(name)}.` : `${before}${nameOf(name, what)}`;
   try {
     const value = shown(member, what);
     return [typeof name === "number" ? `${indent}${lead} ${value}` : `${indent}${lead}: ${value}`];
@@ -311,9 +350,16 @@ const COMMITMENT_SAID = new Set([
  * @param record - The Commitment that would be signed, without proofs of this mind.
  * @param self - The address of the mind that would sign.
  * @param cosigning - Whether another mind wrote it, and this one is asked to sign it too.
+ * @param ofAnOffer - Whether this server wrote it to take an Offer up: the
+ *   summary in its terms is then the Offer's own, and is said to be.
  * @returns The question, or why none can be put: the record cannot be shown whole.
  */
-export function commitmentQuestion(record: JsonObject, self: string, cosigning: boolean): Asking {
+export function commitmentQuestion(
+  record: JsonObject,
+  self: string,
+  cosigning: boolean,
+  ofAnOffer = false,
+): Asking {
   return asking(() => {
     const named = namer(self);
     const { author, parties, promise, terms, expires, closesIntent, resolves, supersedes } =
@@ -336,7 +382,7 @@ export function commitmentQuestion(record: JsonObject, self: string, cosigning: 
       "",
       "What is promised, word for word:",
       `  ${typeof promise === "string" ? words(promise, "the promise") : shown(promise, "the promise")}`,
-      ...termsOf(terms, named),
+      ...termsOf(terms, named, ofAnOffer),
       ...(Array.isArray(resolves) && resolves.length > 0
         ? [
             "",

@@ -88,7 +88,13 @@ export {
   type Page,
 } from "./book.ts";
 export { Fault } from "./fault.ts";
-export { Front, type FrontOptions, type ServedMind, type Taking } from "./front.ts";
+export {
+  Front,
+  type FrontOptions,
+  MESSAGE_SECONDS,
+  type ServedMind,
+  type Taking,
+} from "./front.ts";
 export { A2aServer, type Answer, type Asking, MAX_REQUEST_BYTES } from "./server.ts";
 export { listen, LISTENING, type Listening, type Served as ServedInterface } from "./listen.ts";
 export { type Host, main, type Reach, type Serving, VERSION } from "./main.ts";
@@ -97,7 +103,9 @@ export {
   MAX_FOLLOWED_SECONDS,
   MAX_KEPT,
   MAX_KEPT_FOR_ONE,
+  MAX_OPEN_FOR_ONE,
   MAX_OPEN_TASKS,
+  MAX_QUESTION_COPIES,
   MAX_RESEND_SECONDS,
   type Relayed,
   RESEND_SECONDS,

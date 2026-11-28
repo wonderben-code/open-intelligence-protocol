@@ -25,3 +25,9 @@ After the third review of the gateways ([ADR-0041](../docs/adr/0041-what-the-thi
 - `RevocationReading.passedOver`: a place a caller gives for what readings fetched and had no use for, so that a program that opens the mind anew for each reading goes on where the last stopped.
 - `Mind.delegationsStand` judges a delegation's time by the mind's own clock, with nothing allowed for a second one.
 - `DeliveryLimits.ms` is a hard bound: a try is given what is left of the time, and not the transport's whole wait anew.
+
+After the fourth review of the gateways ([ADR-0043](../docs/adr/0043-what-the-fourth-gateway-review-changed.md)):
+
+- The outbox brings a packet it holds to the recipients it still owes side by side, and gives up a packet that states no `expires` when it is seven days old.
+- `Lookup.feed` takes a `FeedReading`: `spent` is asked before each page, and a reading whose time is spent throws `TransportError` `timeout`. One home is asked for a hundred pages at most (`MAX_FEED_PAGES`): a feed in more throws `too-large`. `RevocationReading.spent` reaches the pages of a feed too.
+- Where `DeliveryLimits.endpoints` leaves some of a recipient's endpoints untried, the last that is tried is a mailbox, if the recipient has one, and a share of `DeliveryLimits.ms` is kept for it (Layer 1, 15.3).

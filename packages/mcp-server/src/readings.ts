@@ -99,7 +99,9 @@ export function keepReadings(dir: string, readings: Readings): void {
     turns,
   });
   const file = join(dir, READINGS_FILE);
-  const partial = `${file}.partial`;
+  // A name of this process's own: two servers of one mind that write at once each rename a
+  // file of their own, and the later of the two stands.
+  const partial = `${file}.${String(process.pid)}.partial`;
   writeFileSync(partial, text, { mode: 0o600 });
   renameSync(partial, file);
 }

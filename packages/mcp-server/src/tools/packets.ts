@@ -3,11 +3,11 @@
 
 /** The tools of packets: what the mind says to others, and what others said to it. */
 
-import { carried, type Inbox, type Message } from "@oip/client";
-import { contentId, type JsonObject, type JsonValue, parseTimestamp } from "@oip/core";
+import { carried, type Inbox, type Message, systemClock } from "@oip/client";
+import { contentId, type JsonObject, type JsonValue } from "@oip/core";
 import { join } from "node:path";
 
-import { Kept, keptFrom, keptOf, type KeptPacket, UsageError } from "@oip/local";
+import { inOrderOfArrival, Kept, keptFrom, keptOf, type KeptPacket, UsageError } from "@oip/local";
 import { type InlineContent, type ReferencedContent, validateRecord } from "@oip/schema";
 
 import { addresses, count, flag, only, part, recordId, recordIds, text } from "../given.ts";
@@ -181,7 +181,9 @@ function packetSays(kept: KeptPacket, within: Room, limits?: Limits): JsonObject
     packet: kept.id,
     from: kept.from,
     ...(kept.sentFor === undefined ? {} : { sentFor: kept.sentFor }),
-    receivedAt: kept.time,
+    // When this mind read it from its mailbox, where that was noted. The time of the sender's
+    // signature is the sender's to move, and is no time of receipt.
+    receivedAt: kept.read ?? kept.time,
     sealed: kept.sealed,
     ...(kept.broker === undefined ? {} : { forwardedBy: kept.broker }),
     ...untrusted(
@@ -250,29 +252,6 @@ export const MAX_ONE_PACKET = 240_000;
 export const MAX_AT = 1_000_000_000;
 
 /**
- * Kept packets in the order they came: by the time of the reading that
- * found each, and within one reading by the place the mailbox gave it. No
- * sender has a word in either. `created` is what the sender wrote, and
- * plays no part: with it, a sender put its packets before another's. A
- * packet kept without a place comes after those of its reading that have
- * one, by its ID.
- */
-function inOrder(packets: readonly KeptPacket[]): KeptPacket[] {
-  return packets
-    .map((packet) => ({
-      packet,
-      time: parseTimestamp(packet.time) ?? 0n,
-      nth: packet.nth ?? Number.MAX_SAFE_INTEGER,
-    }))
-    .sort((one, other) => {
-      if (one.time !== other.time) return one.time < other.time ? -1 : 1;
-      if (one.nth !== other.nth) return one.nth - other.nth;
-      return one.packet.id < other.packet.id ? -1 : 1;
-    })
-    .map(({ packet }) => packet);
-}
-
-/**
  * The packets that wait to be shown, in the order they are shown in: the
  * oldest of each sender in turn. A sender that fills a mailbox cannot keep
  * another sender's packet from being shown.
@@ -294,7 +273,7 @@ export function inTurn(
   turns: ReadonlyMap<string, number> = new Map(),
 ): KeptPacket[] {
   const bySender = new Map<string, KeptPacket[]>();
-  for (const packet of inOrder(waiting)) {
+  for (const packet of inOrderOfArrival(waiting)) {
     const theirs = bySender.get(packet.from);
     if (theirs === undefined) bySender.set(packet.from, [packet]);
     else theirs.push(packet);
@@ -360,8 +339,10 @@ export const inbox: Tool = {
     "reads one packet whole, and where it is too long for one result, `at` reads its text " +
     "on, a piece at a time. `all` lists kept packets again, newest first, and `before` goes " +
     "further back. A result may have `theCallBefore`: the IDs of the packets that the reading " +
-    "before this one showed, in this conversation or an earlier one. They are not new. Read " +
-    "them by `packet` only if that result never reached you or the user.",
+    "before this one showed, in this conversation or an earlier one. They are not new. If " +
+    "that result reached you, do nothing with them. If this is your first reading in this " +
+    "conversation, you cannot know: tell the user how many packets an earlier reading " +
+    "showed, and read them by `packet` if the user wants them.",
   input: objectOf({
     all: flagOf(
       "List the packets that are kept, shown before or not, newest first. Default: false.",
@@ -469,7 +450,10 @@ export const inbox: Tool = {
       // to remember: a host may start a server for each conversation.
       const readings = readingsIn(opened.home.dir);
       const read = await opened.mind.receive();
-      const fresh = read.received.map((received, nth) => keptOf(received, nth));
+      // The moment of this reading, by this machine's clock: the same for all it found. It
+      // is what says which of two packets came first, with the place the mailbox gave each.
+      const now = (work.where.edges.clock ?? systemClock).now();
+      const fresh = read.received.map((received, nth) => keptOf(received, nth, now));
       // Kept before it is shown: a mailbox gives a packet once.
       for (const kept of fresh) opened.inbox.put(kept.id, kept);
       const kept = opened.inbox.all().flatMap(({ value }) => keptFrom(value) ?? []);
@@ -483,7 +467,7 @@ export const inbox: Tool = {
       const seen = new Set([...shown.ids(), ...earlier]);
       let listed: KeptPacket[];
       if (all) {
-        const newestFirst = inOrder(kept).reverse();
+        const newestFirst = inOrderOfArrival(kept).reverse();
         const from = before === undefined ? 0 : newestFirst.findIndex(({ id }) => id === before);
         if (from < 0) {
           throw new UsageError(`the mind keeps no packet ${String(before)} to go back from`);

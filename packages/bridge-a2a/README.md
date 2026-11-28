@@ -82,9 +82,13 @@ One `serve` runs from a gateway's directory at a time: it holds the directory (`
 
 What is sent has arrived when an endpoint of the requester took it, and not before. What another participant of a session took, the requester has not. What the outbox gave up on because an endpoint now refuses it has not arrived either.
 
-What no endpoint took is kept and brought again: an answer, a question, a refusal, a word of the gateway's own, or the end of a task with its Receipt. The outbox tries the packet while it holds it. After that a later pass sends it anew: an hour after the first sending that was not taken, and twice as long after each one more, up to a day. It is kept until thirty days after the agent answered or the task was first followed. `relay` and the log name what was sent and not taken.
+What no endpoint took is kept and brought again: an answer, a question, a refusal, a word of the gateway's own, or the end of a task with its Receipt. The outbox tries the packet while it holds it. After that a later pass sends it anew: an hour after the first sending that was not taken, and twice as long after each one more, up to a day. It is kept until thirty days after the agent answered or the task was first followed, and what is let go then is said to be lost. `relay` and the log name what was sent and not taken. Where the agent ends a task whose question no endpoint took, the end is sent at once, and the question is asked no more. Where a question is asked again, an answer to an earlier copy of it goes on with the task as well: an endpoint may have taken that copy, and the answer to the post been lost.
 
-A requester whose endpoints take nothing costs a pass the time of a delivery for each thing that is sent to it: twelve seconds at most. So a pass reads the mailbox and follows its tasks first, and brings again what was kept last, the longest-waiting first. Eight things are kept for one requester, and 64 for one agent. A requester with eight things waiting has its next request refused, and the agent is not asked. What is not taken beyond that is not kept: `relay` and the log say that it was lost. The Receipt of a task whose end was lost so is among the bridged mind's records.
+A requester whose endpoints take nothing costs a pass the time of a delivery for each thing that is sent to it: twelve seconds at most, whether it is sent to the requester alone or in a session. So a pass reads the mailbox and follows its tasks first, and brings again what was kept last, the longest-waiting first. What a requester asks stands behind what the others ask from the moment something is kept for it: whoever named endpoints that say nothing is the one that waits for them. Eight things are kept for one requester, and 64 for one agent. A requester with eight things waiting has its next request refused, and the agent is not asked. A refusal is said once, and the outbox keeps nothing of it. What is not taken beyond that is not kept: `relay` and the log say that it was lost.
+
+A session is whatever its opener wrote: the record is unsigned, and names up to sixty-four other minds, with or without their leave. A bridged mind answers in a session that has at most eight other participants. In a larger one it answers whoever asked, outside the session, and nobody else. What it says states until when it may be delivered, an hour, in a session as outside one.
+
+One requester has sixteen tasks open with an agent at most. An agent that asks for more in each task leaves each open, and they are the requester's to answer or to let end: one mind does not have all the tasks an agent may have open. The Receipt of a task whose end was lost so is among the bridged mind's records.
 
 A pass that comes back from the agent, from a file or from a requester's endpoint asks whether it still holds the bridged mind's directory. One that stood still for half a minute has lost it to another process, which has dealt with the request by then: it writes, signs and sends nothing more.
 
@@ -110,6 +114,8 @@ The mind's ID is its address without `did:oip:`. The gateway serves no mind that
 - the JSON-RPC binding of A2A 1.0: `SendMessage`, `GetTask`, `ListTasks` and `CancelTask`. The interface is at the mind's URL, with or without a slash after it.
 
 An A2A client has no mind, so the gateway's own mind speaks for it. Each message is a packet of the gateway's with verb `request`, in a session the gateway opens with the mind for each A2A context. The packet's goal says that it carries the words of an A2A client, its thread is the task's ID, and its references name the A2A message. The mind answers as it answers any packet.
+
+A message that no endpoint of the mind took at once is kept, and each reading of the gateway's mailbox tries it again, for an hour. Its task says `submitted` meanwhile. One that can be brought no more ends its task as `failed`, in the gateway's own words: a client is not left to believe for ever that the mind has it. A task holds 128 messages, of which one place is kept for the mind, so that its answer has room where a client's message took the last but one.
 
 | The mind answers with                  | The A2A client sees                                                 |
 | -------------------------------------- | ------------------------------------------------------------------- |
@@ -144,28 +150,34 @@ It works the other way too. A client that has a mind of its own may put a whole 
 
 ## Limits
 
-| Limit                                                              |            |
-| ------------------------------------------------------------------ | ---------- |
-| An Agent Card                                                      | 256 KiB    |
-| An agent's content carried in one packet                           | 256 KiB    |
-| Files of one task fetched for their digest                         | 8          |
-| Tasks of one agent that it has not ended, followed at a time       | 256        |
-| How long a task that does not end is followed                      | 30 days    |
-| How long what no endpoint took is kept, to be brought again        | 30 days    |
-| Before what no endpoint took is sent again, the first time         | 1 hour     |
-| The longest between two such sendings                              | 1 day      |
-| What no endpoint took, kept for one requester                      | 8          |
-| What no endpoint took, kept for one agent                          | 64         |
-| A request of an A2A client                                         | 1 MiB      |
-| How long a client waits for a mind                                 | 1 minute   |
-| How long a task that has ended is kept                             | 30 days    |
-| Messages one task of a served mind holds                           | 128        |
-| What was said and delivered in one such task                       | 2 MiB      |
-| Endpoints of a requester that an answer is brought to              | 3          |
-| How long the delivery of one packet to one requester takes at most | 12 seconds |
-| How long an A2A client has to send the head of a request           | 10 seconds |
-| How long an A2A client has to send a whole request                 | 30 seconds |
-| Connections of A2A clients open at a time                          | 256        |
+| Limit                                                                           |            |
+| ------------------------------------------------------------------------------- | ---------- |
+| An Agent Card                                                                   | 256 KiB    |
+| An agent's content carried in one packet                                        | 256 KiB    |
+| Files of one task fetched for their digest                                      | 8          |
+| Tasks of one agent that it has not ended, followed at a time                    | 256        |
+| Of those, the tasks of one requester                                            | 16         |
+| How long a task that does not end is followed                                   | 30 days    |
+| How long what no endpoint took is kept, to be brought again                     | 30 days    |
+| Before what no endpoint took is sent again, the first time                      | 1 hour     |
+| The longest between two such sendings                                           | 1 day      |
+| What no endpoint took, kept for one requester                                   | 8          |
+| What no endpoint took, kept for one agent                                       | 64         |
+| Copies of one question whose answer goes on with its task                       | 8          |
+| Other participants of a session in which a bridged mind answers                 | 8          |
+| How long what a bridged mind says may be delivered, in a session or outside one | 1 hour     |
+| A request of an A2A client                                                      | 1 MiB      |
+| How long a client waits for a mind                                              | 1 minute   |
+| How long a task that has ended is kept                                          | 30 days    |
+| Messages one task of a served mind holds                                        | 128        |
+| Of those, kept for the mind's own word                                          | 1          |
+| How long a client's message may be brought to a served mind                     | 1 hour     |
+| What was said and delivered in one such task                                    | 2 MiB      |
+| Endpoints of a requester that an answer is brought to                           | 3          |
+| How long the delivery of one packet to one requester takes at most              | 12 seconds |
+| How long an A2A client has to send the head of a request                        | 10 seconds |
+| How long an A2A client has to send a whole request                              | 30 seconds |
+| Connections of A2A clients open at a time                                       | 256        |
 
 ## Conformance
 
@@ -181,17 +193,17 @@ The program is made of these, and each can be used alone. A `Gateway` bridges ag
 
 ## What it exports
 
-| Export                                                                                                                                                                                                 |                                                                                    |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
-| `main`, `Host`, `Reach`, `Serving`, `VERSION`                                                                                                                                                          | The program `oip-bridge-a2a`                                                       |
-| `Gateway`, `GatewayEdges`, `Bridged`, `BridgeError`, `PROTOCOL`, `RELAY_HOLD_FILE`, `DELIVERY`                                                                                                         | Bridges A2A agents, and relays between each bridged mind and its agent             |
-| `Relayed`, `MAX_OPEN_TASKS`, `MAX_FOLLOWED_SECONDS`, `RESEND_SECONDS`, `MAX_RESEND_SECONDS`, `MAX_KEPT`, `MAX_KEPT_FOR_ONE`, `MAX_CARRIED_BYTES`, `MAX_FETCHED`                                        | What one pass of the relay did, and the relay's limits                             |
-| `readCard`, `ReadCard`, `AgentCard`, `AgentInterface`, `AgentSkill`, `AgentExtension`, `CardSignature`, `interfaceOf`, `supports`                                                                      | Reads an Agent Card as a stranger's data                                           |
-| `CARD_PATH`, `A2A_VERSION`, `MAX_CARD_BYTES`, `MAX_CARD_ITEMS`, `MAX_CARD_TEXT`                                                                                                                        | Where a card is, the version of A2A that is spoken, and how much of a card is read |
-| `verifySignatures`, `CardSignatures`, `KeySource`, `PublicJwk`                                                                                                                                         | Verifies the signatures on a card (A2A, 8.4)                                       |
-| `capabilitiesOf`, `cardFor`, `Served`, `saidOf`, `Said`, `isTerminal`, `TASK_STATES`, `TaskState`, `OIP_EXTENSION`, `OIP_MEDIA_TYPE`, `TAG_NAMESPACE`                                                  | The mapping of Layer 0, 3.1 and 3.2, as functions                                  |
-| `sendMessage`, `getTask`, `cancelTask`, `readMessage`, `A2aError`, `Malformed`, `Agent`, `Ask`, `Get`, `Answered`                                                                                      | Speaks A2A to an agent, and reads what a stranger answers                          |
-| `A2aMessage`, `Part`, `Task`, `Artifact`, `MAX_PARTS`, `MAX_ARTIFACTS`, `MAX_ID`                                                                                                                       | The things of A2A as far as the gateway reads them, and how much of them it reads  |
-| `Front`, `FrontOptions`, `ServedMind`, `Taking`, `Held`, `Asked`, `Page`, `MAX_KEPT_SECONDS`, `MAX_UNANNOUNCED_SECONDS`, `MAX_IDLE_CONTEXT_SECONDS`, `MAX_TASKS`, `MAX_TASK_MESSAGES`, `MAX_TASK_SIZE` | Minds as A2A agents: the tasks the gateway keeps for them                          |
-| `A2aServer`, `Asking`, `Answer`, `Fault`, `MAX_REQUEST_BYTES`                                                                                                                                          | The JSON-RPC binding of A2A 1.0, as a function from a request to an answer         |
-| `listen`, `LISTENING`, `Listening`, `ServedInterface`                                                                                                                                                  | The interface on a port, and the reading of the gateway's mailbox                  |
+| Export                                                                                                                                                                                                                    |                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `main`, `Host`, `Reach`, `Serving`, `VERSION`                                                                                                                                                                             | The program `oip-bridge-a2a`                                                       |
+| `Gateway`, `GatewayEdges`, `Bridged`, `BridgeError`, `PROTOCOL`, `RELAY_HOLD_FILE`, `DELIVERY`                                                                                                                            | Bridges A2A agents, and relays between each bridged mind and its agent             |
+| `Relayed`, `MAX_OPEN_TASKS`, `MAX_OPEN_FOR_ONE`, `MAX_FOLLOWED_SECONDS`, `RESEND_SECONDS`, `MAX_RESEND_SECONDS`, `MAX_KEPT`, `MAX_KEPT_FOR_ONE`, `MAX_QUESTION_COPIES`, `MAX_CARRIED_BYTES`, `MAX_FETCHED`                | What one pass of the relay did, and the relay's limits                             |
+| `readCard`, `ReadCard`, `AgentCard`, `AgentInterface`, `AgentSkill`, `AgentExtension`, `CardSignature`, `interfaceOf`, `supports`                                                                                         | Reads an Agent Card as a stranger's data                                           |
+| `CARD_PATH`, `A2A_VERSION`, `MAX_CARD_BYTES`, `MAX_CARD_ITEMS`, `MAX_CARD_TEXT`                                                                                                                                           | Where a card is, the version of A2A that is spoken, and how much of a card is read |
+| `verifySignatures`, `CardSignatures`, `KeySource`, `PublicJwk`                                                                                                                                                            | Verifies the signatures on a card (A2A, 8.4)                                       |
+| `capabilitiesOf`, `cardFor`, `Served`, `saidOf`, `Said`, `isTerminal`, `TASK_STATES`, `TaskState`, `OIP_EXTENSION`, `OIP_MEDIA_TYPE`, `TAG_NAMESPACE`                                                                     | The mapping of Layer 0, 3.1 and 3.2, as functions                                  |
+| `sendMessage`, `getTask`, `cancelTask`, `readMessage`, `A2aError`, `Malformed`, `Agent`, `Ask`, `Get`, `Answered`                                                                                                         | Speaks A2A to an agent, and reads what a stranger answers                          |
+| `A2aMessage`, `Part`, `Task`, `Artifact`, `MAX_PARTS`, `MAX_ARTIFACTS`, `MAX_ID`                                                                                                                                          | The things of A2A as far as the gateway reads them, and how much of them it reads  |
+| `Front`, `FrontOptions`, `ServedMind`, `Taking`, `Held`, `Asked`, `Page`, `MESSAGE_SECONDS`, `MAX_KEPT_SECONDS`, `MAX_UNANNOUNCED_SECONDS`, `MAX_IDLE_CONTEXT_SECONDS`, `MAX_TASKS`, `MAX_TASK_MESSAGES`, `MAX_TASK_SIZE` | Minds as A2A agents: the tasks the gateway keeps for them                          |
+| `A2aServer`, `Asking`, `Answer`, `Fault`, `MAX_REQUEST_BYTES`                                                                                                                                                             | The JSON-RPC binding of A2A 1.0, as a function from a request to an answer         |
+| `listen`, `LISTENING`, `Listening`, `ServedInterface`                                                                                                                                                                     | The interface on a port, and the reading of the gateway's mailbox                  |

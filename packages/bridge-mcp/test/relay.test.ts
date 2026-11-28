@@ -8,7 +8,7 @@
  * says.
  */
 
-import { existsSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { MAX_REVOCATIONS_READ, type Message, systemClock } from "@oip/client";
@@ -19,7 +19,15 @@ import {
   problemDetails,
   sha256Digest,
 } from "@oip/core";
-import { Arrivals, fileNameOf, keepRecords, openMind, Store, UsageError } from "@oip/local";
+import {
+  Arrivals,
+  fileNameOf,
+  keepRecords,
+  MAX_SESSION_OTHERS,
+  openMind,
+  Store,
+  UsageError,
+} from "@oip/local";
 import { clause } from "@oip/testkit";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -28,6 +36,7 @@ import {
   digestOf,
   Gateway,
   jsonText,
+  MAX_PASSED_OVER,
   MAX_REFS,
   MAX_RESULT_BYTES,
   MAX_WAITING_SECONDS,
@@ -776,6 +785,30 @@ describe("the operator's checks", () => {
     }
   });
 
+  it("keep no more notes of what readings passed over than a bound: the oldest go, and nothing rests on one", async () => {
+    const noted = new Store<string>(join(directory, "revocations"));
+    const before = noted.count();
+    const id = (at: number): string =>
+      `bciqe${"abcdefghijklmnop"[at % 16] ?? "a"}${"abcdefghijklmnop"[Math.floor(at / 16) % 16] ?? "a"}${"abcdefghijklmnop"[Math.floor(at / 256) % 16] ?? "a"}${"abcdefghijklmnop"[Math.floor(at / 4096) % 16] ?? "a"}${"a".repeat(46)}a`;
+    const many = MAX_PASSED_OVER + 3 - before;
+    // Written as the store writes them, and without waiting for the disk each time.
+    mkdirSync(join(directory, "revocations"), { recursive: true });
+    const fileOf = (at: number): string => join(directory, "revocations", noted.nameOf(id(at)));
+    for (let at = 0; at < many; at += 1) {
+      writeFileSync(fileOf(at), JSON.stringify({ key: id(at), value: id(0) }));
+    }
+    // The first three were noted long ago.
+    const long = new Date(Date.now() - 86_400_000);
+    for (let at = 0; at < 3; at += 1) utimesSync(fileOf(at), long, long);
+    expect(noted.count()).toBe(MAX_PASSED_OVER + 3);
+    await relay();
+    expect(noted.count()).toBe(MAX_PASSED_OVER);
+    for (let at = 0; at < 3; at += 1) expect(noted.has(id(at)), String(at)).toBe(false);
+    expect(noted.has(id(3))).toBe(true);
+    expect(MAX_PASSED_OVER).toBe(4096);
+    for (let at = 3; at < many; at += 1) noted.delete(id(at));
+  }, 60_000);
+
   it(`${clause("L0 2.1")} are asked before anything is read for a requester: a mind they do not name, sending for another they do not name, has no feed fetched for it`, async () => {
     // What the gateway's own mind asks of the network, by the path of each request.
     const asked: string[] = [];
@@ -814,6 +847,21 @@ describe("the operator's checks", () => {
       named = await forTheFirm("For a firm the operator named.");
       expect(await watched().relay(ENDPOINT)).toMatchObject({ called: [named], declined: [] });
       expect(feeds().length).toBeGreaterThan(0);
+      expect((await answers("boris")).map(({ verb }) => verb)).toStrictEqual(["deliver"]);
+      // A tool that is open to anyone is open to the sender. The mind it sends for cannot
+      // change the answer then, and no feed is read for it: a stranger with two minds of its
+      // own does not have the feed of one read at every pass, whatever the policy.
+      allow({ echo: "anyone" });
+      asked.length = 0;
+      const open = await forTheFirm("For a firm, to a tool that is anyone's.");
+      expect(await watched().relay(ENDPOINT)).toMatchObject({ called: [open], declined: [] });
+      expect(feeds()).toStrictEqual([]);
+      expect((await answers("boris")).map(({ verb }) => verb)).toStrictEqual(["deliver"]);
+      // And where the sender is named itself, the same.
+      allow({ echo: [boris] });
+      const own = await forTheFirm("For a firm, by a sender the operator named.");
+      expect(await watched().relay(ENDPOINT)).toMatchObject({ called: [own], declined: [] });
+      expect(feeds()).toStrictEqual([]);
       expect((await answers("boris")).map(({ verb }) => verb)).toStrictEqual(["deliver"]);
     } finally {
       keepRecords(opened);
@@ -1586,6 +1634,49 @@ describe("a Commitment the bridged mind entered into", () => {
     try {
       await call("boris", "echo", { text: "Hers, not mine." }, { context: { refs: [ref] } });
       expect(await relay()).toMatchObject({ receipts: [] });
+      // Sent for her by a mind she let send for her, it is hers: the one case in which the
+      // mind a packet was sent for changes the answer of a tool that is open to its sender.
+      // Her feed is read then, and for no request that names no promise she is owed under.
+      const hers = await place.mind("amina");
+      let delegation;
+      try {
+        delegation = await hers.mind.delegate({
+          delegate: boris,
+          command: "/oip/send",
+          expires: "2099-01-01T00:00:00Z",
+        });
+      } finally {
+        keepRecords(hers);
+        hers.mind.close();
+      }
+      const asked: string[] = [];
+      const watched = (): Gateway =>
+        new Gateway(
+          place.where("gateway", {
+            fetch: (request) => {
+              asked.push(new URL(request.url).pathname);
+              return fetch(request);
+            },
+          }),
+          { connect: tools.connect },
+        );
+      const feeds = (): number => asked.filter((path) => path.endsWith("/feed")).length;
+      const forHer = { onBehalfOf: { mind: amina, chain: [delegation] } };
+      await call("boris", "echo", { text: "For her, under no promise." }, forHer);
+      expect(await watched().relay(ENDPOINT)).toMatchObject({ receipts: [] });
+      expect(feeds()).toBe(0);
+      await call(
+        "boris",
+        "echo",
+        { text: "For her, under hers." },
+        {
+          ...forHer,
+          context: { refs: [ref] },
+        },
+      );
+      expect(await watched().relay(ENDPOINT)).toMatchObject({ receipts: [{ about: ref }] });
+      expect(feeds()).toBeGreaterThan(0);
+      await answers("boris");
     } finally {
       allow({ "*": [amina] });
     }
@@ -1774,6 +1865,91 @@ describe("a Commitment the bridged mind entered into", () => {
     expect((await relay()).receipts).toStrictEqual([]);
     expect(await answer("amina")).toMatchObject({ verb: "error" });
     expect(tools.calls).toHaveLength(made);
+  });
+
+  it(`${clause("L0 2.1", "L1 11.5")} has the feed of the mind a request was sent for read where that mind is owed and the sender is not, and not where the sender is owed itself`, async () => {
+    // What the gateway's minds ask of the network for Amina's feed.
+    const asked: string[] = [];
+    const watched = (): Gateway =>
+      new Gateway(
+        place.where("gateway", {
+          fetch: (request) => {
+            asked.push(new URL(request.url).pathname);
+            return fetch(request);
+          },
+        }),
+        { connect: tools.connect },
+      );
+    const hersRead = (): number =>
+      asked.filter(
+        (path) => path.endsWith("/feed") && path.includes(amina.slice("did:oip:".length)),
+      ).length;
+    // The tool is open to anyone, so to Boris: who he sends for changes nothing of whether
+    // it is called. It can change whether the call is one under a promise.
+    allow({ echo: "anyone" });
+    const hers = await place.mind("amina");
+    try {
+      const delegation = await hers.mind.delegate({
+        delegate: boris,
+        command: "/oip/send",
+        expires: "2099-01-01T00:00:00Z",
+      });
+      const forAmina = (words: string, ref: string): Promise<string> =>
+        call(
+          "boris",
+          "echo",
+          { text: words },
+          { onBehalfOf: { mind: amina, chain: [delegation] }, context: { refs: [ref] } },
+        );
+      // Owed to Amina alone. Boris sends for her: her feed is read, her delegation stands, and
+      // the call is one under her promise.
+      const { ref } = await entered("The server echoes for Amina, whoever asks for her.");
+      const first = await forAmina("For Amina.", ref);
+      const did = await watched().relay(ENDPOINT);
+      expect(did).toMatchObject({ called: [first], receipts: [{ about: ref }] });
+      expect(hersRead()).toBeGreaterThan(0);
+      // Owed to Amina and to Boris. He is owed himself: the mind he sends for cannot change
+      // the answer, and no feed is read for it.
+      const proposed = await hers.mind.commitment({
+        parties: [
+          { mind: amina, role: "creditor", required: true },
+          { mind: boris, role: "creditor", required: true },
+          { mind: bridged, role: "debtor", required: true },
+        ],
+        promise: "The server echoes for Amina and for Boris.",
+        terms: {},
+      });
+      const his = await place.mind("boris");
+      const byBoth = await his.mind.cosign(proposed);
+      his.mind.close();
+      const its = await openMind({ edges: place.machine(), dir: directory });
+      const signed = await its.mind.cosign(byBoth);
+      keepRecords(its);
+      its.mind.close();
+      const both = `${amina}/${contentId(signed)}`;
+      asked.length = 0;
+      const second = await forAmina("For Amina, by one who is owed too.", both);
+      const again = await watched().relay(ENDPOINT);
+      expect(again).toMatchObject({ called: [second], receipts: [{ about: both }] });
+      expect(hersRead()).toBe(0);
+      // Amina takes her delegation back. Under the promise that is hers alone her feed is
+      // read, and Boris is served as himself: the tool is called, and under no promise.
+      await hers.mind.revoke(delegation);
+      asked.length = 0;
+      const third = await forAmina("For Amina, who has taken it back.", ref);
+      const last = await watched().relay(ENDPOINT);
+      expect(last).toMatchObject({ called: [third], receipts: [] });
+      expect(hersRead()).toBeGreaterThan(0);
+      expect((await answers("boris")).map(({ verb }) => verb)).toStrictEqual([
+        "deliver",
+        "deliver",
+        "deliver",
+      ]);
+    } finally {
+      keepRecords(hers);
+      hers.mind.close();
+      allow({ "*": [amina] });
+    }
   });
 });
 
@@ -1995,6 +2171,37 @@ describe("an answer to a requester that cannot be reached", () => {
       allow({ "*": [amina] });
     }
   });
+
+  it("does not say that an answer is lost which an endpoint took at a later try: what the outbox brought has arrived", async () => {
+    const dora = await place.make("dora-later");
+    const away = {
+      fetch: (request: Request): Promise<Response> =>
+        request.method === "POST" && request.url.includes(dora.slice("did:oip:".length))
+          ? Promise.reject(new TypeError("fetch failed"))
+          : fetch(request),
+    };
+    allow({ "*": [dora] });
+    try {
+      const id = await call("dora-later", "echo", { text: "Reach me a little later." });
+      // Her home is away. The tool ran, and the outbox keeps the answer.
+      const first = await on(away).relay(ENDPOINT);
+      expect(first).toMatchObject({ called: [id], sent: [{ verb: "deliver", to: dora }] });
+      const answer = first.sent[0]?.id;
+      // Ten minutes on her home is back, and the outbox's try is due: the answer arrives. The
+      // outbox holds it no more, and that is not the loss of it.
+      const later = { now: () => BigInt(Date.now() + 600_000) * 1_000_000n };
+      const second = await on({ clock: later }).relay(ENDPOINT);
+      expect(second.lost).toStrictEqual([]);
+      expect(second).toMatchObject({ called: [], failed: [] });
+      const got = await answers("dora-later");
+      expect(got.map(({ verb, replyTo }) => [verb, replyTo])).toStrictEqual([["deliver", id]]);
+      expect(answer).toBeDefined();
+      // And nothing is said of it at the pass after.
+      expect((await on({ clock: later }).relay(ENDPOINT)).lost).toStrictEqual([]);
+    } finally {
+      allow({ "*": [amina] });
+    }
+  });
 });
 
 describe("a request made in a session", () => {
@@ -2024,4 +2231,66 @@ describe("a request made in a session", () => {
       expect(delivered).toHaveLength(1);
     }
   });
+
+  it(`${clause("L1 14.3")} is answered in a session of few minds, for an hour, and to whoever asked alone in a session of many: a session is whatever its opener wrote`, async () => {
+    // Minds nobody has made: whoever opens a session names whom it likes (Layer 1, 14.1).
+    const nobody = (at: number): string =>
+      `did:oip:bciqd${"abcdefghijklmnop"[at % 16] ?? "a"}${"a".repeat(49)}a`;
+    /** Amina asks in a session with so many others beside the bridged mind and herself. */
+    const asks = async (strangers: number, text: string): Promise<string> => {
+      const opened = await place.mind("amina");
+      try {
+        const others = [bridged, ...Array.from({ length: strangers }, (_, at) => nobody(at))];
+        const session = (await opened.mind.openSession(others)).id;
+        await opened.mind.send({
+          to: others,
+          verb: "request",
+          session,
+          queue: false,
+          content: { mediaType: "application/json", body: { tool: "echo", arguments: { text } } },
+        });
+        return session;
+      } finally {
+        keepRecords(opened);
+        opened.mind.close();
+      }
+    };
+    /** The packets of the bridged mind that Amina was brought, as they were signed. */
+    const brought = async (): Promise<{ to: unknown; session?: string; expires?: string }[]> => {
+      const opened = await place.mind("amina");
+      try {
+        const read = await opened.mind.receive();
+        return read.received
+          .filter(({ from }) => from === bridged)
+          .map(({ packet }) => ({
+            to: packet.to,
+            ...(packet.session === undefined ? {} : { session: packet.session }),
+            ...(packet.expires === undefined ? {} : { expires: packet.expires }),
+          }));
+      } finally {
+        keepRecords(opened);
+        opened.mind.close();
+      }
+    };
+    expect(MAX_SESSION_OTHERS).toBe(8);
+    // Eight others, Amina among them: the answer is the session's, and says until when it
+    // may be delivered, as an answer outside a session does. One that said nothing of it was
+    // kept and tried for days.
+    const few = await asks(MAX_SESSION_OTHERS - 1, "To the eight of us.");
+    expect((await relay()).called).toHaveLength(1);
+    const [within] = await brought();
+    expect(within).toMatchObject({ session: few });
+    expect(within?.to).toHaveLength(MAX_SESSION_OTHERS);
+    expect(within?.expires).toBeDefined();
+    // Nine others: the answer goes to whoever asked, outside the session, and to nobody else.
+    // No packet of the bridged mind's goes to minds a stranger named.
+    await asks(MAX_SESSION_OTHERS, "To the nine of us.");
+    const did = await relay();
+    expect(did.called).toHaveLength(1);
+    const [alone] = await brought();
+    expect(alone).toMatchObject({ to: [amina] });
+    expect(alone).not.toHaveProperty("session");
+    expect(alone?.expires).toBeDefined();
+    expect(did.lost).toStrictEqual([]);
+  }, 60_000);
 });

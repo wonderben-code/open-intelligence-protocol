@@ -41,3 +41,9 @@ After the third review ([ADR-0041](../docs/adr/0041-what-the-third-gateway-revie
 - Where the gateway cannot tell whether a delegation stands, because its author signed a Revocation with a key it has since given up, it declines at once and says so.
 - A feed that lists more Revocations than one reading fetches is read in the passes it takes.
 - `Relayed.lost` names an answer the outbox gave up, and `Relayed.failed` may name the outbox in place of a packet.
+
+After the fourth review ([ADR-0043](../docs/adr/0043-what-the-fourth-gateway-review-changed.md)):
+
+- A feed is read only where it can change the answer: the tool is open to the mind a request was sent for and not to its sender, or the request names a Commitment that the bridged mind owes that mind and not the sender. A feed that a home serves in more than a hundred pages is declined as one of too many entries is.
+- The bridged mind answers in a session of at most eight other participants, for an hour, and whoever asked alone, outside the session, in a larger one.
+- The notes of what readings passed over are bounded (`MAX_PASSED_OVER`): beyond 4,096 the oldest go.

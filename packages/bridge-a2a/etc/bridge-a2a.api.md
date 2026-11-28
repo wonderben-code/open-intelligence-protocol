@@ -378,10 +378,16 @@ export const MAX_KEPT_FOR_ONE = 8;
 export const MAX_KEPT_SECONDS = 2592000;
 
 // @public
+export const MAX_OPEN_FOR_ONE = 16;
+
+// @public
 export const MAX_OPEN_TASKS = 256;
 
 // @public
 export const MAX_PARTS = 32;
+
+// @public
+export const MAX_QUESTION_COPIES = 8;
 
 // @public
 export const MAX_REQUEST_BYTES = 1048576;
@@ -400,6 +406,9 @@ export const MAX_TASKS = 4096;
 
 // @public
 export const MAX_UNANNOUNCED_SECONDS = 86400;
+
+// @public
+export const MESSAGE_SECONDS = 3600;
 
 // @public
 export const OIP_EXTENSION = "https://github.com/wonderben-code/open-intelligence-protocol/blob/main/spec/layer-0-bridge.md#a2a-extension";

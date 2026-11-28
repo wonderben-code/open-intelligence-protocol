@@ -503,6 +503,7 @@ describe("the README", () => {
         "DeliveryLimits",
         "DidLike",
         "Endpoint",
+        "FeedReading",
         "Fetch",
         "Fields",
         "Finding",

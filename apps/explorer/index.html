@@ -27,6 +27,13 @@ SPDX-License-Identifier: Apache-2.0
   </head>
   <body>
     <div id="root"></div>
+    <!-- The page verifies in the browser, so it is nothing without script: it says so, and does not stay blank. -->
+    <noscript>
+      <p>
+        OIP Explorer verifies every signature in your browser, and needs JavaScript to do it. With
+        scripts off there is nothing here to read.
+      </p>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

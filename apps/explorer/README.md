@@ -58,6 +58,7 @@ A mind that cannot be verified is not shown in part: the page says that it could
 - **Requests to the resolvers and indexers you chose.** They learn which minds you look at.
 - **Requests to a mind's homes, when you press _Read the feed_.** A feed is served by the mind's homes, which its verified log names. They are hosts you did not choose, so the page shows which they are and asks them only when told to.
 - **Nothing else.** The page loads no font, script, style or image from anywhere but its own site, sends no referrer, and its Content Security Policy allows no other source. The address of a mind is in the fragment of the URL, which a browser does not send to the site's host.
+- **A link you follow.** Each reason the page gives names the clause of the specification that asks for it, as a link to the specification on github.com. Following one leaves the site, in the same tab, and GitHub then knows that you came. The page asks GitHub for nothing by itself.
 
 A test walks the site in Chromium and reads the list of every origin the page asked (`test/browser.test.ts`).
 
@@ -67,7 +68,8 @@ A test walks the site in Chromium and reads the list of every origin the page as
 - **A status is worked out from what was read.** The page judges a Commitment by the feed in front of it. A Receipt on a feed that was not read is not counted, and the page says so.
 - **Checkpoints are not fetched.** No service serves a mind's checkpoints yet. The page shows what one must say, to compare with one from elsewhere.
 - **A profile is the mind's own word.** The page shows that a mind calls itself "Lexis Ltd", not that it is the firm. Verified aliases (Layer 0, Section 4) are not shown yet.
-- **Whoever serves the site serves the verifier.** If that matters, build it yourself and open it from your own machine.
+- **Whoever serves the site serves the verifier.** If that matters, build it yourself and serve it from your own machine (`pnpm --filter @oip/explorer preview`). Opened as a file from a disk the page is blank: a browser refuses a script that has no origin.
+- **A status is a word, and no more.** Layer 2, 8.3 asks a display to show who made the claim behind a `broken` status, and 5.4 to show a party that is bound through a delegate with the policy that bounds the delegate. The page shows neither yet: it gives the status, coloured by whether it is one of a thing done, of a thing gone wrong, or neither, and the record itself for whoever wants the rest.
 
 The [threat model](../../docs/threat-models/explorer.md) has these at length, and [ADR-0032](../../docs/adr/0032-the-explorer.md) the reasons for the design.
 

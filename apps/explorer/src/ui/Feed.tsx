@@ -188,8 +188,9 @@ function Entries({ view, fed }: { view: FeedView; fed: ReadonlySet<string> }): R
       ) : (
         <>
           <p className="verified">
-            {String(total)} {total === 1 ? "entry" : "entries"}, each signed by the mind and each in
-            its place in the chain.
+            {total === 1
+              ? "1 entry, signed by the mind and in its place in the chain."
+              : `${String(total)} entries, each signed by the mind and each in its place in the chain.`}
             {view.refused > 0 && ` ${String(view.refused)} that did not verify are not listed.`}
             {view.equivocation > 0 &&
               ` ${String(view.equivocation)} more stand at a place the feed had filled already.`}

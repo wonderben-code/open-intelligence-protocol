@@ -74,7 +74,7 @@ Not this page's: it signs nothing and records nothing.
 
 ## Left open
 
-- **Whoever serves the files serves the verifier.** A host that changes the script changes what "verified" means. The site is built with source maps and from a public repository, so what is served can be compared with what was published. A reader who must be sure builds it and opens it from their own disk.
+- **Whoever serves the files serves the verifier.** A host that changes the script changes what "verified" means. The site is built with source maps and from a public repository, so what is served can be compared with what was published. A reader who must be sure builds it and serves it from their own machine (`pnpm --filter @oip/explorer preview`). Opened as a file from a disk, the built page is blank: a browser gives a file no origin, and refuses its script.
 - **A profile is a mind's own word.** The Explorer shows that a mind says its name is "Lexis Ltd". It does not show that it is the firm. Verified aliases (Layer 0, Section 4) are how a mind is tied to a domain, and the Explorer does not show them yet.
 - **The services chosen see the lookups.** A resolver learns which minds are asked for, an indexer what is browsed, and a home that somebody read a feed, each with the visitor's address on the internet. Choose services you would tell that.
 - **A reader sees what was read.** A status is worked out from the records the page has read in this visit. A Receipt on a feed that was not read is not counted. The page says so.

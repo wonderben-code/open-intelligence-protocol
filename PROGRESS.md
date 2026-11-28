@@ -4,7 +4,7 @@ This file is the live status of the Open Intelligence Protocol project, so that 
 
 **Last updated:** 21 November 2026 (UTC)
 
-## Where the build stands on this branch (21 November)
+## Where the build stands on this branch (28 November)
 
 This branch is `m9-bridge`. It is stacked on `m8-mcp-server`, `m7-cli`, `m6-client`, `m5-servers`, `m4-network`, `m3-delegation-web` and `m2-identity`, which are each ahead of `main`. The table below this section is the one on `main`, and is rewritten milestone by milestone as each closes; this section says where the work really is.
 
@@ -101,6 +101,17 @@ Reviews are made by fresh agents, which were not to be had between 19 and 21 Nov
 - **Nothing was tried for ever, in words only.** A request now expires, an agent or server that is away is asked once in a pass, and a slow one holds up nobody else.
 
 Queued from the reviews, for the closure round: what the client's first-sight fix changes for a packet seen long before its date (B20), a sentence in the documentation of the functions that "never throw" (B24), and how many records a mind holds for good (B5, for the performance pass of M12).
+
+**What the reviews of the fixes found** ([the record](reviews/build/M9-bridge.md), [ADR-0036](docs/adr/0036-what-the-second-gateway-reviews-changed.md)). Two more fresh reviews read the fixes. Neither called the milestone ready: seven findings of High severity, all in what the fixes had added. All seven are fixed, with most of the findings below them. What is still open is listed at the end of the record, and is owed before M9 closes.
+
+- **A revoked delegate still had tools called**, by naming its delegation in a way of its own choosing. Whose a delegation is, the delegation says, and whether it stands is the protocol's own rule, asked of the moment a gateway acts.
+- **A stranger could keep a pass far beyond its time.** The policy is asked before anything is read, a delivery is bounded by its sender, and each server and agent has a turn of its own.
+- **A key in a URL's query reached a packet, and a credential in a list of tools reached a profile.** A credential is searched for as the gateway itself writes it, and such a tool is left out of the profile.
+- **One silent mind stopped every task of the served side, and a task had no bound of size.** The reading of the mailbox waits for no message, and a task holds 128 messages and 2 MiB.
+
+**What the first run on GitHub found.** M9 reached GitHub for the first time on 21 November. Four faults showed there, and all four are fixed: the A2A TCK asks at the mind's URL with a slash after it, which the gateway answered with 404; the tests took an hour with coverage, and now take minutes ([ADR-0040](docs/adr/0040-nodes-own-scrypt-on-node.md): on Node the keystore uses Node's own scrypt); the linter ran out of memory, and now lints one package at a time; and one test raced a busy machine.
+
+**For Eks, from this stretch:** (a) Pull request #1 (M0) is marked as a draft for now, with a comment that says why. Its branch is the one this build's session pushes to, and on 21 November a safety copy of the later milestones was pushed there, which put them into the pull request. Nothing of M0 changed. Its branch goes back to M0 once M9, M10 and M11 are on their own branches, and the pull request is marked ready again. Nothing is needed from you. (b) CodeQL reported 22 alerts on that copy, in code of M2 to M11. The tools this build has cannot read them. They are at Security, then Code scanning, on GitHub: a screenshot or the list pasted into the session is enough for each to be fixed or answered. (c) The session stood still from 21 to 28 November: its worker was restarted every hour and no turn ran. Nothing was lost.
 
 **For Eks, from M9:** (1) The A2A TCK and the two new container images cannot be run in the place this is built: the TCK is another project's code, and there is no Docker. Both run on GitHub once this branch is pushed. `pnpm a2a:tck` runs the TCK on your machine, if you want to see it (it needs `uv`). (2) Submitting the DID resolver to the DIF Universal Resolver, and `did:oip` to the W3C DID Extensions registry, are gate G6. The image and its settings are ready. (3) [OEP-0006](oeps/oep-0006-bridge-clarifications.md) has ten items now, and waits for your word as the other OEPs do. Items 9 and 10 change what a gateway does, and are the ones most worth your reading. (4) The gateway for MCP servers is one more package, `@oip/bridge-mcp`, and one more name on npm at release (gate G2). It brings one runtime dependency, the MCP project's own client, which [ADR-0031](docs/adr/0031-the-mcp-gateway.md) gives the reasons for.
 

@@ -692,7 +692,7 @@ describe("a request to a bridged mind", () => {
         parts: [
           {
             mediaType: "text/plain",
-            body: "The gateway could not pass this on: the agent refused SendMessage: Content type not supported.",
+            body: 'The gateway could not pass this on: the agent refused SendMessage: "Content type not supported".',
           },
         ],
       },
@@ -1272,7 +1272,7 @@ describe("a pass that cannot do all of its work", () => {
     try {
       expect(await relay()).toStrictEqual({
         ...NOTHING,
-        failed: [{ task: lexis.last.id, message: "the agent refused GetTask: Internal error" }],
+        failed: [{ task: lexis.last.id, message: 'the agent refused GetTask: "Internal error"' }],
         open: 1,
       });
     } finally {

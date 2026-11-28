@@ -1866,6 +1866,91 @@ describe("a Commitment the bridged mind entered into", () => {
     expect(await answer("amina")).toMatchObject({ verb: "error" });
     expect(tools.calls).toHaveLength(made);
   });
+
+  it(`${clause("L0 2.1", "L1 11.5")} has the feed of the mind a request was sent for read where that mind is owed and the sender is not, and not where the sender is owed itself`, async () => {
+    // What the gateway's minds ask of the network for Amina's feed.
+    const asked: string[] = [];
+    const watched = (): Gateway =>
+      new Gateway(
+        place.where("gateway", {
+          fetch: (request) => {
+            asked.push(new URL(request.url).pathname);
+            return fetch(request);
+          },
+        }),
+        { connect: tools.connect },
+      );
+    const hersRead = (): number =>
+      asked.filter(
+        (path) => path.endsWith("/feed") && path.includes(amina.slice("did:oip:".length)),
+      ).length;
+    // The tool is open to anyone, so to Boris: who he sends for changes nothing of whether
+    // it is called. It can change whether the call is one under a promise.
+    allow({ echo: "anyone" });
+    const hers = await place.mind("amina");
+    try {
+      const delegation = await hers.mind.delegate({
+        delegate: boris,
+        command: "/oip/send",
+        expires: "2099-01-01T00:00:00Z",
+      });
+      const forAmina = (words: string, ref: string): Promise<string> =>
+        call(
+          "boris",
+          "echo",
+          { text: words },
+          { onBehalfOf: { mind: amina, chain: [delegation] }, context: { refs: [ref] } },
+        );
+      // Owed to Amina alone. Boris sends for her: her feed is read, her delegation stands, and
+      // the call is one under her promise.
+      const { ref } = await entered("The server echoes for Amina, whoever asks for her.");
+      const first = await forAmina("For Amina.", ref);
+      const did = await watched().relay(ENDPOINT);
+      expect(did).toMatchObject({ called: [first], receipts: [{ about: ref }] });
+      expect(hersRead()).toBeGreaterThan(0);
+      // Owed to Amina and to Boris. He is owed himself: the mind he sends for cannot change
+      // the answer, and no feed is read for it.
+      const proposed = await hers.mind.commitment({
+        parties: [
+          { mind: amina, role: "creditor", required: true },
+          { mind: boris, role: "creditor", required: true },
+          { mind: bridged, role: "debtor", required: true },
+        ],
+        promise: "The server echoes for Amina and for Boris.",
+        terms: {},
+      });
+      const his = await place.mind("boris");
+      const byBoth = await his.mind.cosign(proposed);
+      his.mind.close();
+      const its = await openMind({ edges: place.machine(), dir: directory });
+      const signed = await its.mind.cosign(byBoth);
+      keepRecords(its);
+      its.mind.close();
+      const both = `${amina}/${contentId(signed)}`;
+      asked.length = 0;
+      const second = await forAmina("For Amina, by one who is owed too.", both);
+      const again = await watched().relay(ENDPOINT);
+      expect(again).toMatchObject({ called: [second], receipts: [{ about: both }] });
+      expect(hersRead()).toBe(0);
+      // Amina takes her delegation back. Under the promise that is hers alone her feed is
+      // read, and Boris is served as himself: the tool is called, and under no promise.
+      await hers.mind.revoke(delegation);
+      asked.length = 0;
+      const third = await forAmina("For Amina, who has taken it back.", ref);
+      const last = await watched().relay(ENDPOINT);
+      expect(last).toMatchObject({ called: [third], receipts: [] });
+      expect(hersRead()).toBeGreaterThan(0);
+      expect((await answers("boris")).map(({ verb }) => verb)).toStrictEqual([
+        "deliver",
+        "deliver",
+        "deliver",
+      ]);
+    } finally {
+      keepRecords(hers);
+      hers.mind.close();
+      allow({ "*": [amina] });
+    }
+  });
 });
 
 describe("a Receipt the bridged mind published", () => {

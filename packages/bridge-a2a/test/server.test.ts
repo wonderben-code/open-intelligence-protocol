@@ -2219,4 +2219,30 @@ describe("what a gateway that serves keeps to, whoever asks", () => {
     // The tasks of a mind are in a directory of the mind's own.
     expect(join(gateway.home.dir, "front", "tasks", fileNameOf(mina))).toMatch(/[0-9a-f]{40}$/u);
   });
+
+  // The last of these tests: it forgets every task and every context that the others made.
+  it(`${clause("L0 3.1")} leaves the session of a context it forgets: a context is a session, and nothing more is said in this one`, async () => {
+    const done = await exchange({ message: message("A word in passing.") }, () => ({
+      verb: "decline",
+      ...text("Not today."),
+    }));
+    const session = done.reached[0]?.packet.session;
+    const held = async (): Promise<(string | undefined)[]> =>
+      (await gateway.mind.sessions()).map((view) => view.id);
+    expect(session).toBeDefined();
+    expect(await held()).toContain(session);
+    let ahead = 0n;
+    const keeper = new Front({
+      opened: gateway,
+      base: BASE,
+      version: "1",
+      clock: { now: () => systemClock.now() + ahead },
+    });
+    await keeper.pump();
+    expect(await held()).toContain(session);
+    // Thirty-one days on, the task is forgotten, and its context was last used long ago.
+    ahead = BigInt(31 * 86_400) * 1_000_000_000n;
+    await keeper.pump();
+    expect(await held()).not.toContain(session);
+  });
 });

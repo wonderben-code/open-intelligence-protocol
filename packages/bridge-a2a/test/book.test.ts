@@ -274,14 +274,22 @@ describe("what a gateway keeps no longer", () => {
         mind: OTHER,
       }),
     );
+    // So is one that a client was told of and that its mind never said a word in.
+    book.put(
+      task("never-answered", {
+        at: at(now - MAX_KEPT_SECONDS - 1),
+        state: "TASK_STATE_SUBMITTED",
+      }),
+    );
     book.put(task("untold-old", { at: at(now - MAX_UNANNOUNCED_SECONDS - 1), announced: false }));
     book.put(task("untold-new", { at: at(now - MAX_UNANNOUNCED_SECONDS + 1), announced: false }));
     for (const id of ["ended-long-ago", "ended-lately", "untold-old", "untold-new"]) {
       book.sent(`bciqpacket-${id}`, id);
     }
-    expect(book.sweep(ago)).toStrictEqual({ forgotten: 3, sessions: [] });
+    expect(book.sweep(ago)).toStrictEqual({ forgotten: 4, sessions: [] });
     expect(book.get(MINA, "ended-long-ago")).toBeUndefined();
     expect(book.get(MINA, "open-long-ago")).toBeUndefined();
+    expect(book.get(MINA, "never-answered")).toBeUndefined();
     expect(book.get(MINA, "untold-old")).toBeUndefined();
     expect(book.get(MINA, "ended-lately")).toBeDefined();
     expect(book.get(OTHER, "open-lately")).toBeDefined();

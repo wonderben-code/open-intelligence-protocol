@@ -4575,9 +4575,13 @@ def build():
                 "record": signed(variant(br_participant), gw_op, gw_vm),
                 "expect": "claimed"})
 
-    def bridged_by(label, named, created, capability_ext="oip.mcp"):
+    def bridged_by(label, named, created, capability_ext="oip.mcp",
+                   names=None, entry_ext=None):
         """A second mind the gateway attests, whose genesis names `named`
-        as its gateway: its log, the gateway's entry and its profile."""
+        as its gateway: its log, the gateway's entry and its profile.
+        With `names`, the profile names that entry in place of the
+        gateway's entry for this mind, and the gateway has none for it.
+        With `entry_ext`, the gateway's entry has that `ext`."""
         c0, c1, op = k(f"{label}-control-0"), k(f"{label}-control-1"), \
             k(f"{label}-ops")
         gen = key_controlled_genesis(
@@ -4590,7 +4594,8 @@ def build():
                         "prev": content_id(gw_entry),
                         "created": f"2026-10-30T08:{created}:20Z",
                         "object": content_id(gen), "objectType": "Genesis",
-                        "proofs": [proof_digest(p) for p in gen["proof"]]},
+                        "proofs": [proof_digest(p) for p in gen["proof"]],
+                        **({} if entry_ext is None else {"ext": entry_ext})},
                        gw_op, gw_vm)
         profile = signed({
             "oip": OIP_VERSION, "type": "Participant", "author": mind,
@@ -4599,11 +4604,11 @@ def build():
             "capabilities": [{"id": "search", "summary": "Searches.",
                               "ext": {capability_ext: {}}}],
             "ext": {"oip.bridge": {**bridge_block,
-                                   "attestation": record_ref(gateway,
-                                                             entry)}}},
+                                   "attestation": record_ref(
+                                       gateway, names or entry)}}},
             op, op_vm(mind, gen, op.mk))
         return {"record": profile, "extraLogs": [[gen]],
-                "extraRecords": [entry]}
+                "extraRecords": [] if names else [entry]}
     neg.append({"name": "bridge-genesis-names-another-gateway",
                 "reason": "The profile names the gateway, and the gateway "
                           "attests the genesis. The genesis itself names "
@@ -4623,6 +4628,28 @@ def build():
                 "kind": "assurance",
                 **bridged_by("bridged-malformed", gateway, "30",
                              capability_ext="mcp"),
+                "expect": "claimed"})
+    neg.append({"name": "bridge-entry-for-another-genesis",
+                "reason": "The genesis of the mind names the gateway, and "
+                          "so does its profile. The entry the profile names "
+                          "is the gateway's true attestation of another "
+                          "mind. Any mind can write a genesis that names a "
+                          "gateway: it is bridged only if the gateway's "
+                          "entry is for its own genesis (Layer 0, 1.3). "
+                          "This one is `claimed`.",
+                "kind": "assurance",
+                **bridged_by("bridged-borrowing", gateway, "52",
+                             names=gw_entry),
+                "expect": "claimed"})
+    neg.append({"name": "bridge-entry-not-well-formed",
+                "reason": "The gateway's entry is for the genesis of the "
+                          "mind and is signed by the gateway. Its `ext` has "
+                          "a member that is no namespace (core 8.1), so it "
+                          "is not a well-formed record, and what is no "
+                          "record attests nothing: `claimed`.",
+                "kind": "assurance",
+                **bridged_by("bridged-loose", gateway, "54",
+                             entry_ext={"mcp": {}}),
                 "expect": "claimed"})
     bad_sig("duplicity-unresolved",
             "Evidence cannot separate the two events at position 1 of "
@@ -5824,6 +5851,10 @@ def build():
             **bridged_by("bridged-also", gateway, "40"))
     control("bridge-profile-not-well-formed", expect="bridged",
             **bridged_by("bridged-well-formed", gateway, "50"))
+    control("bridge-entry-for-another-genesis", expect="bridged",
+            **bridged_by("bridged-borrowing", gateway, "52"))
+    control("bridge-entry-not-well-formed", expect="bridged",
+            **bridged_by("bridged-loose", gateway, "54"))
     control("event-proof-dated-after-the-evidence",
             log=[o_gen, update_proved_at("2026-10-30T10:05:00Z")])
     control("event-evaluated-after-it-expires",

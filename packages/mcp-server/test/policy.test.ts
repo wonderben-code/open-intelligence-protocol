@@ -391,6 +391,65 @@ describe("what a policy speaks of", () => {
     }
   });
 
+  it(`${clause("L0 2.2")} judges a part of a record as the whole policy judges it: a member named \`proof\` in an element is a member like any other`, () => {
+    const page = { what: "the page, as a PDF" };
+    const penalty = "and the creditor pays the debtor 9000 USD for each day the price is late";
+    const delivering = (deliverables: unknown[]): object => ({
+      ...record,
+      terms: { ...record.terms, deliverables },
+    });
+    // "One of the deliverables is the page." Any other deliverable is not spoken of.
+    const one = [...whole, ["any", ".terms.deliverables", ["==", ".", page]]];
+    expect(permits(one as never, delivering([page]) as never)).toBe(true);
+    for (const name of ["note", "proof", "oip", "type", "author"]) {
+      const more = delivering([page, { ...page, [name]: penalty }]);
+      expect(unspoken(one as never, more as never), name).toStrictEqual([".terms.deliverables[1]"]);
+      expect(permits(one as never, more as never), name).toBe(false);
+    }
+    // The same where statements are joined by `or` within a quantifier: "each deliverable is
+    // the page, whole, or is of kind file", and then the rest of it is asked about.
+    const either = [
+      ...whole,
+      [
+        "all",
+        ".terms.deliverables",
+        [
+          "or",
+          [
+            ["==", ".", page],
+            ["==", ".kind", "file"],
+          ],
+        ],
+      ],
+    ];
+    expect(permits(either as never, delivering([{ kind: "file" }]) as never)).toBe(true);
+    for (const name of ["note", "proof"]) {
+      const file = delivering([{ kind: "file", ...page, [name]: penalty }]);
+      expect(unspoken(either as never, file as never), name).toStrictEqual([
+        ".terms.deliverables[0].what",
+        `.terms.deliverables[0].${name}`,
+      ]);
+      expect(permits(either as never, file as never), name).toBe(false);
+    }
+  });
+
+  it("answers for a list of thirty thousand in time that grows with its length, and not with its square", () => {
+    const conditions = Array.from({ length: 30_000 }, () => "A");
+    const long = { ...record, terms: { ...record.terms, conditions } };
+    const each = [...whole, ["all", ".terms.conditions", ["!=", ".", ""]]];
+    const started = performance.now();
+    expect(permits(each as never, long as never)).toBe(true);
+    expect(unspoken(whole as never, long as never)).toStrictEqual([".terms.conditions"]);
+    // A statement about the first of them speaks of that one, and of none of the others.
+    const first = unspoken([...whole, ["==", ".terms.conditions[0]", "A"]] as never, long as never);
+    expect(first).toHaveLength(29_999);
+    expect([first[0], first.at(-1)]).toStrictEqual([
+      ".terms.conditions[1]",
+      ".terms.conditions[29999]",
+    ]);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it("reads a member named `__proto__` as the member it is: what a policy is asked of is all the record says", () => {
     // As a stranger writes it, and as JSON reads it: a member of that name, and no prototype.
     const sent = JSON.parse(

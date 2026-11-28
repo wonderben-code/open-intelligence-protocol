@@ -108,14 +108,17 @@ export class RecordSet implements RecordView {
     return ok(id);
   }
 
+  /** The record with this content ID, with every proof on it that verified, if one is held. */
   record(id: string): JudgedRecord | undefined {
     return this.#records.get(id);
   }
 
+  /** Layer 1, 11.5: the `Revocation` records held whose `revokes` names this content ID. */
   revocationsOf(id: string): readonly JudgedRecord[] {
     return this.#listed(this.#revocations.get(id));
   }
 
+  /** Layer 2, 6.2: the `Collective` records held whose `author` is this mind. */
   chartersOf(mind: string): readonly JudgedRecord[] {
     return this.#listed(this.#charters.get(mind));
   }

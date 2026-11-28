@@ -89,11 +89,8 @@ export function policyHolds(policy: unknown, record: JsonValue): boolean;
 export class RecordSet implements RecordView {
     constructor(options?: JudgeOptions);
     add(record: unknown): Validation<string>;
-    // (undocumented)
     chartersOf(mind: string): readonly JudgedRecord[];
-    // (undocumented)
     record(id: string): JudgedRecord | undefined;
-    // (undocumented)
     revocationsOf(id: string): readonly JudgedRecord[];
 }
 
@@ -125,7 +122,6 @@ export interface SubDelegationFields {
     readonly delegate: string;
     readonly expires?: string;
     readonly nonce: string;
-    // (undocumented)
     readonly notBefore?: string;
     readonly policy?: readonly PolicyStatement[];
 }

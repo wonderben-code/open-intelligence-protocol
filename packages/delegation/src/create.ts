@@ -34,6 +34,10 @@ export interface SubDelegationFields {
   readonly command?: string;
   /** Statements added to the parent's, every one of which is kept. */
   readonly policy?: readonly PolicyStatement[];
+  /**
+   * A timestamp: a proof made under the delegation counts only from then (Layer 1, 11.1). Default:
+   * none.
+   */
   readonly notBefore?: string;
   /** No later than the parent's. Default: the parent's own. */
   readonly expires?: string;

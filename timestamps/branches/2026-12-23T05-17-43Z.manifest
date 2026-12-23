@@ -1,0 +1,19 @@
+# Branch head manifest — 2026-12-23T05-17-43Z
+# repo: wonderben-code/open-intelligence-protocol
+# Each line: <branch> <tab> <head sha>. A commit hash contains its
+# entire ancestry, so stamping these heads stamps all history behind them.
+claude/sharp-dirac-6frk9h	2112555be5396b46dc0f8ccf89721530e0c31a53
+m1-core	4a12ba99a12015ce27572ca2082e85351a97e92c
+m10-demo	0666cb9e7b81a23f7e15e5952067266b50c93e4e
+m11-explorer	c9c6cf07840f7c1c28bfb89ce865ed26561b3912
+m12-hardening	112fffce8e5dd1f2cda7a290af07f42cf5e80a34
+m2-identity	6f5ed9f418ea91b21c97afb2d18626168f2672da
+m3-delegation-web	4714cb20e190cdfd18fbda818c7e8b4b879e50bb
+m4-network	95088ccbbdaebbb5db3f8eca6762419c1822e420
+m5-servers	487ec5a8567d50b6a274b89eb122a768999a060d
+m6-client	81d3a0bcb2f7a21dd52f929b6ff5f778e8b5c057
+m7-cli	9a22163c8d509e01dbd93aeb3b1ec675534e6f6b
+m8-mcp-server	fba71cd1b87394a15699f02aa43f4eac18159885
+m9-bridge	6e79c6b520779afdcc30a87021641c1e866dd01f
+main	3b57d06e2b60110d6fd88a821722e09ff9b9446a
+review-fixes	54b02b32168f6508508911ea9c9beb69d7b3890d

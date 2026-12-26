@@ -4,6 +4,7 @@
 /** The resolver as a running service, asked over a socket on this machine. */
 
 import { mkdtempSync, rmSync } from "node:fs";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -268,5 +269,62 @@ describe("what does the arithmetic of a signature", () => {
     const said = lines.find((line) => line["event"] === "OpenSSL is not in use");
     expect(said).toMatchObject({ level: "warn" });
     expect((await fetch(`${at}/healthz`)).status).toBe(200);
+  });
+});
+
+describe("the listener of a resolver that is running", () => {
+  /** How a connection that sends `text`, and no more, ends: what it was sent, and after how long. */
+  const sending = (port: number, text: string): Promise<{ received: string; took: number }> =>
+    new Promise((resolve) => {
+      const socket = connect(port, "127.0.0.1");
+      const started = Date.now();
+      let received = "";
+      socket.on("data", (data: Buffer) => (received += data.toString("latin1")));
+      socket.on("error", () => undefined);
+      socket.on("close", () => {
+        resolve({ received, took: Date.now() - started });
+      });
+      if (text !== "") socket.write(text);
+    });
+
+  it("gives a client as long to send a request as it is configured to, and no longer", async () => {
+    const { service } = await started({
+      OIP_RESOLVER_HEADERS_TIMEOUT_MS: "200",
+      OIP_RESOLVER_REQUEST_TIMEOUT_MS: "400",
+    });
+    const [silent, headers] = await Promise.all([
+      sending(service.port, ""),
+      sending(service.port, "GET /healthz HTTP/1.1\r\nHost: service.example\r\n"),
+    ]);
+    expect(silent.took).toBeLessThan(1500);
+    expect(headers.received).toMatch(/^HTTP\/1\.1 408 /u);
+    expect(headers.took).toBeLessThan(1500);
+    // The request has its own time, which `listener.test.ts` of `@oip/server` holds a server to.
+    expect(lines[0]).toMatchObject({
+      event: "starting",
+      headersTimeoutMs: "200",
+      requestTimeoutMs: "400",
+      maxConnections: "4096",
+    });
+  });
+
+  it("has as many connections open as it is configured to, and closes one more as it arrives", async () => {
+    const { service } = await started({ OIP_RESOLVER_MAX_CONNECTIONS: "2" });
+    const held = Array.from({ length: 2 }, () => connect(service.port, "127.0.0.1"));
+    await Promise.all(
+      held.map((socket) => new Promise((resolve) => socket.once("connect", resolve))),
+    );
+    const more = await sending(
+      service.port,
+      "GET /healthz HTTP/1.1\r\nHost: service.example\r\n\r\n",
+    );
+    expect(more.received).toBe("");
+    for (const socket of held) socket.destroy();
+  });
+
+  it("does not start where the headers of a request are given longer than the request", async () => {
+    await expect(started({ OIP_RESOLVER_HEADERS_TIMEOUT_MS: "30001" })).rejects.toThrow(
+      /OIP_RESOLVER_HEADERS_TIMEOUT_MS: the headers are part of the request/u,
+    );
   });
 });

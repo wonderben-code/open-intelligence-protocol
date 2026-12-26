@@ -24,8 +24,12 @@ import {
   describeConfig,
   every,
   flag,
+  holdListener,
   integer,
   list,
+  LISTENER_SETTINGS,
+  listenerLimits,
+  listenerOptions,
   Log,
   LogArchive,
   Metrics,
@@ -85,6 +89,11 @@ export const SETTINGS = {
     fallback: 60,
   }),
   MAX_STREAMS: integer("the most streams open at once", { min: 0, max: 100_000, fallback: 256 }),
+  MAX_STREAMS_PER_ADDRESS: integer("the most streams one address has open at once", {
+    min: 1,
+    max: 100_000,
+    fallback: 16,
+  }),
   TRUSTED_PROXIES: integer(
     "how many proxies stand in front, each of which adds the address it was asked from to X-Forwarded-For",
     { min: 0, max: 8, fallback: 0 },
@@ -105,6 +114,7 @@ export const SETTINGS = {
     max: 600_000,
     fallback: 10_000,
   }),
+  ...LISTENER_SETTINGS,
 };
 
 /** A resolver that is running. */
@@ -139,6 +149,7 @@ export async function start(
   edges: Edges = {},
 ): Promise<Running> {
   const config = readConfig(PREFIX, SETTINGS, environment);
+  const listener = listenerLimits(config, PREFIX);
   const clock = edges.clock ?? systemClock;
   const log = new Log({
     service: "resolver",
@@ -224,6 +235,7 @@ export async function start(
       database: () => db.prepare("SELECT 1 AS ok").get() !== undefined,
     },
     maxStreams: config.MAX_STREAMS,
+    maxStreamsPerAddress: config.MAX_STREAMS_PER_ADDRESS,
   });
 
   const port = await new Promise<number>((resolve, reject) => {
@@ -236,11 +248,13 @@ export async function start(
         },
         hostname: config.HOST,
         port: config.PORT,
+        serverOptions: listenerOptions(listener),
       },
       (info: AddressInfo) => {
         resolve(info.port);
       },
     ) as Server;
+    holdListener(listening, listener);
     listening.once("error", reject);
     server = listening;
   });

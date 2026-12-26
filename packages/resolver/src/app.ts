@@ -64,6 +64,8 @@ export interface ResolverAppOptions {
   readonly ready: Readonly<Record<string, () => boolean>>;
   /** The most streams open at once. 256 by default. */
   readonly maxStreams?: number;
+  /** The most streams one address has open at once. 16 by default. */
+  readonly maxStreamsPerAddress?: number;
   /** How often a stream with nothing to tell says that it is there, in milliseconds. 15,000 by default. */
   readonly heartbeatMs?: number;
 }
@@ -90,12 +92,14 @@ export function resolverApp(options: ResolverAppOptions): Hono<{ Bindings: Arriv
   const app = new Hono<{ Bindings: Arrival }>();
 
   const maxStreams = options.maxStreams ?? 256;
+  const maxStreamsPerAddress = options.maxStreamsPerAddress ?? 16;
   const heartbeatMs = options.heartbeatMs ?? 15_000;
-  const streams = new Set<() => void>();
+  /** How each open stream is ended, with the client it is open for. */
+  const streams = new Map<() => void, string>();
   const open = metrics.gauge("oip_resolver_streams_open", "Streams open.");
   // A service that stops ends its streams: a client follows on from its cursor elsewhere.
   options.shutdown.add("streams", () => {
-    for (const end of [...streams]) end();
+    for (const end of [...streams.keys()]) end();
   });
 
   /**
@@ -103,7 +107,7 @@ export function resolverApp(options: ResolverAppOptions): Hono<{ Bindings: Arriv
    * events, from a cursor on. Each event's `id` is its cursor, so a client
    * that reconnects says where it was.
    */
-  const streamFrom = (since: number): Response => {
+  const streamFrom = (since: number, client: string): Response => {
     let cursor = since;
     const encoder = new TextEncoder();
     let wake: (() => void) | undefined;
@@ -118,7 +122,7 @@ export function resolverApp(options: ResolverAppOptions): Hono<{ Bindings: Arriv
       streams.delete(end);
       open.set(streams.size);
     };
-    streams.add(end);
+    streams.set(end, client);
     open.set(streams.size);
     const body = new ReadableStream<Uint8Array>({
       // Asked for when the client has room: nothing is read from the store before that.
@@ -172,7 +176,7 @@ export function resolverApp(options: ResolverAppOptions): Hono<{ Bindings: Arriv
 
   app.get(
     "/oip/v1/stream",
-    gated("stream", limits.read, (request) => {
+    gated("stream", limits.read, (request, _param, client) => {
       const asked =
         new URL(request.url).searchParams.get("since") ?? request.headers.get("last-event-id");
       if (asked !== null && !/^(?:0|[1-9]\d{0,14})$/u.test(asked)) {
@@ -181,7 +185,13 @@ export function resolverApp(options: ResolverAppOptions): Hono<{ Bindings: Arriv
       if (streams.size >= maxStreams) {
         throw new Unavailable("as many streams are open as this resolver serves", 30);
       }
-      return streamFrom(asked === null ? 0 : Number(asked));
+      // One address does not hold every stream the resolver has, however slowly it opened them.
+      let held = 0;
+      for (const other of streams.values()) if (other === client) held++;
+      if (held >= maxStreamsPerAddress) {
+        throw new HttpFailure(429, "Too Many Requests", { "retry-after": "30" });
+      }
+      return streamFrom(asked === null ? 0 : Number(asked), client);
     }),
   );
 

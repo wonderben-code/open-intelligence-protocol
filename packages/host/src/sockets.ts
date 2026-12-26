@@ -109,6 +109,10 @@ export interface SocketsOptions {
   readonly maxWaiting?: number;
   /** The most connections open at once. 1,024 by default. */
   readonly maxSockets?: number;
+  /** The most connections one address has open at once. 64 by default. */
+  readonly maxSocketsPerAddress?: number;
+  /** The most connections of its own that one served mind has open at once. 8 by default. */
+  readonly maxOwnSockets?: number;
   /** How long a client has to answer the challenge, in milliseconds. 10,000 by default. */
   readonly helloMs?: number;
   /** The most bytes of a message that are read. `MAX_TEXT_LENGTH` of `@oip/core` by default. */
@@ -120,13 +124,32 @@ export interface SocketsOptions {
 /** How many records of a mailbox are read at a time to be sent. */
 const BATCH = 16;
 
+/** A connection that is open, as the binding counts it. */
+interface Open {
+  /** The address it came from, as a limit counts addresses. */
+  readonly client: string;
+  /** The mind whose URL it was opened at. */
+  readonly mind: string;
+  /** Whether that mind authenticated on it: the connection is the mind's own. */
+  own: boolean;
+  /** Closes it: the host is stopping. */
+  end(): void;
+  /** Closes it, so that another connection has its place. */
+  giveWay(reason: string): void;
+}
+
+/** An address as a limit counts it. What is no address is one client. */
+const clientOf = (address: string | undefined): string => addressKey(address ?? "") ?? "unknown";
+
 /** Layer 1, 13.4: the host's WebSocket binding. */
 export class Sockets {
   readonly #options: SocketsOptions;
   readonly #challenges = new Challenges();
-  readonly #open = new Set<() => void>();
+  /** In the order they were opened: a set keeps it. */
+  readonly #open = new Set<Open>();
   readonly #gauge;
   readonly #messages;
+  readonly #displaced;
 
   constructor(options: SocketsOptions) {
     this.#options = options;
@@ -136,6 +159,11 @@ export class Sockets {
       "Messages received over WebSocket connections, by what became of each.",
       ["outcome"],
     );
+    this.#displaced = options.metrics.counter(
+      "oip_host_sockets_displaced_total",
+      "WebSocket connections closed so that another had their place, by whose they were.",
+      ["whose"],
+    );
   }
 
   /** How many connections are open. */
@@ -143,14 +171,73 @@ export class Sockets {
     return this.#open.size;
   }
 
-  /** Whether there is room for one more connection. */
+  /**
+   * Whether one more connection can be opened: there is room, or a
+   * connection would give way that is not a served mind's own.
+   */
   get room(): boolean {
-    return this.#open.size < (this.#options.maxSockets ?? 1024);
+    return this.#open.size < this.#most || this.#longestOpen() !== undefined;
+  }
+
+  /**
+   * Whether an address may open one more connection. One address does not
+   * hold every place the host has, however slowly it took them.
+   */
+  roomFor(address: string | undefined): boolean {
+    const client = clientOf(address);
+    let held = 0;
+    for (const open of this.#open) if (open.client === client) held++;
+    return held < (this.#options.maxSocketsPerAddress ?? 64);
   }
 
   /** Closes every connection: the service is stopping. */
   closeAll(): void {
-    for (const end of [...this.#open]) end();
+    for (const open of [...this.#open]) open.end();
+  }
+
+  get #most(): number {
+    return this.#options.maxSockets ?? 1024;
+  }
+
+  /** The connection open longest that is not a served mind's own. */
+  #longestOpen(): Open | undefined {
+    for (const open of this.#open) if (!open.own) return open;
+    return undefined;
+  }
+
+  /**
+   * Makes room for a connection that is being opened. A stranger can open
+   * connections for nothing and say nothing on them for ever, so the host's
+   * places are not the first comer's to keep: the one that has had its
+   * place longest goes. A served mind's own connection never goes for a
+   * stranger's.
+   */
+  #makeRoom(): void {
+    if (this.#open.size < this.#most) return;
+    const longest = this.#longestOpen();
+    if (longest === undefined) return;
+    this.#displaced.add({ whose: "another" });
+    longest.giveWay("the host needs the place");
+  }
+
+  /**
+   * Holds a served mind to a few connections of its own, the newest: a
+   * mind that comes back after its network changed is not kept waiting by
+   * the connection it lost, and no mind fills the host with connections
+   * that never give way.
+   *
+   * @param latest - The connection the mind has just authenticated on.
+   * @returns Whether that connection is still open. It is not where it was
+   *   opened before the others and authenticated after them.
+   */
+  #holdToItsOwn(latest: Open): boolean {
+    const own = [...this.#open].filter((open) => open.own && open.mind === latest.mind);
+    const over = own.length - (this.#options.maxOwnSockets ?? 8);
+    for (const open of own.slice(0, Math.max(over, 0))) {
+      this.#displaced.add({ whose: "own" });
+      open.giveWay("a newer connection of the mind has the place");
+    }
+    return this.#open.has(latest);
   }
 
   /**
@@ -164,7 +251,7 @@ export class Sockets {
     const { host, archive, clock, log, origin } = this.#options;
     const maxRecordBytes = this.#options.maxRecordBytes ?? MAX_TEXT_LENGTH;
     const maxBuffered = this.#options.maxBuffered ?? 1024 * 1024;
-    const client = addressKey(address ?? "") ?? "unknown";
+    const client = clientOf(address);
     /** The mind that authenticated, once one has. */
     let who: string | undefined;
     let over = false;
@@ -186,7 +273,7 @@ export class Sockets {
       over = true;
       clearTimeout(timer);
       stopMail?.();
-      this.#open.delete(end);
+      this.#open.delete(open);
       this.#gauge.set(this.#open.size);
     };
     const close = (code: number, reason: string): void => {
@@ -194,10 +281,19 @@ export class Sockets {
       finish();
       wire.close(code, reason);
     };
-    const end = (): void => {
-      close(CLOSE.goingAway, "the host is stopping");
+    const open: Open = {
+      client,
+      mind,
+      own: false,
+      end: () => {
+        close(CLOSE.goingAway, "the host is stopping");
+      },
+      giveWay: (reason) => {
+        close(CLOSE.later, reason);
+      },
     };
-    this.#open.add(end);
+    this.#makeRoom();
+    this.#open.add(open);
     this.#gauge.set(this.#open.size);
 
     wire.send(JSON.stringify({ type: "Challenge", nonce, domain: origin }));
@@ -267,6 +363,8 @@ export class Sockets {
       this.#messages.add({ outcome: "welcomed" });
       wire.send(JSON.stringify({ type: "Welcome", mind: who }));
       if (who !== mind) return;
+      open.own = true;
+      if (!this.#holdToItsOwn(open)) return;
       // The mind's own instance: it is sent its mail, and what arrives from now on.
       stopMail = host.subscribe(mind, () => {
         try {

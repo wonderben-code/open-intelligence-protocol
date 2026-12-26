@@ -26,8 +26,12 @@ import {
   every,
   flag,
   GuardedFetcher,
+  holdListener,
   integer,
   list,
+  LISTENER_SETTINGS,
+  listenerLimits,
+  listenerOptions,
   Log,
   LogArchive,
   Lookup,
@@ -151,6 +155,15 @@ export const SETTINGS = {
     max: 1_000_000,
     fallback: 1024,
   }),
+  MAX_SOCKETS_PER_ADDRESS: integer("the most WebSocket connections one address has open at once", {
+    min: 1,
+    max: 1_000_000,
+    fallback: 64,
+  }),
+  MAX_OWN_SOCKETS: integer(
+    "the most WebSocket connections of its own that one served mind has open at once",
+    { min: 1, max: 1_000_000, fallback: 8 },
+  ),
   TRUSTED_PROXIES: integer(
     "how many proxies stand in front, each of which adds the address it was asked from to X-Forwarded-For",
     { min: 0, max: 8, fallback: 0 },
@@ -171,6 +184,7 @@ export const SETTINGS = {
     max: 600_000,
     fallback: 10_000,
   }),
+  ...LISTENER_SETTINGS,
 };
 
 const DAY = 86_400_000_000_000n;
@@ -210,6 +224,12 @@ export async function start(
   edges: Edges = {},
 ): Promise<Running> {
   const config = readConfig(PREFIX, SETTINGS, environment);
+  const listener = listenerLimits(config, PREFIX);
+  if (listener.connections <= config.MAX_SOCKETS) {
+    throw new ConfigError([
+      `${PREFIX}MAX_CONNECTIONS: a WebSocket is a connection, so more than ${PREFIX}MAX_SOCKETS, or no request is answered while the sockets are all open`,
+    ]);
+  }
   if (config.MINDS.some((mind) => mindId(mind) === undefined)) {
     throw new ConfigError([
       `${PREFIX}MINDS: each is the address of a mind, which starts with did:oip:`,
@@ -347,6 +367,8 @@ export async function start(
     origin: config.ORIGIN,
     deliver: limits.deliver,
     maxSockets: config.MAX_SOCKETS,
+    maxSocketsPerAddress: config.MAX_SOCKETS_PER_ADDRESS,
+    maxOwnSockets: config.MAX_OWN_SOCKETS,
     maxRecordBytes: config.MAX_RECORD_BYTES,
     ...(lookup === undefined ? {} : { lookup }),
   });
@@ -361,11 +383,13 @@ export async function start(
         },
         hostname: config.HOST,
         port: config.PORT,
+        serverOptions: listenerOptions(listener),
       },
       (info: AddressInfo) => {
         resolve(info.port);
       },
     ) as Server;
+    holdListener(listening, listener);
     listening.once("error", reject);
     server = listening;
   });

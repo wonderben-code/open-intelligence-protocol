@@ -9,11 +9,11 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { mindId } from "@oip/core";
+import { mindId, type JsonObject } from "@oip/core";
 import type { Bundle } from "@oip/schema";
 import { Database, Log, LogArchive, Metrics, RateLimiter } from "@oip/server";
 import { clause } from "@oip/testkit";
-import { at, KeyMind } from "@oip/testkit/minds";
+import { at, KeyMind, T } from "@oip/testkit/minds";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 
@@ -22,6 +22,7 @@ import {
   Host,
   HOST_MIGRATIONS,
   Sockets,
+  type SocketsOptions,
   type UpgradeOptions,
 } from "../src/index.ts";
 import { wireFor } from "../src/upgrade.ts";
@@ -53,7 +54,11 @@ afterEach(async () => {
 });
 
 /** A server whose upgrades go to the binding of a host that serves Bob. */
-async function listening(more: Partial<UpgradeOptions> = {}, maxSockets = 8): Promise<string> {
+async function listening(
+  more: Partial<UpgradeOptions> = {},
+  maxSockets = 8,
+  bound: Partial<SocketsOptions> = {},
+): Promise<string> {
   const clock = { now: () => at(110) };
   db = Database.open({ path: join(directory, "host.db"), durable: false }, HOST_MIGRATIONS, clock);
   const archive = new LogArchive({ db, clock });
@@ -81,6 +86,7 @@ async function listening(more: Partial<UpgradeOptions> = {}, maxSockets = 8): Pr
     origin: "https://host.example",
     deliver: limiter,
     maxSockets,
+    ...bound,
   });
   server = createServer((_request, response) => response.writeHead(404).end());
   stop = attachSockets(server, {
@@ -120,12 +126,37 @@ const opened = (ws: WebSocket): Promise<void> =>
     ws.once("error", reject);
   });
 
+/** The next message of a connection, as JSON. */
+const next = (ws: WebSocket): Promise<JsonObject> =>
+  new Promise((resolve, reject) => {
+    ws.once("message", (data: Buffer) => {
+      resolve(JSON.parse(data.toString("utf8")) as JsonObject);
+    });
+    ws.once("error", reject);
+  });
+
+/** A connection on which Bob has authenticated: his own. */
+async function own(url: string): Promise<WebSocket> {
+  const ws = new WebSocket(url, "oip.v1");
+  const challenge = await next(ws);
+  const welcome = next(ws);
+  ws.send(
+    JSON.stringify(
+      bob.sign(
+        { oip: "1", type: "Hello", author: bob.address, created: T(110) },
+        { more: { challenge: challenge["nonce"] as string, domain: "https://host.example" } },
+      ),
+    ),
+  );
+  expect(await welcome).toStrictEqual({ type: "Welcome", mind: bob.address });
+  return ws;
+}
+
 describe(`${clause("L1 13.4")} a connection the host has no room or no way to take`, () => {
-  it("is refused with 503 when as many are open as it serves, or when it is stopping", async () => {
+  it("is refused with 503 when as many of the minds' own are open as it serves, or when it is stopping", async () => {
     let stopping = false;
     const url = await listening({ stopping: () => stopping }, 1);
-    const first = new WebSocket(url, "oip.v1");
-    await opened(first);
+    const first = await own(url);
     expect(await outcome(new WebSocket(url, "oip.v1"))).toStrictEqual({
       refused: 503,
       retry: "30",
@@ -141,6 +172,42 @@ describe(`${clause("L1 13.4")} a connection the host has no room or no way to ta
     const again = new WebSocket(url, "oip.v1");
     await opened(again);
     again.close();
+  });
+
+  it("has the place of the one open longest that is not a served mind's own", async () => {
+    const url = await listening({}, 2);
+    const bobs = await own(url);
+    const stranger = new WebSocket(url, "oip.v1");
+    await opened(stranger);
+    const gone = outcome(stranger);
+    const newcomer = new WebSocket(url, "oip.v1");
+    await opened(newcomer);
+    expect(await gone).toStrictEqual({ closed: 1013 });
+    expect(bobs.readyState).toBe(WebSocket.OPEN);
+    expect(newcomer.readyState).toBe(WebSocket.OPEN);
+    expect(sockets.open).toBe(2);
+    bobs.close();
+    newcomer.close();
+  });
+
+  it("is refused with 429 where its address has as many open as one address may", async () => {
+    const url = await listening({}, 8, { maxSocketsPerAddress: 2 });
+    const [one, two] = [new WebSocket(url, "oip.v1"), new WebSocket(url, "oip.v1")];
+    await Promise.all([opened(one), opened(two)]);
+    expect(await outcome(new WebSocket(url, "oip.v1"))).toStrictEqual({
+      refused: 429,
+      retry: "30",
+    });
+    // Neither of its own gave way, and the host has room: another address would be taken.
+    expect([one.readyState, two.readyState]).toStrictEqual([WebSocket.OPEN, WebSocket.OPEN]);
+    expect(sockets.open).toBe(2);
+    expect(sockets.roomFor("203.0.113.9")).toBe(true);
+    one.close();
+    await outcome(one);
+    const again = new WebSocket(url, "oip.v1");
+    await opened(again);
+    again.close();
+    two.close();
   });
 
   it("is refused with 500, and nothing said of why, when the host fails", async () => {

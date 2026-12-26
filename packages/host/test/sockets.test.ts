@@ -657,11 +657,13 @@ describe("the sockets of a host", () => {
     expect(sockets.room).toBe(true);
     const one = welcomed(sockets, bob);
     expect(sockets.room).toBe(true);
-    const two = connect(sockets);
+    const two = welcomed(sockets, bob);
+    // Both are the served mind's own, and neither gives way to a newcomer.
     expect(sockets.room).toBe(false);
     two.connection.closed();
     expect(sockets.room).toBe(true);
     const three = connect(sockets);
+    expect(sockets.open).toBe(2);
     sockets.closeAll();
     expect(one.state.closed).toStrictEqual([1001, "the host is stopping"]);
     expect(three.state.closed).toStrictEqual([1001, "the host is stopping"]);
@@ -671,5 +673,148 @@ describe("the sockets of a host", () => {
     // A mind's mail is not sent to a socket that has closed.
     host.post(bob.address, sealed(bob));
     expect(one.sent).toHaveLength(2);
+  });
+
+  it("are not the first comer's to keep: the one open longest gives way when the host is full", () => {
+    const sockets = binding({ maxSockets: 3 });
+    // A stranger who authenticated, and one who has said nothing yet.
+    const first = welcomed(sockets, eve, bob, "203.0.113.1");
+    const second = connect(sockets, bob, "203.0.113.2");
+    const third = welcomed(sockets, ada, bob, "203.0.113.3");
+    expect(sockets.open).toBe(3);
+    // Full, and there is room all the same: one of them would go.
+    expect(sockets.room).toBe(true);
+    const fourth = connect(sockets, bob, "203.0.113.4");
+    expect(first.state.closed).toStrictEqual([1013, "the host needs the place"]);
+    expect(second.state.closed).toBeUndefined();
+    const fifth = connect(sockets, bob, "203.0.113.5");
+    expect(second.state.closed).toStrictEqual([1013, "the host needs the place"]);
+    expect(third.state.closed).toBeUndefined();
+    expect(fourth.state.closed).toBeUndefined();
+    expect(fifth.state.closed).toBeUndefined();
+    expect(sockets.open).toBe(3);
+    expect(metrics.render()).toContain('oip_host_sockets_displaced_total{whose="another"} 2');
+    // Nothing is sent on a connection that gave way, and it is counted no more.
+    first.connection.message(JSON.stringify(packet(eve, [bob])));
+    expect(first.sent).toHaveLength(2);
+    expect(mailbox()).toHaveLength(0);
+  });
+
+  it("keep a served mind's own connection, whoever comes: a stranger's goes in its place", () => {
+    const sockets = binding({ maxSockets: 2 });
+    // Bob's own was opened first, and is the one open longest.
+    const own = welcomed(sockets, bob, bob, "198.51.100.1");
+    const stranger = welcomed(sockets, eve, bob, "203.0.113.1");
+    for (let n = 2; n < 12; n++) {
+      const next = connect(sockets, bob, `203.0.113.${n}`);
+      expect(next.state.closed).toBeUndefined();
+    }
+    expect(stranger.state.closed).toStrictEqual([1013, "the host needs the place"]);
+    expect(own.state.closed).toBeUndefined();
+    expect(sockets.open).toBe(2);
+    // It is still sent its mail.
+    host.post(bob.address, sealed(bob));
+    expect(own.sent.at(-1)).toMatchObject({ type: "Sealed" });
+    // A mind that authenticates at another mind's URL is a stranger there, served or not.
+    expect(sockets.room).toBe(true);
+  });
+
+  it("hold one address to so many open at once, and no other address with it", () => {
+    const sockets = binding({ maxSocketsPerAddress: 3 });
+    const held = [1, 2, 3].map(() => welcomed(sockets, eve, bob, "203.0.113.7"));
+    expect(sockets.roomFor("203.0.113.7")).toBe(false);
+    // The host has room, and another address is given it.
+    expect(sockets.room).toBe(true);
+    expect(sockets.roomFor("203.0.113.8")).toBe(true);
+    // An address under IPv6 is its network: the first 64 bits.
+    const six = [1, 2, 3].map((n) => connect(sockets, bob, `2001:db8:1:2::${n}`));
+    expect(sockets.roomFor("2001:db8:1:2:ffff::9")).toBe(false);
+    expect(sockets.roomFor("2001:db8:1:3::1")).toBe(true);
+    // What is no address is one client.
+    const silent = { send: () => undefined, close: () => undefined, buffered: 0 };
+    for (const none of [undefined, "", "unix"]) expect(sockets.roomFor(none)).toBe(true);
+    for (const none of [undefined, "", "unix"]) sockets.connect(bob.address, silent, none);
+    for (const none of [undefined, "", "unix"]) expect(sockets.roomFor(none)).toBe(false);
+    // A connection that closed is counted no more.
+    held[0]?.connection.closed();
+    expect(sockets.roomFor("203.0.113.7")).toBe(true);
+    six[0]?.connection.message("{}");
+    expect(six[0]?.state.closed?.[0]).toBe(4401);
+    expect(sockets.roomFor("2001:db8:1:2::1")).toBe(true);
+  });
+
+  it("are 64 for one address and 1,024 in all, unless the operator says otherwise", () => {
+    let draws = 0;
+    const sockets = binding({
+      // More challenges than the bytes of the other tests tell apart.
+      randomness: {
+        bytes: (length) => {
+          draws++;
+          return new Uint8Array(length).fill(draws & 255, 0, 1).fill(draws >> 8, 1, 2);
+        },
+      },
+    });
+    for (let n = 0; n < 63; n++) connect(sockets, bob, "203.0.113.7");
+    expect(sockets.roomFor("203.0.113.7")).toBe(true);
+    connect(sockets, bob, "203.0.113.7");
+    expect(sockets.roomFor("203.0.113.7")).toBe(false);
+    for (let n = 64; n < 1024; n++) connect(sockets, bob, `198.51.${n % 250}.${n >> 8}`);
+    expect(sockets.open).toBe(1024);
+    connect(sockets, bob, "192.0.2.1");
+    expect(sockets.open).toBe(1024);
+    expect(metrics.render()).toContain('oip_host_sockets_displaced_total{whose="another"} 1');
+  });
+
+  it("are a few for a served mind's own, the newest: no mind fills the host with what never gives way", () => {
+    const sockets = binding({ maxSockets: 6, maxOwnSockets: 2 });
+    const first = welcomed(sockets, bob, bob, "198.51.100.1");
+    const second = welcomed(sockets, bob, bob, "198.51.100.2");
+    expect(first.state.closed).toBeUndefined();
+    const third = welcomed(sockets, bob, bob, "198.51.100.3");
+    expect(first.state.closed).toStrictEqual([
+      1013,
+      "a newer connection of the mind has the place",
+    ]);
+    expect(second.state.closed).toBeUndefined();
+    expect(third.state.closed).toBeUndefined();
+    expect(sockets.open).toBe(2);
+    expect(metrics.render()).toContain('oip_host_sockets_displaced_total{whose="own"} 1');
+    // The one that gave way is sent no mail, and the two that stayed are.
+    host.post(bob.address, sealed(bob));
+    expect(first.sent).toHaveLength(2);
+    expect(second.sent.at(-1)).toMatchObject({ type: "Sealed" });
+    expect(third.sent.at(-1)).toMatchObject({ type: "Sealed" });
+    // Strangers at the mind's URL are not counted among its own.
+    for (const n of [1, 2, 3]) welcomed(sockets, eve, bob, `203.0.113.${n}`);
+    expect(second.state.closed).toBeUndefined();
+    expect(sockets.open).toBe(5);
+  });
+
+  it("are eight for a served mind's own, unless the operator says otherwise", () => {
+    const sockets = binding();
+    const own = Array.from({ length: 8 }, (_, n) => welcomed(sockets, bob, bob, `198.51.100.${n}`));
+    expect(own.every((one) => one.state.closed === undefined)).toBe(true);
+    welcomed(sockets, bob, bob, "198.51.100.8");
+    expect(own.map((one) => one.state.closed?.[0])).toStrictEqual([
+      1013,
+      ...Array.from({ length: 7 }, () => undefined),
+    ]);
+  });
+
+  it("let a mind's own connection that was opened first, and authenticated last, be the one that goes", () => {
+    const sockets = binding({ maxOwnSockets: 1 });
+    const early = connect(sockets, bob, "198.51.100.1");
+    const late = welcomed(sockets, bob, bob, "198.51.100.2");
+    early.connection.message(hello(bob, early.nonce));
+    // Welcomed, and closed for the newer one. It is not sent the mind's mail.
+    expect(early.sent[1]).toStrictEqual({ type: "Welcome", mind: bob.address });
+    expect(early.state.closed).toStrictEqual([
+      1013,
+      "a newer connection of the mind has the place",
+    ]);
+    expect(late.state.closed).toBeUndefined();
+    host.post(bob.address, sealed(bob));
+    expect(early.sent).toHaveLength(2);
+    expect(late.sent.at(-1)).toMatchObject({ type: "Sealed" });
   });
 });

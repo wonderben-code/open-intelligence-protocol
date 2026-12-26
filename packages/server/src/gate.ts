@@ -59,10 +59,15 @@ export interface Asked {
   readonly env: Arrival | undefined;
 }
 
-/** What answers a request that has passed the gate. `param` gives a parameter of the route's path. */
+/**
+ * What answers a request that has passed the gate. `param` gives a
+ * parameter of the route's path. `client` is who asked, as a limit counts
+ * clients: `addressKey` of the address, or `unknown` for what is none.
+ */
 export type Handler = (
   request: Request,
   param: (name: string) => string,
+  client: string,
 ) => Response | Promise<Response>;
 
 /** What a gate is made with. */
@@ -109,7 +114,7 @@ export function gate(
           "retry-after": String(allowed.retryAfter),
         });
       } else {
-        response = await handle(asked.req.raw, (name) => asked.req.param(name));
+        response = await handle(asked.req.raw, (name) => asked.req.param(name), client);
       }
     } catch (error) {
       const answer = responseFor(error);

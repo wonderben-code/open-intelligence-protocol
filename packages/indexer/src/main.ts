@@ -34,8 +34,12 @@ import {
   describeConfig,
   every,
   GuardedFetcher,
+  holdListener,
   integer,
   list,
+  LISTENER_SETTINGS,
+  listenerLimits,
+  listenerOptions,
   Log,
   LogArchive,
   Lookup,
@@ -171,6 +175,7 @@ export const SETTINGS = {
     max: 600_000,
     fallback: 10_000,
   }),
+  ...LISTENER_SETTINGS,
 };
 
 /** An indexer that is running. */
@@ -237,6 +242,7 @@ export async function start(
   edges: Edges = {},
 ): Promise<Running> {
   const config = readConfig(PREFIX, SETTINGS, environment);
+  const listener = listenerLimits(config, PREFIX);
   const signer = readKey(config.KEY_FILE);
   let bundleBytes: Uint8Array;
   try {
@@ -389,11 +395,13 @@ export async function start(
           app.fetch(request, { address: clientAddress(env.incoming, config.TRUSTED_PROXIES) }),
         hostname: config.HOST,
         port: config.PORT,
+        serverOptions: listenerOptions(listener),
       },
       (info: AddressInfo) => {
         resolve(info.port);
       },
     ) as Server;
+    holdListener(listening, listener);
     listening.once("error", reject);
     server = listening;
   });

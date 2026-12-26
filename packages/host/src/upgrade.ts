@@ -6,8 +6,9 @@
  * requests, handed to `Sockets` (Layer 1, 13.4).
  *
  * A request is refused before the handshake where it can be: at a URL that
- * names no mind the host serves, without the subprotocol `oip.v1`, beyond
- * what its address may open, or when there is no room. What speaks
+ * names no mind the host serves, without the subprotocol `oip.v1`, faster
+ * than its address may open connections, beyond how many its address may
+ * have open, or when there is no room. What speaks
  * WebSocket is the `ws` library, with a bound on the size of a message and
  * no compression (ADR-0012).
  */
@@ -30,7 +31,7 @@ export interface UpgradeOptions {
   readonly sockets: Sockets;
   /** Where a failure nobody expected is logged. */
   readonly log: Log;
-  /** The limit on how many connections one address may open. */
+  /** The limit on how fast one address may open connections. How many it has open is `Sockets`' to say. */
   readonly limiter: RateLimiter;
   /** The address a request came from, as the service reads it behind its proxies. */
   readonly address: (request: IncomingMessage) => string | undefined;
@@ -151,6 +152,10 @@ export function attachSockets(
       const allowed = options.limiter.take(addressKey(address ?? "") ?? "unknown");
       if (!allowed.ok) {
         refuse(429, "Too Many Requests", `Retry-After: ${allowed.retryAfter}\r\n`);
+        return;
+      }
+      if (!sockets.roomFor(address)) {
+        refuse(429, "Too Many Requests", "Retry-After: 30\r\n");
         return;
       }
       wss.handleUpgrade(request, socket, head, (ws) => {

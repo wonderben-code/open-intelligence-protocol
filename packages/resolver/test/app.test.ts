@@ -586,6 +586,37 @@ describe(`${clause("L1 17.1")} the stream of what a resolver takes in`, () => {
     expect(await two).toBeUndefined();
     expect(await (await ask("/metrics")).text()).toContain("oip_resolver_streams_open 0");
   });
+
+  it("is one of so many for one address, and no other address goes without for it", async () => {
+    const { ask } = service({ maxStreams: 8, maxStreamsPerAddress: 2 });
+    const from = (address: string | undefined) => ask("/oip/v1/stream", {}, address);
+    const held = [reading(await from("203.0.113.7")), reading(await from("203.0.113.7"))];
+    const waiting = held.map((stream) => stream.next());
+    const refused = await from("203.0.113.7");
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("retry-after")).toBe("30");
+    expect(await refused.json()).toMatchObject({ status: 429 });
+    // Another address has its own count, and so has another network under IPv6.
+    expect((await from("203.0.113.8")).status).toBe(200);
+    const six = [await from("2001:db8:1:2::1"), await from("2001:db8:1:2:ffff::2")];
+    expect(six.map((response) => response.status)).toStrictEqual([200, 200]);
+    expect((await from("2001:db8:1:2::3")).status).toBe(429);
+    expect((await from("2001:db8:1:3::1")).status).toBe(200);
+    expect(await (await ask("/metrics")).text()).toContain("oip_resolver_streams_open 6");
+    // A stream that its client closed is counted no more.
+    await held[0]?.cancel();
+    expect((await from("203.0.113.7")).status).toBe(200);
+    expect((await from("203.0.113.7")).status).toBe(429);
+    await shutdown.run("test");
+    await Promise.all(waiting);
+  });
+
+  it("is one of sixteen for one address, unless the operator says otherwise", async () => {
+    const { ask } = service();
+    for (let n = 0; n < 16; n++) expect((await ask("/oip/v1/stream")).status).toBe(200);
+    expect((await ask("/oip/v1/stream")).status).toBe(429);
+    await shutdown.run("test");
+  });
 });
 
 describe("a resolver's own endpoints", () => {

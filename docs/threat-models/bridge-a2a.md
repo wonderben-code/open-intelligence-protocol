@@ -107,6 +107,7 @@ The gateway is a custodian and a translator. It holds the keys of every mind it 
 
 ## Left open
 
+- **What opens the everyday keys opens the control keys.** `oip-bridge-a2a` is given one lock, and it opens every role of the keystore in the gateway's directory, its own and that of every mind it made. Whoever takes over the process, or reads what it was started with, can therefore change the mind's identity for good, and not only sign in its name until the key is removed. `@oip/keystore` and `@oip/client` can keep the control keys under a lock and in a place of their own, and no program here offers that yet.
 - **The gateway can sign anything as any mind it made.** That is what custody means, and what `bridged` tells a verifier. Whoever relies on a bridged mind relies on its gateway. Keep the gateway's directory as you would keep a keystore.
 - **An unsigned card is taken on the word of TLS.** A2A lets a card have no signature. The profile then says which card was read, by its digest, and no more.
 - **A key set at the agent's own origin proves no more than the card.** It shows that the card and the keys came from one place, not who is behind that place.

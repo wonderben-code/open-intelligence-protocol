@@ -1,14 +1,55 @@
 # M12 security review: cryptography and encodings
 
-**Reviewed:** 28 November 2026 · **Commit:** `9934c77` (worktree `/home/user/oip-m12-review`, detached) · **Specification revision:** 2026-11-17 · **Node.js** 24.22.1 with OpenSSL 3.5.9 · **Python** `cryptography` 50.0.1 with OpenSSL 4.0.2
+**Reviewed:** 28 November 2026 · **Commit:** `9934c77` on `m12-hardening` · **Fixes:** `d5d5358`, `b54a119`, `44db2a7`, `635f209`, and the vectors of 26 December · **Specification revision:** 2026-11-17, with [OEP-0001](../../oeps/oep-0001-core-clarifications.md) to [OEP-0006](../../oeps/oep-0006-bridge-clarifications.md)
+
+[BUILD.md](../../BUILD.md), M12, asks for security reviews by fresh agents, each with one area. This is the first: the cryptography and the encodings. The reviewer had the repository and the specification, changed nothing, and attacked with programs of its own.
+
+This file records every finding and what was done about it, and then the report as it was written. Nothing was waived: a finding is **fixed**, or it is **queued** with where it goes, or it is **noted** where a reader will find it. [ADR-0045](../../docs/adr/0045-what-the-security-review-of-the-cryptography-changed.md) has the decisions.
 
 ## Verdict
+
+"There is one finding of High severity, and I would not release with it open. It is not in the arithmetic: I could not forge a signature, a record or an identity, get a key or a signature past core 4.4 by either verification path, make one record have two content IDs or two records one, open a sealed packet as the wrong recipient, or read a key out of the keystore."
+
+The High finding (C1) is fixed. One Medium finding (C3) waits for a decision of the maintainer's, and is said in the threat models meanwhile.
+
+## What was done
+
+| ID | Severity | Finding | What was done |
+|---|---|---|---|
+| C1 | High | A client destroyed the mind's next control key when the resolvers that answered served the log one event short | **Fixed.** A control key remembers the event that commits to it. The client refuses to extend a log that lacks that event, before it signs, publishes or destroys anything, and destroys a key only where the log shows that it signed. A key restored from a backup needs every resolver to answer before the first identity change. Tests cite Layer 1, 3.11 and 7.4 |
+| C2 | Medium | A keychain lock overwrote its only copy of a role's key before the document sealed under the new key was stored | **Fixed.** Each key has an account of its own, and the key before is let go of only once the role is stored under the new one. A restored keystore has an identifier of its own |
+| C3 | Medium | The lock of the everyday keys is the lock of the control keys, in every program shipped | **Queued, and noted.** The keystore and the client can keep the control keys under a lock and in a place of their own, and no program offers it. An option for it (a second lock that only the identity commands ask for) is M12's work. Whether it becomes the default is the maintainer's decision ([PROGRESS.md](../../PROGRESS.md), E14). Until then the threat models of the command, the MCP server and the two gateways say that what opens the process's keys opens the identity |
+| C4 | Low | `ControlKeys.sign` bound a copy of the event and signed the caller's object, after a wait | **Fixed.** The keystore checks, binds and signs one copy of its own. `InvocationKeys.sign` the same |
+| C5 | Low | The keystore wrote a role document longer than it reads | **Fixed.** Nothing longer than is read is sealed: the change is refused before a key is bound. A backup is read up to 20 MiB |
+| C6 | Low | What a key remembers was in no count, so a backup that `backupDue` called current lacked it | **Fixed.** Every write is counted. `oip keys restore` names the resolvers that did not answer |
+| C7 | Low | Sealing had no independent check | **Fixed.** The Python checker seals and opens, by a construction of its own held to RFC 9180's test vector. The vectors have two new kinds of case, `seal` and `sealed`: 3 must-accept cases and 19 negative cases with their controls. The differential tests compare the two implementations on sealings, byte for byte, and on sealed records. They found one difference, in the checker, which is fixed |
+| C8 | Low | The Python checker accepted a `proof` member on the unsigned types | **Fixed.** It refuses one on all eight (core 11). Three negative cases with their controls: a `Session`, a `Bundle` and a `Sealed` record with a valid proof |
+| C9 | Note | How far a `Sealed` record may pass 1 MiB is not in core 1.6 | **Queued:** Q25, for the next revision of the specification. The checker follows the reference implementation's number once the revision states one |
+| C10 | Note | What OpenSSL accepts by itself differs by version | **Fixed** in the code: an engine is tried on forty honest signatures besides the seven fixed trials. **Queued** for the revision: the sentence of core 4.4 "OpenSSL accepts them" should say which behaviour it means, and the reason of the vector `signature-r-identity` likewise |
+| C11 | Note | Classes of bad signature and key that the vectors did not have | **Fixed.** Twelve negative cases with their controls: six signatures and six identity logs whose control key signs its own genesis. `S = L` exactly is not among them, since no such signature satisfies the equation for a key of order L; ADR-0045 says why |
+| C12 | Note | The indexer's keys are files in the clear | **Noted,** and corrected: the indexer's threat model said a keystore was M6's work. It now says what is so, and that the indexer does not use the keystore yet. **Queued** for M12's hardening: an indexer that reads its keys from a keystore |
+| C13 | Note | An X25519 Multikey is accepted in writings that are not the key's own | **Queued:** Q36, for the next revision. A packet sealed to such a writing is lost without a word; no tool here writes one |
+| C14 | Note | A `Hello` was accepted on any socket of a host for any challenge the host had open | **Fixed.** A socket takes the answer to its own challenge, and to no other |
+| C15 | Note | Timing was not examined | **Noted** in the client's threat model, under what is left open. Measuring it is part of M12's performance and hardening pass |
+
+## Still owed
+
+- The option of C3, and the maintainer's word on the default.
+- C12: the indexer reading its keys from a keystore.
+- C15: a measurement.
+- A review of these fixes by a fresh agent, with the fixes of the other four security reviews.
+
+## The report, as it was written
+
+**Reviewed:** 28 November 2026 · **Commit:** `9934c77` (worktree `/home/user/oip-m12-review`, detached) · **Specification revision:** 2026-11-17 · **Node.js** 24.22.1 with OpenSSL 3.5.9 · **Python** `cryptography` 50.0.1 with OpenSSL 4.0.2
+
+### Verdict
 
 There is one finding of High severity, and I would not release with it open. It is not in the arithmetic: I could not forge a signature, a record or an identity, get a key or a signature past core 4.4 by either verification path, make one record have two content IDs or two records one, open a sealed packet as the wrong recipient, or read a key out of the keystore. The signatures, the canonical form, the encodings, the proofs and the sealing held against everything I ran. What failed is what happens to keys around the cryptography. A client destroys the mind's only next control key because the one resolver that answered served the mind's own log as it was one event earlier (C1): two ordinary outages are enough, nobody need be hostile, and the mind's identity can then never change again. Below that, a keychain lock replaces the only copy of a key before the document sealed under the new one is stored, so the documented `oip keys restore --dir … --keychain` locks the original keystore out for good (C2), and every program the project ships opens the control keys with the everyday lock (C3). I would fix C1 and C2 before a release candidate, and put C3 to Eks as a decision. The rest are Low and Note.
 
 Every claim below says whether I **ran** it or **read** it. The probes and their outputs are in `/tmp/claude-0/-home-user-open-intelligence-protocol/f7d7dc79-f099-5891-819b-d21a8d166ebe/scratchpad/review-m12-crypto/`. Each TypeScript probe runs as `PATH=/opt/node24/bin:$PATH node --conditions=@oip/source <probe>.ts` from that directory and imports the worktree's sources by path. Nothing was added to the worktree, and it is clean.
 
-## Findings
+### Findings
 
 | ID | Severity | Finding | Where |
 |---|---|---|---|
@@ -30,7 +71,7 @@ Every claim below says whether I **ran** it or **read** it. The probes and their
 
 ---
 
-## C1 (High). A client destroys the next control key on the word of a stale log
+### C1 (High). A client destroys the next control key on the word of a stale log
 
 **What it breaks.** Layer 1, 3.11 and 7.4 ask that a control key be destroyed *once the event it signed is published*. `destroyUseless` also destroys every control key "that no published event commits to", and decides that from the log as the resolvers that answered just served it. The client threat model trusts a resolver with "the times it first saw identity events and location records. Not the logs themselves" (`docs/threat-models/client.md:18`). A shorter log verifies: it is a prefix. Nothing in the keystore, the client's memory or the threat models covers a log that is short.
 
@@ -70,7 +111,7 @@ This is in the client and not in the cryptography. I followed the control key's 
 
 ---
 
-## C2 (Medium). A keychain lock destroys the only copy of a key before its replacement is in use
+### C2 (Medium). A keychain lock destroys the only copy of a key before its replacement is in use
 
 **What it breaks.** `docs/threat-models/keystore.md`, "The storage is deleted or damaged → A backup", and the promise of ADR-0017, decision 8, that a failed write leaves the keys as they were. `docs/adr/0019` and the README do not say that a keychain entry is shared by every keystore with the same identifier, or that a restore keeps the identifier.
 
@@ -111,7 +152,7 @@ opens after: not-opened
 
 ---
 
-## C3 (Medium). The everyday lock opens the control keys, in every program shipped
+### C3 (Medium). The everyday lock opens the control keys, in every program shipped
 
 **What it contradicts.** BUILD.md 3.4: "The keystore keeps each role apart. It stores the next control key separately." ADR-0017, decision 2: "A process that signs everyday records unlocks the operational keys and never holds a control key." `docs/threat-models/keystore.md`, what an owner should do: "Give the control keys one of their own, or a storage of their own." The keystore and the client can do all of that (`controlStorage`, `Locks` by role, `ControlOptions.control`). No shipped program does, and none offers the owner a way to.
 
@@ -127,7 +168,7 @@ opens after: not-opened
 
 ---
 
-## C4 (Low). A control key signs an event other than the one it was bound to
+### C4 (Low). A control key signs an event other than the one it was bound to
 
 **What it contradicts.** ADR-0017, decision 9: "The keystore signs the event itself … nothing would tie the bytes it is given to the event the key was bound to." Threat model: "A control key signs a second event for its position → It is bound, in storage, to the first event before it signs, and signs no other. Left: none while the stored document is the latest."
 
@@ -149,7 +190,7 @@ two events, one control key: true true
 
 ---
 
-## C5 (Low). A document the keystore writes and cannot read back
+### C5 (Low). A document the keystore writes and cannot read back
 
 **The code** (read). `MAX_DOCUMENT_BYTES` (`seal.ts:47`) bounds `readSealed` (158), `decodeContent` (`content.ts:107`), `restore` (`keystore.ts:198`) and the CLI's backup file (`keys.ts:31, 148`). `sealDocument` (`seal.ts:89-103`) and `write` (`keys.ts:108-120`) bound nothing. A control key's `signing` holds the whole event, once for each key bound to it (`keys.ts:420-421`, `content.ts:96`); an invocation key holds up to 10,000 positions of about 130 bytes each.
 
@@ -170,7 +211,7 @@ The process stopped between signing and publishing, which is the case `pending()
 
 ---
 
-## C6 (Low). What a key remembers is in no count, and an up-to-date backup forgets it
+### C6 (Low). What a key remembers is in no count, and an up-to-date backup forgets it
 
 **The code** (read). `write(state, false)` (`keys.ts:422, 457, 562`) leaves `generation` as it was when a control key is bound or an invocation key records a position. `backupDue` compares generations only (`keystore.ts:401-408`). The asset list of the threat model has "What the keys remember … Lost, a key can be made to sign twice". `restore`'s documentation and the README warn of control keys that "signed and been destroyed since", and say nothing of invocation keys, whose signatures are in other minds' logs.
 
@@ -190,7 +231,7 @@ the restored key signs another event for the position: true 1
 
 ---
 
-## C7 (Low). Nothing independent checks sealing
+### C7 (Low). Nothing independent checks sealing
 
 **What it contradicts.** CLAUDE.md: the vectors are "golden values generated by an independent Python implementation". ADR-0011: "The Python checker does not seal or open. A second implementation of sealing, to test against, is owed to a later milestone." It is still owed at M12.
 
@@ -212,7 +253,7 @@ So the implementation is right today, by a check that is not in the repository.
 
 ---
 
-## C8 (Low). The Python checker lets an unsigned record carry `proof`
+### C8 (Low). The Python checker lets an unsigned record carry `proof`
 
 **What it breaks.** core 5.1 and 11: "Records that this specification defines as unsigned … MUST NOT carry `proof`."
 
@@ -229,11 +270,11 @@ Bundle with proof | python: True | typescript: False    <<< the two differ
 
 ---
 
-## C9 (Note). The allowance for a `Sealed` record has no number
+### C9 (Note). The allowance for a `Sealed` record has no number
 
 core 1.6 says a `Sealed` record "MAY exceed the limit by its encoding overhead". The implementation reads that as a ciphertext of at most 1,398,123 characters; the Python checker judges no size for `Sealed` (`oip_vectors.py:1536-1541`). Ran (`proofs.ts`, `proofs_check.py`): at 1,398,124 characters TypeScript refuses with core 1.6 and Python accepts. An honest record never reaches it, so two implementations disagree only about what cannot open. M12 writes a new revision: this is Q25, and the number belongs in it.
 
-## C10 (Note). "OpenSSL accepts it" depends on the OpenSSL
+### C10 (Note). "OpenSSL accepts it" depends on the OpenSSL
 
 core 4.4 says OpenSSL "accepts small-order and mixed-order points"; the reason of the vector `signature-r-identity` says "OpenSSL accepts it"; ADR-0016 says the engine "does not check that `A` has order L". Ran (`ed-edge.ts`, `ed-openssl.ts`, `openssl_vector.py`, `openssl_vector.ts`):
 
@@ -242,7 +283,7 @@ core 4.4 says OpenSSL "accepts small-order and mixed-order points"; the reason o
 
 Both are wrapped, and wrapped they agree with each other and with the portable path (below). Two things follow. The statements should name what they were observed on. And ADR-0016's argument that an engine's `true` is "exactly what the four items allow" assumes the engine is the plain equation and nothing else; this one is stricter, which is harmless only because what it adds is inside what core 4.4 refuses anyway. The start-up trials (`ed25519.ts:161-211`) catch an engine that is looser. Against one that refuses something core 4.4 allows they have two honest signatures, and a service would then disagree with every client and say nothing. A cheap guard: a few dozen honest signatures in the trials, over several keys and message lengths.
 
-## C11 (Note). Classes the vectors do not have
+### C11 (Note). Classes the vectors do not have
 
 Read (the 191 negative cases), and ran (each class, by both paths, in `ed-edge.ts`). The vectors have `S + L`, an identity `R`, a mixed-order `R`, the identity as a control key and a mixed-order operational key. They do not have:
 
@@ -253,25 +294,25 @@ Read (the 191 negative cases), and ran (each class, by both paths, in `ed-edge.t
 
 `packages/core/test/ed25519.test.ts` has all of them, three times over. An implementer in another language has the vectors.
 
-## C12 (Note). The indexer's keys are files in the clear
+### C12 (Note). The indexer's keys are files in the clear
 
 Read. `oip-indexer init` writes `operational.key` and `next-control.key` as base64url with mode 600 into one directory (`init.ts:104-107`); `rekey` does the same (`rekey.ts:286-297`); `readKey` checks the mode and reads (`main.ts:208-226`). The threat model says so and defers it: "An operator who needs more keeps the key in a keystore (M6)", "The key is a file. A keystore is M6's work." M6 is built and the indexer has no way to use it. Whoever reads that directory holds the indexer's signing key and, unless the operator moved it as the usage text asks, the key that changes its identity.
 
-## C13 (Note). An agreement key in a spelling that is not its own
+### C13 (Note). An agreement key in a spelling that is not its own
 
 Ran (`hpke.ts`). `decodeX25519Multikey` checks prefix and length, as core 4.2 asks, and X25519 ignores the top bit and reduces `u`. `hpkeSeal` to the recipient's real key written with the top bit set succeeds, and the recipient cannot open the result, because RFC 9180 puts the recipient's key as the sender wrote it into the KEM context and the recipient derives its own. Only a mind that lists its own key that way is hurt, and no tool here writes one. A rule in Layer 1, 3.5 that an agreement key is the canonical `u` (below `p`, top bit clear) would make it a malformed key and not a silent loss.
 
-## C14 (Note). A challenge is the host's, not the socket's
+### C14 (Note). A challenge is the host's, not the socket's
 
 Read. `Sockets.connect` issues a nonce into one memory for the host (`sockets.ts:170-171`) and judges a `Hello` against that memory (`223-235`); `verifyHello` asks only that the challenge is open (`hello.ts:134-146`). A `Hello` that answers the challenge of socket X is accepted on socket Y. I found no way to use it: a `Hello` is bound to the host's origin by `domain`, the client sets `domain` from the URL it dialled (`packages/client/src/socket.ts:296-298`, read), and a `Hello` in flight is inside TLS. Comparing `judged.value.challenge` with the socket's own nonce costs one line and removes the question.
 
-## C15 (Note). Timing
+### C15 (Note). Timing
 
 Read only. `hpkeOpen` runs X25519 with the mind's static agreement key on an `enc` a stranger chose, in a copy of `@noble/curves` inside `@hpke/common` that works in big integers; Ed25519 signing does the same with the operational key. A mind that listens on a socket answers each packet with an `Ack` at once, so a sender can time both. The library rejects low-order `enc` before the ladder, to give no "free timing oracle", in its own words. I measured nothing. M1's review left the same question open for signing; it is still open, and now has a network-facing case.
 
 ---
 
-## What I checked and found sound
+### What I checked and found sound
 
 **Ed25519 under core 4.4, by both paths** (ran: `ed-edge.ts`, 74 crafted cases, each judged by the portable path, by `verifyEd25519` with the OpenSSL engine, by OpenSSL alone, and by the library in strict and ZIP 215 modes; the cache of verified signatures emptied before each). Every case had the answer core 4.4 gives, by both paths: an honest signature; `S + kL` for every `k` that fits in 256 bits; `S = L`; `S = 0`; `S` with the top bit set; `R` the identity in four spellings with a valid plain equation; `R` with each of the seven non-trivial torsion points added; a mixed-order `A` with an `R` of order L and `k ≡ 0 (mod 8)`, and with `R = rB − kT`, for each torsion point (OpenSSL alone accepts all fourteen: this is the class the wrapper exists for); a small-order `A` in all fourteen spellings with a signature the plain equation accepts; each torsion spelling as `R` under an honest key; the sign bit of `R` and of `A` flipped. `isEd25519PublicKey` refuses all fourteen torsion spellings. A differential run of 300 changed signatures, keys and messages: no difference between the paths. All 130 signatures I could take from the vectors' positive cases and five negative ones: the portable path, the engine path and the Python checker agree on every one (`openssl_vector.ts`).
 
@@ -293,7 +334,7 @@ Read only. `hpkeOpen` runs X25519 with the mind's static agreement key on an `en
 
 **Also read and found as specified:** the Merkle tree hash (RFC 9162, with the two prefixes); the signature base and the reading of structured fields in `http-signature.ts` and `structured.ts` (a base determines its components and values; the nonce is forgotten at the instant the signature stops being accepted); `authenticate` builds the target URI from the service's configured origin.
 
-## What I did not reach
+### What I did not reach
 
 - **Anything long.** No fuzzing campaign, no long differential run, no mutation testing, by the limits of the brief. The differential run was 300 cases.
 - **Other OpenSSLs and other engines.** The engine path was run on OpenSSL 3.5.9 only. C10 is the reason that matters.
@@ -304,7 +345,7 @@ Read only. `hpkeOpen` runs X25519 with the mind's static agreement key on an `en
 - **Identity, delegation, Layer 2 and the time rules** beyond what C1 needed. I did not test whether `InvocationKeys.sign` can be made to sign twice by the route of C4; that part is read.
 - **The vectors under the engine** (`OIP_ED25519=native pnpm test:vectors`) and the existing test suites: not run. I ran my own probes only.
 
-## Smaller observations, none of them a finding
+### Smaller observations, none of them a finding
 
 - `fileStorage` refuses a directory that others can read and does not ask whose it is (`packages/keystore/src/file.ts:57-61`); OpenSSH asks both. Read.
 - `stretch.ts:65-70` takes scrypt from whatever `globalThis.process.getBuiltinModule("node:crypto")` gives when the module loads. On Node that is Node. In a page, a script that ran earlier chooses it, which ADR-0040, item 5 ("no caller chooses the function") does not quite cover; the threat model already gives up on a hostile script in the page. Read.

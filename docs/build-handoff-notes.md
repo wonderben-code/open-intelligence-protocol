@@ -1357,8 +1357,8 @@ The hourly task "OIP build: keep going" is switched off. Nothing is scheduled. T
   - b5d30cc: `reviews/build/M12-cryptography.md`, ADR-0045, Q36, E14 (the decision of C3 for Eks).
   - 843e7e0: servers review S1, S2, S4 fixed (host sockets, listener limits, resolver streams).
   - Then: the three raw reports below, and these notes.
-- **`m10-demo`**: the merge of `m9-bridge` (local d96873e in `/home/user/oip-m10`) was in CI when the session stood down. See the last lines of this section for whether it was pushed.
-- **`m11-explorer`** (c9c6cf0) and **`m12-hardening`** (112fffc) still need `m10-demo` merged up, then CI. The order: m10 green and pushed, merge into m11, CI, push, merge into m12, merge `m12-work`, CI, push.
+- **`m10-demo`** is pushed at d96873e: `m9-bridge` merged in, with its API reports and coverage page. Every stage of `pnpm run ci` passed on that commit. One timing benchmark of `@oip/core` failed in the first run, while lint and tests of another tree ran on the same four cores; the benchmark stage, run again alone, passed 32 of 32. `m12-review-base` (282ced0) is the commit the four reviews below read: m8 to m12 merged. It is there so that their line numbers can be followed, and can be deleted once the review records are written.
+- **`m11-explorer`** (c9c6cf0) and **`m12-hardening`** (112fffc) still need `m10-demo` merged up, then CI. The order: merge `m10-demo` into m11, CI, push, merge into m12, merge `m12-work`, CI, push.
 - **PR #1** (`claude/sharp-dirac-6frk9h`, at 2112555): do not push there until m9, m10 and m11 are green. Then restore it as the earlier notes say.
 - GitHub Actions is still locked (billing). The gate is local `pnpm run ci`.
 

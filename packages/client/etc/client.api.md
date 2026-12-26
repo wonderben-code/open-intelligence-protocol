@@ -546,12 +546,14 @@ export interface Ranking {
 // @public
 export class Reader {
     constructor(at: ReadingContext, sight?: Sight);
+    actsFor(record: unknown, signer: string, principal: string): Promise<boolean>;
     countsFor(record: unknown, mind: string): Promise<boolean>;
+    countsForEach(record: unknown, minds: readonly string[]): Promise<boolean[]>;
     delegationsStand(record: unknown): Promise<boolean>;
     held(): OipRecord[];
     hold(record: unknown, seen?: Sightings): string;
     holdCarried(content: unknown): void;
-    holdRevocations(record: unknown): Promise<number>;
+    holdRevocations(record: unknown, reading?: RevocationReading): Promise<number>;
     sentFor(packet: unknown): Promise<string | undefined>;
     sightings(id: string): Sightings;
     status(record: unknown): Promise<Status>;

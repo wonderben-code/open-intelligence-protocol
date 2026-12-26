@@ -66,12 +66,14 @@ export function viewFor(vectors: Vectors, vectorCase: VectorCase): VerifierView 
  * It lets an exception from the adapter through. A verifier judges hostile
  * input and answers; one that throws has not answered, and must never pass a
  * negative case by crashing on it.
+ *
+ * It answers later, because an adapter may: sealing does (Layer 1, 12.6).
  */
-export function claimHolds(
+export async function claimHolds(
   adapter: ConformanceAdapter,
   vectors: Vectors,
   vectorCase: VectorCase,
-): boolean | undefined {
+): Promise<boolean | undefined> {
   if (adapter[METHOD_FOR_KIND[vectorCase.kind]] === undefined) return undefined;
   const view = viewFor(vectors, vectorCase);
   switch (vectorCase.kind) {
@@ -100,6 +102,14 @@ export function claimHolds(
       return held(adapter.checkpoint?.(vectorCase, view));
     case "receive":
       return held(adapter.receive?.(vectorCase, view));
+    case "seal": {
+      const answer: unknown = await adapter.seal?.(vectorCase, view);
+      if (!held(answer) || vectorCase.expect === undefined) return held(answer);
+      // The record is reproduced byte for byte: the same members, of the same values.
+      return sameMembers((answer as { readonly value?: unknown }).value, vectorCase.expect);
+    }
+    case "sealed":
+      return held(await adapter.sealed?.(vectorCase, view));
     case "chain":
       return held(adapter.chain?.(vectorCase, view));
     case "hello":
@@ -156,16 +166,16 @@ export function claimMustHold(section: Section, kind: CaseKind): boolean {
 }
 
 /** Runs one case. An adapter that throws fails the case, whatever the case requires. */
-export function runCase(
+export async function runCase(
   adapter: ConformanceAdapter,
   vectors: Vectors,
   section: Section,
   vectorCase: VectorCase,
-): CaseResult {
+): Promise<CaseResult> {
   const base = { section, kind: vectorCase.kind, name: vectorCase.name };
   let holds: boolean | undefined;
   try {
-    holds = claimHolds(adapter, vectors, vectorCase);
+    holds = await claimHolds(adapter, vectors, vectorCase);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return { ...base, outcome: "fail", detail: `the implementation threw: ${message}` };
@@ -258,7 +268,18 @@ function addressOf(vectors: Vectors, name: string): string {
 }
 
 /** The negative cases whose record carries a proof that must not verify, whoever it is for. */
-const BAD_PROOF_CASES = ["signature-s-not-reduced", "signature-r-identity", "wrong-proof-purpose"];
+const BAD_PROOF_CASES = [
+  "signature-s-not-reduced",
+  "signature-r-identity",
+  "wrong-proof-purpose",
+  "signature-r-mixed-order",
+  "signature-r-identity-not-canonical",
+  "signature-r-identity-with-the-sign-bit",
+  "signature-r-of-order-2",
+  "signature-r-of-order-4",
+  "signature-r-of-order-8",
+  "signature-s-with-the-high-bit",
+];
 
 /** Every identity log of the positive part, by name. A log `x_log` belongs to the mind named `x`. */
 function logsOf(vectors: Vectors): [name: string, log: readonly JsonObject[]][] {
@@ -978,14 +999,19 @@ export function runPositiveCheck(
   return { ...base, outcome: "fail", detail: mismatches.join("; ") };
 }
 
-/** Runs every positive check and every case. */
-export function runVectors(adapter: ConformanceAdapter, vectors: Vectors): CaseResult[] {
-  return [
-    ...POSITIVE_CHECKS.map((check) => runPositiveCheck(check, adapter, vectors)),
-    ...SECTIONS.flatMap((section) =>
-      vectors[section].map((vectorCase) => runCase(adapter, vectors, section, vectorCase)),
-    ),
-  ];
+/** Runs every positive check and every case, in the order of the vectors. */
+export async function runVectors(
+  adapter: ConformanceAdapter,
+  vectors: Vectors,
+): Promise<CaseResult[]> {
+  const results = POSITIVE_CHECKS.map((check) => runPositiveCheck(check, adapter, vectors));
+  for (const section of SECTIONS) {
+    for (const vectorCase of vectors[section]) {
+      // One at a time: an implementation is not asked to judge two cases at once.
+      results.push(await runCase(adapter, vectors, section, vectorCase));
+    }
+  }
+  return results;
 }
 
 /** How many results had each outcome. */

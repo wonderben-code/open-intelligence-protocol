@@ -15,6 +15,8 @@ import type {
   LogCopy,
   ParticipantCase,
   ReceiveCase,
+  SealCase,
+  SealedCase,
   Seen,
 } from "./vectors.ts";
 
@@ -106,6 +108,14 @@ export interface Received {
   readonly broker: string | null;
 }
 
+/** What a receiver took from a `Sealed` record that arrived (Layer 1, 12.6). */
+export interface Opened {
+  /** The content ID of the packet inside. */
+  readonly packet: string;
+  /** The content ID of the `Sealed` record it arrived in. */
+  readonly sealed: string;
+}
+
 /** What a receiver holds of one sending chain once every packet of a case has arrived (Layer 1, 14.3). */
 export interface ChainReading {
   /** The content IDs of the packets it delivered, in the order of the chain. */
@@ -125,6 +135,9 @@ export interface ChainReading {
  * negative case: crashing on an attack is not rejecting it. If your
  * implementation signals rejection with an exception, catch that exception
  * (and only that one) in the adapter and return `false`.
+ *
+ * The two methods of sealing may answer with a promise, since HPKE answers
+ * later on the Web platform. A promise that rejects has thrown.
  */
 export interface ConformanceAdapter {
   /** The implementation's name, for reports. */
@@ -189,6 +202,21 @@ export interface ConformanceAdapter {
   ): NetworkAnswer<readonly string[] | null>;
   /** `receive` cases (Layer 1, 12.4). The value is `null` for what the receiver rejects. */
   receive?(vectorCase: ReceiveCase, view: VerifierView): NetworkAnswer<Received | null>;
+  /**
+   * `seal` cases (Layer 1, 12.6). The value is the `Sealed` record the
+   * sender makes, or `null` if the packet cannot be sealed. The claim holds
+   * when there is a record: the suite compares it with what the case
+   * expects.
+   */
+  seal?(
+    vectorCase: SealCase,
+    view: VerifierView,
+  ): NetworkAnswer<JsonObject | null> | Promise<NetworkAnswer<JsonObject | null>>;
+  /** `sealed` cases (Layer 1, 12.6 and 12.4). The value is `null` for what the receiver rejects. */
+  sealed?(
+    vectorCase: SealedCase,
+    view: VerifierView,
+  ): NetworkAnswer<Opened | null> | Promise<NetworkAnswer<Opened | null>>;
   /**
    * `chain` cases (Layer 1, 14.3). The value is what the receiver holds of
    * each sending chain, by the sender's address, `#`, and the instance (or
@@ -270,6 +298,8 @@ export const METHOD_FOR_KIND = {
   feed: "feed",
   checkpoint: "checkpoint",
   receive: "receive",
+  seal: "seal",
+  sealed: "sealed",
   chain: "chain",
   hello: "hello",
   ack: "ack",

@@ -55,13 +55,15 @@ const always = (answer: boolean, status = "open"): ConformanceAdapter => ({
   ...network(() => ({ holds: answer, value: null })),
 });
 
-/** The eight methods of the Mind Network, each answering as `say` does. */
+/** The ten methods of the Mind Network, each answering as `say` does. */
 function network(say: () => unknown) {
   const method = say as () => never;
   return {
     feed: method,
     checkpoint: method,
     receive: method,
+    seal: method,
+    sealed: method,
     chain: method,
     hello: method,
     ack: method,
@@ -86,64 +88,69 @@ describe("what a case requires", () => {
 });
 
 describe("running a case", () => {
-  it("reports pending, never pass, when the adapter says it does not judge the case yet", () => {
+  it("reports pending, never pass, when the adapter says it does not judge the case yet", async () => {
     const undecided: ConformanceAdapter = { name: "undecided", countsFor: () => NOT_JUDGED };
     for (const section of ["valid", "negative", "controls"] as const) {
       const vectorCase = first("countsFor", section);
-      expect(claimHolds(undecided, vectors, vectorCase)).toBeUndefined();
-      expect(runCase(undecided, vectors, section, vectorCase).outcome).toBe("pending");
+      expect(await claimHolds(undecided, vectors, vectorCase)).toBeUndefined();
+      expect((await runCase(undecided, vectors, section, vectorCase)).outcome).toBe("pending");
     }
     // The reference implementation judges every such case of the vectors, by a mind's own
     // authority and through a delegation. It still says "not judged" of a collective's
     // record whose proofs name an authority, which may act through a charter role; the
     // vectors have no such case among these.
-    const results = runVectors(referenceAdapter, vectors).filter(
+    const results = (await runVectors(referenceAdapter, vectors)).filter(
       (result) => result.kind === "countsFor",
     );
     expect(results.filter((result) => result.outcome !== "pass")).toEqual([]);
     expect(results.length).toBeGreaterThan(80);
   });
 
-  it("reports pending, never pass, when the adapter lacks the method", () => {
+  it("reports pending, never pass, when the adapter lacks the method", async () => {
     const none: ConformanceAdapter = { name: "nothing yet" };
     for (const section of ["valid", "negative", "controls"] as const) {
       for (const vectorCase of vectors[section]) {
-        expect(runCase(none, vectors, section, vectorCase).outcome).toBe("pending");
+        expect((await runCase(none, vectors, section, vectorCase)).outcome).toBe("pending");
       }
     }
-    expect(tally(runVectors(none, vectors))).toMatchObject({ pass: 0, fail: 0 });
+    expect(tally(await runVectors(none, vectors))).toMatchObject({ pass: 0, fail: 0 });
   });
 
-  it("fails an implementation that accepts everything on every negative case", () => {
+  it("fails an implementation that accepts everything on every negative case", async () => {
     const accepting = always(true, "not a real status");
     for (const vectorCase of vectors.negative) {
-      const result = runCase(accepting, vectors, "negative", vectorCase);
+      const result = await runCase(accepting, vectors, "negative", vectorCase);
       expect(result.outcome, vectorCase.name).toBe("fail");
       expect(result.detail).toContain(vectorCase.reason);
     }
     for (const section of ["valid", "controls"] as const) {
       for (const vectorCase of vectors[section]) {
-        // A status is right or wrong in every section: accepting everything does not guess it.
-        const named = vectorCase.kind === "status" || vectorCase.kind === "assurance";
-        expect(runCase(accepting, vectors, section, vectorCase).outcome, vectorCase.name).toBe(
-          named ? "fail" : "pass",
-        );
+        // A status is right or wrong in every section: accepting everything does not guess
+        // it. Nor does it make the record a sealing is expected to give.
+        const named =
+          vectorCase.kind === "status" ||
+          vectorCase.kind === "assurance" ||
+          (vectorCase.kind === "seal" && vectorCase.expect !== undefined);
+        expect(
+          (await runCase(accepting, vectors, section, vectorCase)).outcome,
+          vectorCase.name,
+        ).toBe(named ? "fail" : "pass");
       }
     }
   });
 
-  it("fails an implementation that rejects everything on every must-accept case and control", () => {
+  it("fails an implementation that rejects everything on every must-accept case and control", async () => {
     const rejecting = always(false, "not a real status");
     for (const section of ["valid", "controls"] as const) {
       for (const vectorCase of vectors[section]) {
-        const result = runCase(rejecting, vectors, section, vectorCase);
+        const result = await runCase(rejecting, vectors, section, vectorCase);
         expect(result.outcome, vectorCase.name).toBe("fail");
         expect(result.detail).toMatch(/must be accepted/);
       }
     }
   });
 
-  it("fails every case on which the adapter throws, negative cases included", () => {
+  it("fails every case on which the adapter throws, negative cases included", async () => {
     const crash = () => {
       throw new TypeError("cannot read properties of undefined");
     };
@@ -160,16 +167,16 @@ describe("running a case", () => {
     };
     for (const section of ["valid", "negative", "controls"] as const) {
       for (const vectorCase of vectors[section]) {
-        const result = runCase(throwing, vectors, section, vectorCase);
+        const result = await runCase(throwing, vectors, section, vectorCase);
         expect(result.outcome, vectorCase.name).toBe("fail");
         expect(result.detail).toMatch(/^the implementation threw: cannot read/);
       }
     }
-    expect(tally(runVectors(throwing, vectors)).pass).toBe(0);
-    expect(() => claimHolds(throwing, vectors, first("log"))).toThrow(TypeError);
+    expect(tally(await runVectors(throwing, vectors)).pass).toBe(0);
+    await expect(claimHolds(throwing, vectors, first("log"))).rejects.toThrow(TypeError);
   });
 
-  it("fails every case on which the adapter answers something other than true or false", () => {
+  it("fails every case on which the adapter answers something other than true or false", async () => {
     for (const answer of [undefined, null, 1, 0, "yes", {}, []]) {
       const say = () => answer as boolean;
       const loose: ConformanceAdapter = {
@@ -186,7 +193,7 @@ describe("running a case", () => {
       };
       for (const section of ["valid", "negative", "controls"] as const) {
         for (const vectorCase of vectors[section]) {
-          const result = runCase(loose, vectors, section, vectorCase);
+          const result = await runCase(loose, vectors, section, vectorCase);
           const wantsName = vectorCase.kind === "status" || vectorCase.kind === "assurance";
           expect(result.outcome, vectorCase.name).toBe("fail");
           // A string is a proper answer to a status or assurance case; "yes" is simply wrong.
@@ -200,15 +207,93 @@ describe("running a case", () => {
     }
   });
 
-  it("compares status and assurance with the expected value", () => {
+  it("compares status and assurance with the expected value", async () => {
     const status = first("status") as Extract<VectorCase, { kind: "status" }>;
-    expect(runCase(always(true, status.expect), vectors, "negative", status).outcome).toBe("pass");
-    expect(runCase(always(true, "open-ish"), vectors, "negative", status).outcome).toBe("fail");
-    const assurance = first("assurance") as Extract<VectorCase, { kind: "assurance" }>;
-    expect(runCase(always(true, assurance.expect), vectors, "negative", assurance).outcome).toBe(
+    expect((await runCase(always(true, status.expect), vectors, "negative", status)).outcome).toBe(
       "pass",
     );
-    expect(runCase(always(true, "bridged"), vectors, "negative", assurance).outcome).toBe("fail");
+    expect((await runCase(always(true, "open-ish"), vectors, "negative", status)).outcome).toBe(
+      "fail",
+    );
+    const assurance = first("assurance") as Extract<VectorCase, { kind: "assurance" }>;
+    expect(
+      (await runCase(always(true, assurance.expect), vectors, "negative", assurance)).outcome,
+    ).toBe("pass");
+    expect((await runCase(always(true, "bridged"), vectors, "negative", assurance)).outcome).toBe(
+      "fail",
+    );
+  });
+
+  it("compares the record a sealing makes with the one the case expects", async () => {
+    const sealing = vectors.valid.find((entry) => entry.kind === "seal");
+    if (sealing?.kind !== "seal" || sealing.expect === undefined) {
+      throw new Error("no seal case that expects a record");
+    }
+    const expected = sealing.expect;
+    const outcomeOf = async (value: unknown, holds = true) =>
+      (
+        await runCase(
+          { name: "seals", seal: () => ({ holds, value: value as null }) },
+          vectors,
+          "valid",
+          sealing,
+        )
+      ).outcome;
+    // The same record, whatever the order of its members.
+    expect(await outcomeOf(Object.fromEntries(Object.entries(expected).reverse()))).toBe("pass");
+    expect(await outcomeOf({ ...expected, enc: `${String(expected["enc"])}A` })).toBe("fail");
+    expect(await outcomeOf({ ...expected, note: "one member more" })).toBe("fail");
+    const { ciphertext: _, ...less } = expected;
+    expect(await outcomeOf(less)).toBe("fail");
+    expect(await outcomeOf(null)).toBe("fail");
+    // An adapter that says the packet could not be sealed has not sealed it.
+    expect(await outcomeOf(expected, false)).toBe("fail");
+    // A negative case asks only that nothing is made: a record, any record, fails it.
+    const unsealable = first("seal") as Extract<VectorCase, { kind: "seal" }>;
+    const sealsAnything: ConformanceAdapter = {
+      name: "seals anything",
+      seal: () => ({ holds: true, value: expected }),
+    };
+    expect((await runCase(sealsAnything, vectors, "negative", unsealable)).outcome).toBe("fail");
+  });
+
+  it("waits for an adapter that answers a sealing later, and fails one whose promise rejects", async () => {
+    const sealing = first("seal", "valid") as Extract<VectorCase, { kind: "seal" }>;
+    const opening = first("sealed", "valid");
+    const later: ConformanceAdapter = {
+      name: "later",
+      seal: () => Promise.resolve({ holds: true, value: sealing.expect ?? null }),
+      sealed: () => Promise.resolve({ holds: true, value: null }),
+    };
+    expect((await runCase(later, vectors, "valid", sealing)).outcome).toBe("pass");
+    expect((await runCase(later, vectors, "valid", opening)).outcome).toBe("pass");
+    expect((await runCase(later, vectors, "negative", first("sealed"))).outcome).toBe("fail");
+    const rejecting: ConformanceAdapter = {
+      name: "rejects",
+      seal: () => Promise.reject(new Error("no randomness to be had")),
+      sealed: () => Promise.reject(new Error("no randomness to be had")),
+    };
+    for (const [section, vectorCase] of [
+      ["valid", sealing],
+      ["valid", opening],
+      ["negative", first("seal")],
+      ["negative", first("sealed")],
+    ] as const) {
+      const result = await runCase(rejecting, vectors, section, vectorCase);
+      expect(result.outcome, vectorCase.name).toBe("fail");
+      expect(result.detail).toBe("the implementation threw: no randomness to be had");
+    }
+    // A promise of something that is no answer is no answer either.
+    const loose: ConformanceAdapter = {
+      name: "loose",
+      seal: () => Promise.resolve(true) as never,
+      sealed: () => Promise.resolve({ holds: "yes" }) as never,
+    };
+    for (const vectorCase of [first("seal"), first("sealed")]) {
+      const result = await runCase(loose, vectors, "negative", vectorCase);
+      expect(result.outcome, vectorCase.name).toBe("fail");
+      expect(result.detail).toMatch(/^the implementation threw: the adapter answered/);
+    }
   });
 
   it("gives the adapter the baseline and what the case adds", () => {
@@ -233,8 +318,8 @@ describe("the positive checks", () => {
   // with other work does several times as slowly: the limit is for a test that hangs.
   vi.setConfig({ testTimeout: 300_000 });
 
-  it("pass the reference implementation where it is built and are pending elsewhere", () => {
-    const results = runVectors(referenceAdapter, vectors).filter(
+  it("pass the reference implementation where it is built and are pending elsewhere", async () => {
+    const results = (await runVectors(referenceAdapter, vectors)).filter(
       (result) => result.section === "positive",
     );
     expect(results.filter((result) => result.outcome === "fail")).toEqual([]);
@@ -612,8 +697,8 @@ describe("the positive checks", () => {
     expect(ofTheVersion?.detail).toBe("did_document_retired_at_genesis was not reproduced");
   });
 
-  it("leave every check pending for an adapter that has none of the methods", () => {
-    const results = runVectors({ name: "nothing yet" }, vectors).filter(
+  it("leave every check pending for an adapter that has none of the methods", async () => {
+    const results = (await runVectors({ name: "nothing yet" }, vectors)).filter(
       (result) => result.section === "positive",
     );
     expect(results.every((result) => result.outcome === "pending")).toBe(true);
@@ -736,8 +821,8 @@ describe("the positive checks", () => {
     expect(missing?.detail).toBe("the vectors have no negative case signature-r-identity");
   });
 
-  it("fail an implementation that rejects a positive record or canonicalises wrongly", () => {
-    const results = runVectors(always(false), vectors).filter(
+  it("fail an implementation that rejects a positive record or canonicalises wrongly", async () => {
+    const results = (await runVectors(always(false), vectors)).filter(
       (result) => result.section === "positive" && result.outcome === "fail",
     );
     expect(results.map((result) => result.name)).toEqual([
@@ -830,6 +915,38 @@ describe("reading the vectors", () => {
     );
     expect(withMember("extraRecords", "none")).toThrow(/extraRecords is not/);
     expect(withMember("mind", 7)).toThrow(/mind is not an address/);
+  });
+
+  it("rejects a case of sealing whose members have the wrong shape", () => {
+    const inCase = (section: string, kind: string, member: string, value: unknown) => {
+      const broken = raw();
+      const list = broken[section] as Record<string, unknown>[];
+      const target = list.find((entry) => entry["kind"] === kind);
+      if (target === undefined) throw new Error(`no ${kind} case in ${section}`);
+      target[member] = value;
+      return () => parseVectors(broken);
+    };
+    const bytes = /randomness is not 32 bytes in hexadecimal/;
+    expect(inCase("valid", "seal", "randomness", "00".repeat(31))).toThrow(bytes);
+    expect(inCase("valid", "seal", "randomness", "00".repeat(33))).toThrow(bytes);
+    expect(inCase("valid", "seal", "randomness", "0g".repeat(32))).toThrow(bytes);
+    expect(inCase("valid", "seal", "randomness", "AB".repeat(32))).toThrow(bytes);
+    expect(inCase("valid", "seal", "randomness", ["00"])).toThrow(bytes);
+    expect(inCase("valid", "seal", "to", 7)).toThrow(/to is not an address/);
+    expect(inCase("valid", "seal", "packet", "a packet")).toThrow(/packet is not a record/);
+    // What a sealing expects is a record, and what a status expects is still a name.
+    expect(inCase("valid", "seal", "expect", "a record")).toThrow(/expect is not a record/);
+    expect(inCase("valid", "status", "expect", { status: "open" })).toThrow(
+      /expect is not a string/,
+    );
+    expect(inCase("valid", "seal", "agreementKeys", {})).toThrow(/unknown member "agreementKeys"/);
+    expect(inCase("valid", "sealed", "sealed", "a record")).toThrow(/sealed is not a record/);
+    const keys = /agreementKeys is not a map of private keys, each 32 bytes in hexadecimal/;
+    expect(inCase("valid", "sealed", "agreementKeys", { z6LS: "00" })).toThrow(keys);
+    expect(inCase("valid", "sealed", "agreementKeys", ["00".repeat(32)])).toThrow(keys);
+    expect(inCase("valid", "sealed", "agreementKeys", { z6LS: 7 })).toThrow(keys);
+    expect(inCase("valid", "sealed", "expect", {})).toThrow(/unknown member "expect"/);
+    expect(inCase("valid", "sealed", "window", 60)).toThrow(/unknown member "window"/);
   });
 
   it("rejects a case with no name, an unknown kind, a missing member or a repeated name", () => {

@@ -4,8 +4,8 @@
 /**
  * Differential testing of the Mind Network against the independent Python
  * checker (M4): feeds and checkpoints, packets as a receiver judges them,
- * the chains of a session, acknowledgements, authentication, locations and
- * profiles.
+ * sealing, the chains of a session, acknowledgements, authentication,
+ * locations and profiles.
  *
  * A case starts from records that test minds made rightly, and then things
  * are done to them: an entry forked, dropped, misplaced or signed by a
@@ -15,7 +15,23 @@
  * rule is "same": the same yes or no, and the same account of what was found.
  */
 
-import { contentId, proofDigest } from "@oip/core";
+import { createHash } from "node:crypto";
+
+import {
+  base64urlToBytes,
+  bytesToBase64url,
+  bytesToHex,
+  canonicalBytes,
+  canonicalize,
+  contentId,
+  decodeX25519Multikey,
+  encodeX25519Multikey,
+  hexToBytes,
+  hpkeSeal,
+  proofDigest,
+  utf8,
+  x25519PublicKey,
+} from "@oip/core";
 import { checkpointRoot } from "@oip/net";
 import { Collective, intentBy, KeyMind, locationBy, type Mind, T } from "@oip/testkit/minds";
 import fc from "fast-check";
@@ -78,6 +94,43 @@ const club = new Collective("net/club", [ann, bo], 2, 5);
 
 const MINDS = [ann, bo, cy, ian, dee, fay, club];
 const LOGS = MINDS.map((mind) => mind.events);
+
+/** An agreement key whose private key a test mind holds: both derive from a name. */
+function heldKey(name: string): { readonly key: string; readonly secret: string } {
+  const secret = new Uint8Array(createHash("sha256").update(name).digest());
+  return { key: encodeX25519Multikey(x25519PublicKey(secret)), secret: bytesToHex(secret) };
+}
+
+/** The encodings of the points of small order on Curve25519 (RFC 7748, 6.1), as agreement keys. */
+const SMALL_ORDER = [
+  "00".repeat(32),
+  `01${"00".repeat(31)}`,
+  "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800",
+  "5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157",
+  `ec${"ff".repeat(30)}7f`,
+  `ed${"ff".repeat(30)}7f`,
+  `ee${"ff".repeat(30)}7f`,
+].map((hex) => encodeX25519Multikey(hexToBytes(hex)));
+
+const SOL_KEY = heldKey("net/sol/agreement");
+/** A key Sol holds and does not list. */
+const SOL_OTHER = heldKey("net/sol/agreement/other");
+const UNA_KEY = heldKey("net/una/agreement");
+/** Sol lists one agreement key, and holds it. */
+const sol = new KeyMind("net/sol", 0, { agreement: [{ key: SOL_KEY.key }] });
+/** Una lists two points of small order before her own key. */
+const una = new KeyMind("net/una", 0, {
+  agreement: [
+    { key: SMALL_ORDER[0] ?? "", label: "zero" },
+    { key: SMALL_ORDER[3] ?? "", label: "order-8" },
+    { key: UNA_KEY.key, label: "main" },
+  ],
+});
+/** Vik lists a point of small order and nothing else. */
+const vik = new KeyMind("net/vik", 0, { agreement: [{ key: SMALL_ORDER[2] ?? "" }] });
+/** A mind nobody holds a log of. */
+const nobody = new KeyMind("net/nobody");
+const SEAL_LOGS = [...LOGS, sol.events, una.events, vik.events];
 
 /** How a mind signs: with which key, pinned to which event of its log, and when. */
 interface Signing {
@@ -364,10 +417,16 @@ interface PythonChain {
 // ---------------------------------------------------------------- asking
 
 /** The reference implementation's answer to a network case. */
-function ours(question: NetworkCase): NetworkAnswer<unknown> {
+async function ours(question: NetworkCase): Promise<NetworkAnswer<unknown>> {
   const view = viewFor(vectors, question);
   let answer: NetworkAnswer<unknown> | undefined;
   switch (question.kind) {
+    case "seal":
+      answer = await referenceAdapter.seal?.(question, view);
+      break;
+    case "sealed":
+      answer = await referenceAdapter.sealed?.(question, view);
+      break;
     case "feed":
       answer = referenceAdapter.feed?.(question, view);
       break;
@@ -440,7 +499,7 @@ describe.skipIf((unavailable !== undefined && !required) || measured)(
       question: NetworkCase,
       always = false,
     ): Promise<{ readonly mine: NetworkAnswer<unknown>; readonly theirs: Verdict }> {
-      const mine = ours(question);
+      const mine = await ours(question);
       const theirs = await judge.judge(question);
       expect(
         { implementation: mine.holds, judge: theirs.holds, judgeError: theirs.error },
@@ -921,7 +980,7 @@ describe.skipIf((unavailable !== undefined && !required) || measured)(
                 receiver: bo.address,
                 extraLogs: LOGS,
               };
-              const mineAnswer = ours(question);
+              const mineAnswer = await ours(question);
               const theirs = await judge.judge(question);
               expect(
                 { implementation: mineAnswer.holds, judge: theirs.holds, judgeError: theirs.error },
@@ -1376,6 +1435,397 @@ describe.skipIf((unavailable !== undefined && !required) || measured)(
           expect(counted("profiles", "holds")).toBeGreaterThan(2);
           expect(counted("profiles", "does not hold")).toBeGreaterThan(10);
         }
+      },
+      TIMEOUT,
+    );
+
+    // -------------------------------------------------------------- sealing
+
+    const SEALED_INFO = "oip/1 sealed";
+    const BASE64URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+    /** A `Sealed` record made as a sender chooses, rightly or not. */
+    async function sealedAs(made: {
+      readonly plaintext: Uint8Array;
+      readonly to: string;
+      readonly key: string;
+      readonly randomness: Uint8Array;
+      readonly aad?: string;
+      readonly info?: string;
+    }): Promise<JsonObject & { readonly enc: string; readonly ciphertext: string }> {
+      const recipientPublicKey = decodeX25519Multikey(made.key);
+      if (!recipientPublicKey.ok) throw new Error("not an agreement key");
+      const sealed = await hpkeSeal({
+        recipientPublicKey: recipientPublicKey.value,
+        info: utf8(made.info ?? SEALED_INFO),
+        aad: utf8(made.aad ?? made.to),
+        plaintext: made.plaintext,
+        randomness: made.randomness,
+      });
+      if (sealed === undefined) throw new Error("the key is a point of small order");
+      return {
+        oip: "1",
+        type: "Sealed",
+        to: made.to,
+        key: made.key,
+        suite: "hpke-base-x25519-sha256-chacha20poly1305",
+        enc: bytesToBase64url(sealed.enc),
+        ciphertext: bytesToBase64url(sealed.ciphertext),
+      };
+    }
+
+    /** The same text with a bit set in its last character that encodes nothing. */
+    function loose(text: string): string {
+      const last = BASE64URL.indexOf(text.at(-1) ?? "");
+      return text.slice(0, -1) + (BASE64URL[last | 1] ?? "");
+    }
+
+    /** What a sender may seal in place of the canonical form of its packet. */
+    const INSIDE = [
+      "the packet",
+      "members in another order",
+      "a newline after it",
+      "a byte order mark before it",
+      "a member twice",
+      "inside a list",
+      "an intent",
+      "the packet unsigned",
+      "the packet with a bent proof",
+      "a packet for another",
+      "not JSON",
+      "not UTF-8",
+    ] as const;
+
+    function plaintextOf(inside: (typeof INSIDE)[number], packet: Signed): Uint8Array {
+      const canonical = canonicalize(packet);
+      switch (inside) {
+        case "the packet":
+          return utf8(canonical);
+        case "members in another order":
+          return utf8(JSON.stringify(Object.fromEntries(Object.entries(packet).reverse())));
+        case "a newline after it":
+          return utf8(`${canonical}\n`);
+        case "a byte order mark before it":
+          return utf8(`\uFEFF${canonical}`);
+        case "a member twice":
+          return utf8(canonical.replace("{", '{"oip":"1",'));
+        case "inside a list":
+          return utf8(`[${canonical}]`);
+        case "an intent":
+          return canonicalBytes(ann.sign(intentBy(ann, 1, { want: "A thing." })));
+        case "the packet unsigned":
+          return canonicalBytes(unsigned(packet));
+        case "the packet with a bent proof":
+          return canonicalBytes(bent(packet));
+        case "a packet for another":
+          return canonicalBytes(ann.sign(packetDraft(ann, [cy], 1000)));
+        case "not JSON":
+          return utf8("not JSON");
+        case "not UTF-8":
+          return Uint8Array.of(0xff, 0xfe, 0x7b, 0x7d);
+      }
+    }
+
+    /**
+     * One of the first choices four times in five, and otherwise one of the
+     * others: a record that is right in six respects at once is then right
+     * about once in four, and neither verdict is rare.
+     */
+    const mostly = <T>(right: readonly T[], others: readonly T[]): fc.Arbitrary<T> =>
+      fc.oneof(
+        { weight: 4, arbitrary: fc.constantFrom(...right) },
+        { weight: 1, arbitrary: fc.constantFrom(...others) },
+      );
+
+    /** What may be done to a `Sealed` record after it is made. */
+    const DONE = [
+      "nothing",
+      "a bit of the ciphertext changed",
+      "a ciphertext of 8 bytes",
+      "enc with unused bits set",
+      "enc of 31 bytes",
+      "enc of small order",
+      "another suite",
+      "a proof",
+      "for Una",
+      "another key",
+      "a key of small order",
+    ] as const;
+
+    function done(
+      what: (typeof DONE)[number],
+      record: JsonObject & { readonly enc: string; readonly ciphertext: string },
+      packet: Signed,
+    ): JsonObject {
+      switch (what) {
+        case "nothing":
+          return record;
+        case "a bit of the ciphertext changed": {
+          const bytes = base64urlToBytes(record.ciphertext) ?? new Uint8Array(1);
+          bytes[0] = (bytes[0] ?? 0) ^ 1;
+          return { ...record, ciphertext: bytesToBase64url(bytes) };
+        }
+        case "a ciphertext of 8 bytes":
+          return { ...record, ciphertext: bytesToBase64url(new Uint8Array(8)) };
+        case "enc with unused bits set":
+          return { ...record, enc: loose(record.enc) };
+        case "enc of 31 bytes":
+          return {
+            ...record,
+            enc: bytesToBase64url((base64urlToBytes(record.enc) ?? new Uint8Array(32)).slice(1)),
+          };
+        case "enc of small order":
+          return { ...record, enc: bytesToBase64url(new Uint8Array(32)) };
+        case "another suite":
+          return { ...record, suite: "hpke-base-x25519-sha256-aes256gcm" };
+        case "a proof":
+          return { ...record, proof: packet.proof };
+        case "for Una":
+          return { ...record, to: una.address };
+        case "another key":
+          return { ...record, key: SOL_OTHER.key };
+        case "a key of small order":
+          return { ...record, key: SMALL_ORDER[2] ?? "" };
+      }
+    }
+
+    it(
+      `agrees with it on ${RUNS} generated sealings, byte for byte`,
+      async () => {
+        await fc.assert(
+          fc.asyncProperty(
+            fc.record({
+              to: fc.constantFrom("sol", "sol", "una", "una", "vik", "bo", "nobody"),
+              packet: fc.constantFrom("signed", "signed", "signed", "bent", "unsigned", "intent"),
+              nonce: fc.integer({ min: 0, max: 99_999 }),
+              randomness: fc.uint8Array({ minLength: 32, maxLength: 32 }),
+            }),
+            async (c) => {
+              const recipient = { sol, una, vik, bo, nobody }[c.to];
+              const draft = packetDraft(ann, [recipient], 1000, {
+                nonce: `nonce-${String(c.nonce).padStart(5, "0")}`,
+              });
+              const packet =
+                c.packet === "unsigned"
+                  ? draft
+                  : c.packet === "intent"
+                    ? ann.sign(intentBy(ann, 1, { want: "A thing." }))
+                    : c.packet === "bent"
+                      ? bent(ann.sign(draft) as Signed)
+                      : ann.sign(draft);
+              const { mine } = await same("sealings", {
+                kind: "seal",
+                name: "generated",
+                packet,
+                to: recipient.address,
+                randomness: bytesToHex(c.randomness),
+                extraLogs: SEAL_LOGS,
+              });
+              // A signed packet for a mind with a key to seal to is sealed, and to that key.
+              // A proof that does not verify is no signature (core 5.5).
+              const sealable = c.packet === "signed";
+              const key = {
+                sol: SOL_KEY.key,
+                una: UNA_KEY.key,
+                bo: true,
+                vik: false,
+                nobody: false,
+              }[c.to];
+              expect(mine.holds, shown(c)).toBe(sealable && key !== false);
+              if (mine.holds && typeof key === "string") {
+                expect((mine.value as JsonObject)["key"]).toBe(key);
+              }
+            },
+          ),
+          { numRuns: RUNS },
+        );
+        if (RUNS >= 100) {
+          expect(counted("sealings", "holds")).toBeGreaterThan(10);
+          expect(counted("sealings", "does not hold")).toBeGreaterThan(30);
+        }
+      },
+      TIMEOUT,
+    );
+
+    it(
+      `agrees with it on ${RUNS * 2} generated sealed records`,
+      async () => {
+        await fc.assert(
+          fc.asyncProperty(
+            fc.record({
+              inside: mostly<(typeof INSIDE)[number]>(["the packet"], INSIDE.slice(1)),
+              sealing: mostly(
+                ["right"],
+                ["under another address", "under no address", "under another info"],
+              ),
+              done: mostly<(typeof DONE)[number]>(["nothing"], DONE.slice(1)),
+              receiver: mostly<"sol" | "una">(["sol"], ["una"]),
+              holds: mostly<"its key" | "both" | "another" | "none">(
+                ["its key", "both"],
+                ["another", "none"],
+              ),
+              // The receiver's clock, against the packet's `created` (1000) and `expires` (4600).
+              clock: mostly([700, 1000, 1010, 4900], [699, 4901]),
+              seenLate: fc.boolean(),
+              randomness: fc.uint8Array({ minLength: 32, maxLength: 32 }),
+            }),
+            async (c) => {
+              const packet = ann.sign(packetDraft(ann, [sol], 1000)) as Signed;
+              const made = await sealedAs({
+                plaintext: plaintextOf(c.inside, packet),
+                to: sol.address,
+                key: SOL_KEY.key,
+                randomness: c.randomness,
+                ...(c.sealing === "under another address" ? { aad: una.address } : {}),
+                ...(c.sealing === "under no address" ? { aad: "" } : {}),
+                ...(c.sealing === "under another info" ? { info: "oip/1 packet" } : {}),
+              });
+              const sealed = done(c.done, made, packet);
+              const receiver = { sol, una }[c.receiver];
+              const agreementKeys = {
+                "its key": { [SOL_KEY.key]: SOL_KEY.secret },
+                both: { [SOL_KEY.key]: SOL_KEY.secret, [SOL_OTHER.key]: SOL_OTHER.secret },
+                another: { [SOL_OTHER.key]: SOL_OTHER.secret },
+                none: {},
+              }[c.holds];
+              // Now and then the receiver can show the proof only from the time it opened the
+              // record: the packet then counts from that time (core 9.3).
+              const seen = c.seenLate
+                ? Object.fromEntries(packet.proof.map((proof) => [proofDigest(proof), T(c.clock)]))
+                : undefined;
+              const { mine } = await same("sealed records", {
+                kind: "sealed",
+                name: "generated",
+                sealed,
+                receiver: receiver.address,
+                at: T(c.clock),
+                agreementKeys,
+                ...(seen === undefined ? {} : { seen }),
+                extraLogs: SEAL_LOGS,
+              });
+              const right =
+                c.inside === "the packet" &&
+                c.sealing === "right" &&
+                c.done === "nothing" &&
+                c.receiver === "sol" &&
+                (c.holds === "its key" || c.holds === "both") &&
+                c.clock >= 700 &&
+                c.clock <= 4900;
+              expect(mine.holds, shown(c)).toBe(right);
+            },
+          ),
+          { numRuns: RUNS * 2 },
+        );
+        if (RUNS >= 100) {
+          expect(counted("sealed records", "holds")).toBeGreaterThan(20);
+          expect(counted("sealed records", "does not hold")).toBeGreaterThan(100);
+        }
+      },
+      TIMEOUT,
+    );
+
+    it(
+      "agrees with it, and with the rule, on each thing done alone to a sealed record",
+      async () => {
+        const packet = ann.sign(packetDraft(ann, [sol], 1000)) as Signed;
+        const randomness = (n: number) =>
+          new Uint8Array(
+            createHash("sha256")
+              .update(`net/randomness/${String(n)}`)
+              .digest(),
+          );
+        const asked = (name: string, sealed: JsonObject, more: JsonObject = {}): NetworkCase => ({
+          kind: "sealed",
+          name,
+          sealed,
+          receiver: sol.address,
+          at: T(1010),
+          agreementKeys: { [SOL_KEY.key]: SOL_KEY.secret },
+          extraLogs: SEAL_LOGS,
+          ...more,
+        });
+        const right = { to: sol.address, key: SOL_KEY.key };
+        let n = 0;
+        for (const inside of INSIDE) {
+          const sealed = await sealedAs({
+            ...right,
+            plaintext: plaintextOf(inside, packet),
+            randomness: randomness(n++),
+          });
+          await ruled("sealed records by hand", inside === "the packet", asked(inside, sealed));
+        }
+        const honest = await sealedAs({
+          ...right,
+          plaintext: canonicalBytes(packet),
+          randomness: randomness(n++),
+        });
+        for (const what of DONE) {
+          await ruled(
+            "sealed records by hand",
+            what === "nothing",
+            asked(what, done(what, honest, packet)),
+          );
+        }
+        for (const [name, how] of [
+          ["under another address", { aad: una.address }],
+          ["under no address", { aad: "" }],
+          ["under another info", { info: "oip/1 packet" }],
+          ["under an info one byte longer", { info: `${SEALED_INFO} ` }],
+        ] as const) {
+          const sealed = await sealedAs({
+            ...right,
+            ...how,
+            plaintext: canonicalBytes(packet),
+            randomness: randomness(n++),
+          });
+          await ruled("sealed records by hand", false, asked(name, sealed));
+        }
+        for (const [at, holds] of [
+          [699, false],
+          [700, true],
+          [4900, true],
+          [4901, false],
+        ] as const) {
+          await ruled(
+            "sealed records by hand",
+            holds,
+            asked(`at ${String(at)}`, honest, { at: T(at) }),
+          );
+        }
+        await ruled(
+          "sealed records by hand",
+          false,
+          asked("the receiver holds another key", honest, {
+            agreementKeys: { [SOL_OTHER.key]: SOL_OTHER.secret },
+          }),
+        );
+        await ruled(
+          "sealed records by hand",
+          false,
+          asked("the receiver holds no key", honest, { agreementKeys: {} }),
+        );
+        await ruled(
+          "sealed records by hand",
+          false,
+          asked("another mind receives it", honest, { receiver: una.address }),
+        );
+        // A key the sender shares a secret with, sealed to Una in Sol's name: the address
+        // is in what opens the record, and Una's key is not Sol's.
+        const moved = await sealedAs({
+          to: una.address,
+          key: UNA_KEY.key,
+          aad: sol.address,
+          plaintext: canonicalBytes(packet),
+          randomness: randomness(n),
+        });
+        await ruled(
+          "sealed records by hand",
+          false,
+          asked("sealed for Sol and sent to Una", moved, {
+            receiver: una.address,
+            agreementKeys: { [UNA_KEY.key]: UNA_KEY.secret },
+          }),
+        );
       },
       TIMEOUT,
     );

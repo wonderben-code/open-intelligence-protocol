@@ -49,7 +49,7 @@ export async function compareVerdicts(
   vectorCase: VectorCase,
   agreement: Agreement = "same",
 ): Promise<Disagreement | undefined> {
-  const ours = claimHolds(adapter, vectors, vectorCase);
+  const ours = await claimHolds(adapter, vectors, vectorCase);
   if (ours === undefined) return undefined;
   const theirs = await judge.judge(vectorCase);
   const agree = agreement === "same" ? ours === theirs.holds : !ours || theirs.holds;

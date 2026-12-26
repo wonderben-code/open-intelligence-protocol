@@ -155,6 +155,50 @@ export interface ReceiveCase extends CaseBase {
 }
 
 /**
+ * The sender seals the signed `packet` to the mind `to`, with `randomness`
+ * for the encapsulation (Layer 1, 12.6). With `expect`, the record it makes
+ * is that one, byte for byte.
+ */
+export interface SealCase extends CaseBase {
+  /** Marks the case as one of the kind `seal`. */
+  readonly kind: "seal";
+  /** The packet that is sealed. */
+  readonly packet: JsonObject;
+  /** The address of the recipient the record is for. */
+  readonly to: string;
+  /**
+   * The 32 bytes of randomness the sender uses for this record, in
+   * hexadecimal: the input from which HPKE derives the ephemeral key (RFC
+   * 9180, 7.1.3). A sender draws them afresh for every record; a case gives
+   * them so that the record can be reproduced.
+   */
+  readonly randomness: string;
+  /** The `Sealed` record the sender makes. */
+  readonly expect?: JsonObject;
+}
+
+/**
+ * The mind `receiver` opens the `Sealed` record that arrived with one of its
+ * agreement keys, and accepts the packet inside at the time `at` on its
+ * clock (Layer 1, 12.6 and 12.4).
+ */
+export interface SealedCase extends CaseBase {
+  /** Marks the case as one of the kind `sealed`. */
+  readonly kind: "sealed";
+  /** What arrived: a `Sealed` record. */
+  readonly sealed: JsonObject;
+  /** The address of the mind that receives it. */
+  readonly receiver: string;
+  /** The time on the receiver's clock: a timestamp. */
+  readonly at: string;
+  /**
+   * The private agreement keys the receiver holds, in hexadecimal, each by
+   * its public key as a Multikey. They are test keys and public.
+   */
+  readonly agreementKeys: Readonly<Record<string, string>>;
+}
+
+/**
  * Every packet in `packets` is a link of its sending chain in the session,
  * in order from `seq` 0, and no chain is equivocated (Layer 1, 14.3). The
  * receiver holds the `Session` record, and the packets arrive in the order
@@ -232,6 +276,8 @@ export type NetworkCase =
   | FeedCase
   | CheckpointCase
   | ReceiveCase
+  | SealCase
+  | SealedCase
   | ChainCase
   | HelloCase
   | AckCase
@@ -261,6 +307,8 @@ export const CASE_KINDS = [
   "feed",
   "checkpoint",
   "receive",
+  "seal",
+  "sealed",
   "chain",
   "hello",
   "ack",
@@ -343,6 +391,8 @@ const REQUIRED_MEMBERS: Readonly<Record<CaseKind, readonly string[]>> = {
   feed: ["author", "entries"],
   checkpoint: ["checkpoint", "entries"],
   receive: ["arrived", "receiver", "at"],
+  seal: ["packet", "to", "randomness"],
+  sealed: ["sealed", "receiver", "at", "agreementKeys"],
   chain: ["session", "packets", "receiver"],
   hello: ["hello", "origin", "issued", "at"],
   ack: ["ack", "packet"],
@@ -353,6 +403,7 @@ const REQUIRED_MEMBERS: Readonly<Record<CaseKind, readonly string[]>> = {
 /** The members a kind of case may have besides. */
 const OPTIONAL_MEMBERS: Readonly<Partial<Record<CaseKind, readonly string[]>>> = {
   receive: ["window", "holdsChain"],
+  seal: ["expect"],
   location: ["records"],
   participant: ["records", "locations", "entries"],
 };
@@ -379,6 +430,8 @@ const TOP_LEVEL_MEMBERS = [
   ...SECTIONS,
 ] as const;
 
+const isHex = (value: unknown, bytes: number) =>
+  typeof value === "string" && value.length === 2 * bytes && /^[0-9a-f]*$/.test(value);
 const isLog = (value: unknown) => Array.isArray(value) && value.every(isObject);
 const isLogs = (value: unknown) => Array.isArray(value) && value.every(isLog);
 const isCopies = (value: unknown) =>
@@ -417,6 +470,14 @@ function checkCase(section: Section, value: unknown, index: number): void {
     ["mind", (found) => typeof found === "string", "an address"],
     ["author", (found) => typeof found === "string", "an address"],
     ["receiver", (found) => typeof found === "string", "an address"],
+    ["to", (found) => typeof found === "string", "an address"],
+    ["randomness", (found) => isHex(found, 32), "32 bytes in hexadecimal"],
+    ["sealed", isObject, "a record"],
+    [
+      "agreementKeys",
+      (found) => isObject(found) && Object.values(found).every((key) => isHex(key, 32)),
+      "a map of private keys, each 32 bytes in hexadecimal",
+    ],
     ["origin", (found) => typeof found === "string", "an origin"],
     ["entries", (found) => Array.isArray(found), "an array"],
     ["packets", isLog, "an array of packets"],
@@ -439,7 +500,10 @@ function checkCase(section: Section, value: unknown, index: number): void {
       "a map of timestamps",
     ],
     ["at", (found) => typeof found === "string", "a timestamp"],
-    ["expect", (found) => typeof found === "string", "a string"],
+    // What a case expects is a status or a level, and for a sealing the record made.
+    kind === "seal"
+      ? ["expect", isObject, "a record"]
+      : ["expect", (found) => typeof found === "string", "a string"],
     ["text", (found) => typeof found === "string", "a string"],
     [
       "seen",

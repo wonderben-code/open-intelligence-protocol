@@ -8,10 +8,13 @@ import {
   checkSize,
   contentId,
   createProofSync,
+  hexToBytes,
+  hpkeOpen,
   type Instant,
   keyHash,
   mindAddress,
   parseJson,
+  parseJsonBytes,
   parseTimestamp,
   proofDigest,
   type ProofOptions,
@@ -37,6 +40,8 @@ import {
   currentParticipant,
   type ReceivedPacket,
   receivePacket,
+  receiveSealed,
+  sealPacket,
   Sessions,
   verifyAck,
   verifyCheckpoint,
@@ -56,6 +61,7 @@ import {
   type ChainReading,
   type ConformanceAdapter,
   type NetworkAnswer,
+  type Opened,
   type VerifierView,
 } from "./adapter.ts";
 import type { JsonObject } from "./vectors.ts";
@@ -77,9 +83,15 @@ const EVENT_TYPES: readonly unknown[] = ["Genesis", "Update", "Fork", "Retire"];
  *
  * @param held - Everything the verifier holds or is asked about: the proofs
  *   and events found anywhere inside are given their conventional times.
+ * @returns The evidence, and a way to hold more: what a receiver finds
+ *   inside a sealed record is held only once it is opened.
  */
-function assumedEvidence(held: unknown, seen: Readonly<Record<string, string>> = {}): EvidenceView {
+function assumedEvidence(
+  held: unknown,
+  seen: Readonly<Record<string, string>> = {},
+): EvidenceView & { readonly hold: (more: unknown) => void } {
   const times = new Map<string, Instant>();
+  const stated = new Map<string, Instant>();
   const note = (name: () => string, created: unknown): void => {
     const time = parseTimestamp(created);
     if (time === undefined) return;
@@ -109,9 +121,11 @@ function assumedEvidence(held: unknown, seen: Readonly<Record<string, string>> =
   walk(held);
   for (const [name, time] of Object.entries(seen)) {
     const instant = parseTimestamp(time);
-    if (instant !== undefined) times.set(name, instant);
+    if (instant !== undefined) stated.set(name, instant);
   }
-  return { proofSeen: (digest) => times.get(digest), eventSeen: (id) => times.get(id) };
+  // What the case states comes before the convention, whenever a thing was held.
+  const at = (name: string) => stated.get(name) ?? times.get(name);
+  return { proofSeen: at, eventSeen: at, hold: walk };
 }
 
 /**
@@ -130,8 +144,12 @@ function replace(book: LogBook, log: unknown): Validation<string> {
 }
 
 /** The logs and the evidence of a verifier's view, with the subject it is asked about. */
-function bookFor(view: VerifierView, subject: unknown): LogBook {
-  const book = new LogBook(assumedEvidence([view, subject], view.seen));
+function bookFor(
+  view: VerifierView,
+  subject: unknown,
+  evidence = assumedEvidence([view, subject], view.seen),
+): LogBook {
+  const book = new LogBook(evidence);
   for (const log of [...view.logs, ...view.extraLogs]) replace(book, log);
   for (const log of view.branches) book.hold(log, ALWAYS);
   return book;
@@ -319,6 +337,41 @@ export const referenceAdapter: ConformanceAdapter = {
       received.ok
         ? { packet: received.value.id, broker: received.value.broker ?? null }
         : undefined,
+    );
+  },
+  seal: async ({ packet, to, randomness }, view) => {
+    const made = await sealPacket({
+      packet,
+      to,
+      view: bookFor(view, packet),
+      randomness: hexToBytes(randomness),
+    });
+    return found<JsonObject>(made.ok ? { ...made.value } : undefined);
+  },
+  sealed: async ({ sealed, receiver, at, agreementKeys }, view) => {
+    const now = parseTimestamp(at);
+    if (now === undefined) return found<Opened>(undefined);
+    const evidence = assumedEvidence([view, sealed], view.seen);
+    const received = await receiveSealed(sealed, {
+      address: receiver,
+      now,
+      view: bookFor(view, sealed, evidence),
+      accepted: () => false,
+      window: HOUR,
+      agreementKey: (key) => {
+        const secret = Object.hasOwn(agreementKeys, key) ? agreementKeys[key] : undefined;
+        if (secret === undefined) return undefined;
+        return async (sealing) => {
+          const plaintext = await hpkeOpen({ ...sealing, recipientPrivateKey: hexToBytes(secret) });
+          // The convention of the vectors, for what was inside: seen at its own `created`.
+          const inside = plaintext === undefined ? undefined : parseJsonBytes(plaintext);
+          if (inside?.ok === true) evidence.hold(inside.value);
+          return plaintext;
+        };
+      },
+    });
+    return found(
+      received.ok ? { packet: received.value.id, sealed: received.value.sealed } : undefined,
     );
   },
   chain: ({ session, packets, receiver }, view) => {

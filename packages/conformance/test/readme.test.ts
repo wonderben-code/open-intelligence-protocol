@@ -21,14 +21,14 @@ describe("the README", () => {
     expect(readme).toContain(`\`\`\`ts\n${code}\`\`\``);
   });
 
-  it("shows the output the example really gives", () => {
-    const output = report(() => true);
+  it("shows the output the example really gives", async () => {
+    const output = await report(() => true);
     expect(readme).toContain(`\`\`\`\n${output.join("\n")}\n\`\`\``);
   });
 
-  it("reports no failure for the reference implementation", () => {
-    const output = report((record) => referenceAdapter.recordIsWellFormed?.(record) === true);
+  it("reports no failure for the reference implementation", async () => {
+    const output = await report((record) => referenceAdapter.recordIsWellFormed?.(record) === true);
     expect(output).toHaveLength(1);
-    expect(output[0]).toMatch(/^my implementation: 40 passed, 0 failed, \d+ pending$/);
+    expect(output[0]).toMatch(/^my implementation: 46 passed, 0 failed, \d+ pending$/);
   });
 });

@@ -1342,7 +1342,7 @@ describe.skipIf((unavailable !== undefined && !required) || measured)(
         const theirs = await judge.judge(question);
         expect(
           {
-            implementation: claimHolds(referenceAdapter, vectors, question),
+            implementation: await claimHolds(referenceAdapter, vectors, question),
             judge: theirs.holds,
             judgeError: theirs.error,
           },
@@ -1355,11 +1355,11 @@ describe.skipIf((unavailable !== undefined && !required) || measured)(
 
     it(
       "generates chains that count and chains that do not, for each thing done to them",
-      () => {
+      async () => {
         const sample = fc.sample(chainPlan, { numRuns: 300, seed: 5 });
         const counted = new Map<Twist, [counts: number, not: number]>();
         for (const plan of sample) {
-          const holds = claimHolds(referenceAdapter, vectors, chainCase(plan)) === true;
+          const holds = (await claimHolds(referenceAdapter, vectors, chainCase(plan))) === true;
           for (const twist of plan.twists) {
             const tallied = counted.get(twist) ?? [0, 0];
             counted.set(twist, tallied);
@@ -1405,7 +1405,7 @@ describe.skipIf((unavailable !== undefined && !required) || measured)(
                   type: "Intent",
                 };
                 const vectorCase = chainCase(plan);
-                const ours = claimHolds(referenceAdapter, vectors, vectorCase);
+                const ours = await claimHolds(referenceAdapter, vectors, vectorCase);
                 const theirs = await judge.judge(vectorCase);
                 const told = `${twist}, link ${link} of ${length}, ${byReference ? "by reference" : "given whole"}`;
                 expect(
@@ -1433,7 +1433,7 @@ describe.skipIf((unavailable !== undefined && !required) || measured)(
         await fc.assert(
           fc.asyncProperty(chainPlan, async (plan) => {
             const vectorCase = chainCase(plan);
-            const ours = claimHolds(referenceAdapter, vectors, vectorCase);
+            const ours = await claimHolds(referenceAdapter, vectors, vectorCase);
             expect(ours, `not judged: ${shown(plan)}`).toBeDefined();
             const theirs = await judge.judge(vectorCase);
             expect(

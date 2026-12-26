@@ -5,7 +5,7 @@ The conformance suite of the [Open Intelligence Protocol](../../README.md): the 
 The specification says what a conforming implementation must do with the vectors ([spec/README.md](../../spec/README.md)): reproduce every value, accept every must-accept case and every control, and reject every negative case. This package checks exactly that.
 
 - A typed loader for [`spec/test-vectors/vectors.json`](../../spec/test-vectors/README.md).
-- A runner for each kind of case: `log`, `countsFor`, `sentFor`, `status`, `assurance`, `record` and `json`, and the eight kinds of the Mind Network: `feed`, `checkpoint`, `receive`, `chain`, `hello`, `ack`, `location` and `participant`.
+- A runner for each kind of case: `log`, `countsFor`, `sentFor`, `status`, `assurance`, `record` and `json`, and the ten kinds of the Mind Network: `feed`, `checkpoint`, `receive`, `seal`, `sealed`, `chain`, `hello`, `ack`, `location` and `participant`.
 - Differential testing against the independent Python checker, [`oip_vectors.py`](../../spec/test-vectors/oip_vectors.py).
 
 - The Resolver, Host and Indexer profiles as checks over HTTP, server-sent events and WebSocket, with a report that is JSON, and the command `oip-conformance`.
@@ -21,9 +21,9 @@ import { type ConformanceAdapter, loadVectors, runVectors, tally } from "@oip/co
  * Runs the golden vectors against an implementation that so far only knows
  * whether a record is well formed, and reports how it did.
  */
-export function report(recordIsWellFormed: (record: unknown) => boolean): string[] {
+export async function report(recordIsWellFormed: (record: unknown) => boolean): Promise<string[]> {
   const adapter: ConformanceAdapter = { name: "my implementation", recordIsWellFormed };
-  const results = runVectors(adapter, loadVectors());
+  const results = await runVectors(adapter, loadVectors());
   const { pass, fail, pending } = tally(results);
   return [
     `${adapter.name}: ${pass} passed, ${fail} failed, ${pending} pending`,
@@ -34,10 +34,10 @@ export function report(recordIsWellFormed: (record: unknown) => boolean): string
 }
 ```
 
-This is [`examples/run-vectors.ts`](examples/run-vectors.ts); a test runs it and checks that this page shows it unchanged. Given a function that accepts everything, it reports the 17 malformed records it should have rejected:
+This is [`examples/run-vectors.ts`](examples/run-vectors.ts); a test runs it and checks that this page shows it unchanged. Given a function that accepts everything, it reports the 20 malformed records it should have rejected:
 
 ```
-my implementation: 23 passed, 17 failed, 356 pending
+my implementation: 26 passed, 20 failed, 421 pending
 FAIL negative packet-short-nonce: must be rejected. A packet nonce has 8 to 64 characters.
 FAIL negative delegation-to-self: must be rejected. A delegation's delegate must differ from its author.
 FAIL negative policy-nested-nine-deep: must be rejected. A statement of a policy is at depth 0, and no statement is deeper than 8 (Layer 1, 11.3). Here a comparison stands under nine negations.
@@ -55,6 +55,9 @@ FAIL negative feed-page-carries-a-record-nested-65-deep: must be rejected. The r
 FAIL negative bundle-carries-a-location-nested-65-deep: must be rejected. A `Bundle` carries records in three members: `log`, `location` and `participant`. Each is held to the limit.
 FAIL negative container-nested-65-deep-without-its-records: must be rejected. The limit also applies to the container without the members that hold its records: here a member of the page's own nests 65 deep.
 FAIL negative packet-without-a-sender: must be rejected. A packet names its sender in `from` (Layer 1, 12.1). This one has none.
+FAIL negative session-with-a-proof: must be rejected. A `Session` is not signed: a participant's signed packet carries it (Layer 1, 14.1). This one carries a proof by a valid key of a participant, which verifies. A record of a type that core 11 marks unsigned MUST NOT carry `proof` (core 5.1), so it is malformed.
+FAIL negative bundle-with-a-proof: must be rejected. A `Bundle` is a container, and unsigned: what it carries is judged record by record. A proof on the container, here a valid one by the mind's own key, says nothing a verifier may use and makes the record malformed (core 5.1).
+FAIL negative sealed-with-a-proof: must be rejected. A `Sealed` record is unsigned (Layer 1, 12.6; core 11): the signature is on the packet inside. This one carries a valid proof by its sender, and a record of an unsigned type MUST NOT carry `proof` (core 5.1).
 ```
 
 ## The adapter
@@ -71,6 +74,8 @@ FAIL negative packet-without-a-sender: must be rejected. A packet names its send
 | `feed(case, view)`                         | `feed`          | How far do the entries verify as their author's feed (Layer 1, Section 10)?                        |
 | `checkpoint(case, view)`                   | `checkpoint`    | Is the checkpoint valid for that feed, and which proofs does it cover (Layer 1, 10.5)?             |
 | `receive(case, view)`                      | `receive`       | Does the receiver accept what arrived, at that time on its clock (Layer 1, 12.4)?                  |
+| `seal(case, view)`                         | `seal`          | Which `Sealed` record does the sender make of the packet, with that randomness (Layer 1, 12.6)?    |
+| `sealed(case, view)`                       | `sealed`        | Does the receiver open the record and accept the packet inside (Layer 1, 12.6 and 12.4)?           |
 | `chain(case, view)`                        | `chain`         | What does a participant hold of each sending chain, once the packets have arrived (Layer 1, 14.3)? |
 | `hello(case, view)`                        | `hello`         | Which mind does the `Hello` authenticate to that server (Layer 1, 13.3)?                           |
 | `ack(case, view)`                          | `ack`           | Which proofs is the `Ack` evidence for (Layer 1, 13.2)?                                            |
@@ -91,6 +96,8 @@ The eight methods of the Mind Network take the case itself and answer with `{ ho
 - `branches`: further, conflicting branches of a mind's log.
 - `extraRecords`: records the case adds.
 - `seen`: the verifier's evidence of time (core 9.4), by proof digest or by an identity event's content ID. The map is partial: a proof or an event it does not name is taken to have been obtained at its own `created` time. When `seen` is `undefined`, that holds for every proof and event.
+
+The suite answers later: `runVectors`, `runCase` and `claimHolds` each return a promise, because `seal` and `sealed` may answer with one (HPKE answers later on the Web platform). Every other method answers at once.
 
 An adapter method answers; it does not throw. The suite fails any case on which a method throws, negative cases included: crashing on an attack is not rejecting it. If your implementation signals rejection with an exception, catch that exception, and only that one, in the adapter and return `false`.
 

@@ -19,6 +19,8 @@ papers/02-technical-architecture.md:
     closed, revocation, and packets sent on another mind's behalf
   * collective threshold signing and charter roles
   * Layer 2 status (Intent, Offer, Commitment) and bridged-mind assurance
+  * sealing (Layer 1, 12.6): HPKE in base mode, written out from RFC 9180
+    over the library's X25519, HMAC, HKDF and ChaCha20-Poly1305
 
 It writes vectors.json, with positive cases, cases that must be accepted,
 negative cases that every implementation must reject, and controls showing
@@ -36,6 +38,7 @@ STATUS: DRAFT. Tracks the spec revision in REVISION and may change.
 import base64
 import copy
 import hashlib
+import hmac
 import json
 import re
 import sys
@@ -44,8 +47,11 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey, Ed25519PublicKey)
-from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
-from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.x25519 import (
+    X25519PrivateKey, X25519PublicKey)
+from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
+from cryptography.hazmat.primitives.kdf.hkdf import HKDFExpand
+from cryptography.hazmat.primitives import hashes, serialization
 
 REVISION = "2026-11-17"
 OIP_VERSION = "1"
@@ -75,6 +81,10 @@ RECORD_TYPES = IDENTITY_TYPES + (
 CONTAINERS = {"Bundle": ("log", "location", "participant"),
               "LogPage": ("events",), "FeedPage": ("entries",),
               "DuplicityEvidence": ("pairs",)}
+# The record types that are not signed (core 11). They MUST NOT carry a
+# `proof` member (core 5.1).
+UNSIGNED_TYPES = ("Session", "Resume", "Branch", "Bundle", "LogPage",
+                  "FeedPage", "DuplicityEvidence", "Sealed")
 SHORT_NAMESPACES = ("x402", "ap2", "acp", "l402", "vc", "as2")   # core 8.1
 NAMESPACE_RE = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)+")
 CURRENT_STATE_TYPES = ("Location", "Participant", "Hello")
@@ -515,6 +525,106 @@ class AgreementKey:
         self.sk = X25519PrivateKey.from_private_bytes(seed)
         self.seed_hex = seed.hex()
         self.mk = multikey_x25519(self.sk.public_key().public_bytes(*RAW))
+
+# ---------------------------------------------------------------- sealing
+# HPKE (RFC 9180) in the one suite of Layer 1, 12.6: base mode,
+# DHKEM(X25519, HKDF-SHA256), HKDF-SHA256 and ChaCha20-Poly1305, one message
+# for each encapsulation. The construction is written out here from the
+# RFC, over the library's X25519, HMAC, HKDF-Expand and ChaCha20-Poly1305:
+# no primitive is implemented. check() holds it to the RFC's own test
+# vector (Appendix A.2.1), and the vectors hold it to the reference
+# implementation, which uses another construction (its ADR-0011).
+
+HPKE_SUITE = "hpke-base-x25519-sha256-chacha20poly1305"
+SEALED_INFO = b"oip/1 sealed"
+_KEM_ID = b"KEM" + bytes.fromhex("0020")
+_HPKE_ID = b"HPKE" + bytes.fromhex("002000010003")
+B64URL_RE = re.compile(r"[A-Za-z0-9_-]+")
+
+
+def b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def b64url_decode(text):
+    """The bytes that base64url text without padding writes, or None if
+    the value is no such text. One text for the same bytes: a text with
+    bits set that encode nothing is refused (RFC 4648, 3.5)."""
+    if not isinstance(text, str) or not B64URL_RE.fullmatch(text) or \
+       len(text) % 4 == 1:
+        return None
+    data = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+    return data if b64url(data) == text else None
+
+
+def x25519_raw(mk: str) -> bytes:
+    """The 32 bytes of an X25519 Multikey."""
+    check_x25519_multikey(mk)
+    return b58decode(mk[1:])[2:]
+
+
+def _labeled_extract(suite: bytes, salt: bytes, label: bytes,
+                     ikm: bytes) -> bytes:
+    """RFC 9180, Section 4. HKDF-Extract is HMAC with the salt as its
+    key (RFC 5869, 2.2)."""
+    return hmac.new(salt, b"HPKE-v1" + suite + label + ikm,
+                    hashlib.sha256).digest()
+
+
+def _labeled_expand(suite: bytes, prk: bytes, label: bytes, info: bytes,
+                    length: int) -> bytes:
+    """RFC 9180, Section 4."""
+    labeled = length.to_bytes(2, "big") + b"HPKE-v1" + suite + label + info
+    return HKDFExpand(hashes.SHA256(), length, labeled).derive(prk)
+
+
+def hpke_ephemeral(ikm: bytes) -> X25519PrivateKey:
+    """RFC 9180, 7.1.3: the ephemeral key a sender derives from its
+    randomness (DeriveKeyPair for X25519)."""
+    prk = _labeled_extract(_KEM_ID, b"", b"dkp_prk", ikm)
+    return X25519PrivateKey.from_private_bytes(
+        _labeled_expand(_KEM_ID, prk, b"sk", b"", 32))
+
+
+def _hpke_first_message(dh: bytes, enc: bytes, pk_r: bytes, info: bytes):
+    """The cipher and the nonce of the first message of a context: the
+    shared secret of the KEM (RFC 9180, 4.1) and the key schedule in base
+    mode (5.1), where the pre-shared key and its identifier are empty."""
+    eae_prk = _labeled_extract(_KEM_ID, b"", b"eae_prk", dh)
+    shared = _labeled_expand(_KEM_ID, eae_prk, b"shared_secret",
+                             enc + pk_r, 32)
+    context = b"\x00" + \
+        _labeled_extract(_HPKE_ID, b"", b"psk_id_hash", b"") + \
+        _labeled_extract(_HPKE_ID, b"", b"info_hash", info)
+    secret = _labeled_extract(_HPKE_ID, shared, b"secret", b"")
+    key = _labeled_expand(_HPKE_ID, secret, b"key", context, 32)
+    nonce = _labeled_expand(_HPKE_ID, secret, b"base_nonce", context, 12)
+    return ChaCha20Poly1305(key), nonce
+
+
+def hpke_seal(pk_r: bytes, info: bytes, aad: bytes, plaintext: bytes,
+              ikm_e: bytes):
+    """RFC 9180, 6.1, base mode: the encapsulated key and the ciphertext.
+    Raises ValueError for a recipient key that is a point of small order
+    (7.1.4): the library refuses a shared secret that is all zero."""
+    sk_e = hpke_ephemeral(ikm_e)
+    enc = sk_e.public_key().public_bytes(*RAW)
+    dh = sk_e.exchange(X25519PublicKey.from_public_bytes(pk_r))
+    cipher, nonce = _hpke_first_message(dh, enc, pk_r, info)
+    return enc, cipher.encrypt(nonce, plaintext, aad)
+
+
+def hpke_open(sk_r: X25519PrivateKey, enc: bytes, info: bytes, aad: bytes,
+              ciphertext: bytes):
+    """RFC 9180, 6.1, base mode: the plaintext, or None if the message
+    does not open."""
+    try:
+        dh = sk_r.exchange(X25519PublicKey.from_public_bytes(enc))
+        cipher, nonce = _hpke_first_message(
+            dh, enc, sk_r.public_key().public_bytes(*RAW), info)
+        return cipher.decrypt(nonce, ciphertext, aad)
+    except Exception:
+        return None
 
 # ---------------------------------------------------------------- proofs
 
@@ -1580,6 +1690,8 @@ def record_ok(r) -> bool:
                 not 1 <= len(r["proof"]) <= MAX_PROOFS or
                 not all(isinstance(p, dict) for p in r["proof"])):
             return False                    # core 5.1
+        if "proof" in r and t in UNSIGNED_TYPES:
+            return False                    # core 5.1 and 11: unsigned
         if "ext" in r and not ext_ok(r["ext"]):
             return False                    # core 8.1
         critical = r.get("critical", [])
@@ -2489,10 +2601,16 @@ def network_ok(r) -> bool:
     if not record_ok(r):
         return False
     t = r["type"]
-    signed = t not in ("Session",)
-    if signed and "proof" not in r:
+    if t not in UNSIGNED_TYPES and "proof" not in r:
         return False
     try:
+        if t == "Sealed":
+            # Layer 1, 12.6: whom it is for, the key and the suite, and
+            # the two members that are base64url without padding.
+            check_x25519_multikey(r["key"])
+            return _address(r["to"]) and r["suite"] == HPKE_SUITE and \
+                b64url_decode(r["enc"]) is not None and \
+                b64url_decode(r["ciphertext"]) is not None
         if t == "Entry":
             return _address(r["author"]) and _link_ok(r) and \
                 _cid(r["object"]) and isinstance(r["objectType"], str) and \
@@ -2722,6 +2840,68 @@ def receive(V, arrived, receiver, at, window=HOUR_NS, holds_chain=False):
     if V.signed_time(packet, packet["from"]) is None:
         raise ValueError("not signed by its sender")
     return packet, broker
+
+
+def seal(V, packet, to, randomness: bytes) -> dict:
+    """Layer 1, 12.6: the `Sealed` record a sender makes of a signed
+    packet for the recipient `to`, with 32 bytes of randomness of its own
+    for the encapsulation. The packet is sealed to the first agreement key
+    of the recipient's latest state that is not a point of small order.
+    A packet is signed before it is sealed: one of its proofs verifies, by
+    the key it names (core 5.4). Whose key that is, its receiver judges.
+    Raises ValueError if the packet is not one, or the recipient has no
+    such key."""
+    if not network_ok(packet) or packet["type"] != "Packet" or \
+       not any(_proof_verifies(packet, p) for p in packet["proof"]):
+        raise ValueError("what is sealed is a signed Packet")
+    if not _address(to):
+        raise ValueError("the recipient is a mind")
+    if not isinstance(randomness, bytes) or len(randomness) != 32:
+        raise ValueError("the randomness of a sender is 32 bytes")
+    try:
+        keys = V.log(to).latest.agreement
+    except KeyError:
+        raise ValueError("the sender holds no log of the recipient")
+    for key in keys:
+        try:
+            enc, ciphertext = hpke_seal(x25519_raw(key), SEALED_INFO,
+                                        to.encode(), jcs(packet), randomness)
+        except ValueError:
+            continue                # a point of small order (RFC 9180, 7.1.4)
+        return {"oip": OIP_VERSION, "type": "Sealed", "to": to, "key": key,
+                "suite": HPKE_SUITE, "enc": b64url(enc),
+                "ciphertext": b64url(ciphertext)}
+    raise ValueError("the recipient has no agreement key to seal to")
+
+
+def open_sealed(record, receiver, held) -> dict:
+    """Layer 1, 12.6: the packet inside a `Sealed` record, for the
+    receiver that holds the private agreement keys of `held`, by Multikey.
+    What opens is the canonical form of a `Packet`, and nothing else: no
+    other record, and no other writing of the same packet. Raises
+    ValueError otherwise. The packet is then judged as any packet that
+    arrives (12.4), which is receive()."""
+    if not network_ok(record) or record["type"] != "Sealed":
+        raise ValueError("not a Sealed record")
+    if record["to"] != receiver:
+        raise ValueError("sealed for another mind")
+    key = held.get(record["key"])
+    if key is None:
+        raise ValueError("sealed to a key the receiver does not hold")
+    plaintext = hpke_open(key, b64url_decode(record["enc"]), SEALED_INFO,
+                          receiver.encode(),
+                          b64url_decode(record["ciphertext"]))
+    if plaintext is None:
+        raise ValueError("it does not open with the key it names")
+    try:
+        packet = read_json(plaintext.decode("utf-8"))
+    except (ValueError, RecursionError):
+        packet = None
+    if not isinstance(packet, dict) or packet.get("type") != "Packet" or \
+       jcs(packet) != plaintext:
+        raise ValueError("it does not open to the canonical form of a "
+                         "packet")
+    return packet
 
 
 def session_carried(packet):
@@ -6483,6 +6663,410 @@ def build():
                 record=with_tool, entries=[with_tool_entry])
 
     network_cases()
+
+    def hardening_cases():
+        """Cases added after a security review of the cryptography: more of
+        core 4.4, the unsigned types of core 11, and sealing (Layer 1,
+        12.6). They come last, so that every earlier case keeps its place
+        in its list."""
+        # --- core 4.4: each way an encoding, a scalar or a point can be
+        # wrong that the earlier cases do not show.
+        order8 = ed_point_of_order_8()
+        order4, order2 = ed_mul(2, order8), ed_mul(4, order8)
+        assert ed_encode(order2) == (ED_P - 1).to_bytes(32, "little")
+        assert not ed_is_identity(ed_mul(2, order4)) and \
+            ed_is_identity(ed_mul(8, order8))
+        # The identity point, written in the two ways that are not its own:
+        # with y = p + 1, and with the sign bit of an x that is 0.
+        identity_high = (ED_P + 1).to_bytes(32, "little")
+        identity_signed = ed_encode(ED_IDENTITY)[:31] + b"\x80"
+        assert ed_decode(identity_high) is None and \
+            ed_decode(identity_signed) is None
+        edge_docs = {}
+
+        def edge_doc(name, second):
+            edge_docs[name] = variant(
+                intent, created="2026-10-30T10:06:%02dZ" % second)
+            return edge_docs[name]
+
+        def bad_r(name, reason, second, **how):
+            doc = edge_doc(name, second)
+            bad_sig(name, reason, sign(doc, forged_proof(
+                doc, amina_vm2, "assertionMethod", doc["created"],
+                lambda msg: ed_raw_sign(a_op2.scalar, a_op2.pub, msg,
+                                        **how))), amina)
+
+        bad_r("signature-r-identity-not-canonical",
+              "R is the identity point written with y = p + 1, which is 1 "
+              "modulo p. A verifier that reduces y reads the identity, and "
+              "one that refuses the identity by comparing bytes with its "
+              "one canonical encoding does not see it. Core 4.4 requires "
+              "the canonical encoding, and R of order L.", 0,
+              r_bytes=identity_high)
+        bad_r("signature-r-identity-with-the-sign-bit",
+              "R is the identity point with the sign bit of x set, though "
+              "x is 0 and has no negative. RFC 8032, 5.1.3 refuses the "
+              "encoding; a decoder that negates 0 and goes on reads the "
+              "identity. Core 4.4 requires the canonical encoding, and R "
+              "of order L.", 1, r_bytes=identity_signed)
+        for second, (n, point) in enumerate(((2, order2), (4, order4),
+                                             (8, order8)), start=2):
+            bad_r("signature-r-of-order-%d" % n,
+                  "R is a point of order %d, canonically encoded, and S "
+                  "is what an honest signer computes for it. Eight times "
+                  "R is the identity, so the signature satisfies the "
+                  "equation as RFC 8032 writes it, multiplied by the "
+                  "cofactor, and not the plain one. Core 4.4 requires R "
+                  "to have order exactly L, so every verifier rejects "
+                  "it." % n, second, r_point=point)
+        h_doc = edge_doc("signature-s-with-the-high-bit", 5)
+        h_ok = signed(h_doc, a_op2, amina_vm2)["proof"][0]
+        h_sig = b58decode(h_ok["proofValue"][1:])
+        h_big = int.from_bytes(h_sig[32:], "little") + 8 * ED_L
+        assert h_big >> 255 == 1
+        bad_sig("signature-s-with-the-high-bit",
+                "Eight times the group order L is added to S, which sets "
+                "bit 255. The signature satisfies the verification "
+                "equation for a verifier that multiplies by S as it "
+                "stands. A check of the three highest bits of S alone "
+                "refuses this one and accepts S + L; core 4.4 requires "
+                "S < L, which refuses both.",
+                sign(h_doc, {**h_ok, "proofValue": "z" + b58encode(
+                    h_sig[:32] + h_big.to_bytes(32, "little"))}), amina)
+
+        # The same for a key: a control key that signs its own genesis.
+        def lone_genesis(key_bytes, label, sign_raw=None, honest=None):
+            mk = multikey_ed25519(key_bytes)
+            g = {"oip": OIP_VERSION, "type": "Genesis", "kind": "agent",
+                 "created": T0,
+                 "controller": {"keys": [mk],
+                                "next": [key_hash(k(label + "-next").mk)],
+                                "nextThreshold": 1}}
+            if honest is not None:
+                return sign(g, create_proof(g, honest, did_key_vm(mk),
+                                            "capabilityInvocation", T0))
+            return sign(g, forged_proof(g, did_key_vm(mk),
+                                        "capabilityInvocation", T0,
+                                        sign_raw))
+
+        edge_logs = {}
+
+        def bad_key(name, reason, key_bytes, sign_raw):
+            bad_log(name, reason, [lone_genesis(key_bytes, name, sign_raw)])
+            honest = k(name + "-honest")
+            edge_logs[name] = [lone_genesis(honest.pub, name,
+                                            honest=honest)]
+
+        for name, spelling, written in (
+                ("control-key-identity-not-canonical", identity_high,
+                 "with y = p + 1"),
+                ("control-key-identity-with-the-sign-bit", identity_signed,
+                 "with the sign bit of an x that is 0")):
+            bad_key(name,
+                    "The control key is the identity point written %s, "
+                    "which is not its canonical encoding. Anyone can sign "
+                    "any message for the identity, and a verifier that "
+                    "decodes loosely accepts this genesis. Core 4.4 "
+                    "requires the canonical encoding of a key, and a key "
+                    "of order exactly L." % written, spelling,
+                    lambda msg, pub=spelling:
+                    ed_raw_sign(0, pub, msg, nonce=7))
+        for n, point in ((2, order2), (4, order4), (8, order8)):
+            bad_key("control-key-of-order-%d" % n,
+                    "The control key is a point of order %d, canonically "
+                    "encoded. Nobody holds a private key for it, and "
+                    "anyone can sign for it: the nonce of this signature "
+                    "was chosen so that the challenge is a multiple of 8, "
+                    "and the signature then satisfies the plain "
+                    "verification equation, with no cofactor. Core 4.4 "
+                    "accepts only keys of order exactly L." % n,
+                    ed_encode(point),
+                    lambda msg, pub=ed_encode(point):
+                    ed_cofactor_free_sign(0, pub, msg))
+        mixed_c = k("mixed-order-control-signs")
+        mixed_pub = ed_encode(ed_add(ed_mul(mixed_c.scalar, ED_B), order2))
+        bad_key("mixed-order-control-key-signs",
+                "The control key is an honest key with the point of order "
+                "2 added to it, and its holder signed the genesis with a "
+                "nonce for which the challenge is even. The signature "
+                "satisfies the plain verification equation, so a library "
+                "that checks only that equation accepts the log. Core 4.4 "
+                "accepts only keys of order exactly L, so every verifier "
+                "rejects it.", mixed_pub,
+                lambda msg: ed_cofactor_free_sign(mixed_c.scalar, mixed_pub,
+                                                  msg))
+
+        # --- core 5.1 and 11: the unsigned types carry no proof, valid or
+        # not.
+        amina_bundle = {"oip": OIP_VERSION, "type": "Bundle", "mind": amina,
+                        "log": [a_gen, a_upd]}
+        record_case(neg, "session-with-a-proof",
+                    "A `Session` is not signed: a participant's signed "
+                    "packet carries it (Layer 1, 14.1). This one carries "
+                    "a proof by a valid key of a participant, which "
+                    "verifies. A record of a type that core 11 marks "
+                    "unsigned MUST NOT carry `proof` (core 5.1), so it is "
+                    "malformed.", signed(session, a_op2, amina_vm2))
+        record_case(neg, "bundle-with-a-proof",
+                    "A `Bundle` is a container, and unsigned: what it "
+                    "carries is judged record by record. A proof on the "
+                    "container, here a valid one by the mind's own key, "
+                    "says nothing a verifier may use and makes the record "
+                    "malformed (core 5.1).",
+                    signed(amina_bundle, a_op2, amina_vm2,
+                           created="2026-10-30T10:07:00Z"))
+
+        # --- Layer 1, 12.6: sealing.
+        def net(section, name, reason, kind, extra_logs=(), **members):
+            case = {"name": name, "reason": reason, "kind": kind, **members}
+            if extra_logs:
+                case["extraLogs"] = list(extra_logs)
+            V[section].append(case)
+
+        def randomness(label):
+            """32 bytes a sender uses for one record and never again."""
+            return hashlib.sha256(
+                ("oip-test-vector-randomness:" + label).encode()).digest()
+
+        def sealing(label, plaintext, to=amina, key=a_x, info=SEALED_INFO,
+                    aad=None):
+            enc, ciphertext = hpke_seal(
+                x25519_raw(key.mk), info,
+                (to if aad is None else aad).encode(), plaintext,
+                randomness(label))
+            return {"oip": OIP_VERSION, "type": "Sealed", "to": to,
+                    "key": key.mk, "suite": HPKE_SUITE, "enc": b64url(enc),
+                    "ciphertext": b64url(ciphertext)}
+
+        def kx(label):
+            key = AgreementKey(label)
+            V["keys"]["x25519:" + label] = {
+                "seed_hex": key.seed_hex, "multikey": key.mk,
+                "type": "X25519"}
+            return key
+
+        amina_holds = {a_x.mk: a_x.seed_hex}
+        arrived_at = "2026-10-30T10:04:10Z"
+        honest = sealing("sealed-packet", jcs(packet))
+        net("valid", "packet-sealed-to-its-recipient",
+            "The canonical form of the signed packet, sealed to Amina's "
+            "agreement key with `oip/1 sealed` as `info` and her address "
+            "as associated data. With the sender's randomness given, the "
+            "record is reproduced byte for byte.",
+            "seal", packet=packet, to=amina,
+            randomness=randomness("sealed-packet").hex(), expect=honest)
+
+        def opens(section, name, reason, record, receiver=amina,
+                  at=arrived_at, held=None):
+            net(section, name, reason, "sealed", sealed=record,
+                receiver=receiver, at=at,
+                agreementKeys=amina_holds if held is None else held)
+
+        opens("valid", "sealed-packet-opens",
+              "Amina opens the record with the agreement key it names and "
+              "accepts the packet inside, which is signed by its sender, "
+              "addressed to her and within its dates.", honest)
+
+        # A mind whose agreement keys change: one good key, then only a
+        # point of small order, or the seven of them and a good key last.
+        h_c0, h_c1, h_c2, h_op = (k("hermit-" + n) for n in
+                                  ("control-0", "control-1", "control-2",
+                                   "ops"))
+        h_x1, h_x2 = kx("hermit"), kx("hermit-2")
+        h_gen = key_controlled_genesis("agent", h_c0, h_c1, [h_op],
+                                       agreement=[h_x1])
+        hermit = did(content_id(h_gen))
+        small_order = [multikey_x25519(bytes.fromhex(u)) for u in (
+            "00" * 32, "01" + "00" * 31,
+            "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49"
+            "b800",
+            "5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f"
+            "1157",
+            "ec" + "ff" * 30 + "7f", "ed" + "ff" * 30 + "7f",
+            "ee" + "ff" * 30 + "7f")]
+
+        def hermit_update(keys):
+            return control_event(
+                "Update", hermit, h_gen, "2026-10-30T09:30:00Z", [h_c1],
+                [h_c2], fields={"agreement": [
+                    {"key": mk, "label": "key-%d" % i}
+                    for i, mk in enumerate(keys)]})
+
+        h_small = hermit_update([small_order[2]])
+        h_mixed = hermit_update(small_order + [h_x2.mk])
+        to_hermit = signed(variant(packet, to=[hermit]), t_op, agent_vm)
+        net("valid", "packet-sealed-to-the-first-key-not-of-small-order",
+            "The recipient lists the seven encodings of points of small "
+            "order on Curve25519 and then an honest key. A sender shares "
+            "the same secret with everyone for each of the seven, so it "
+            "seals to none of them and uses the eighth key (Layer 1, "
+            "12.6; RFC 9180, 7.1.4).",
+            "seal", [[h_gen, h_mixed]], packet=to_hermit, to=hermit,
+            randomness=randomness("sealed-to-hermit").hex(),
+            expect=sealing("sealed-to-hermit", jcs(to_hermit), to=hermit,
+                           key=h_x2))
+        net("negative", "seal-to-a-mind-with-only-a-key-of-small-order",
+            "The recipient's one agreement key is a point of order 8. "
+            "Every sender would share the same secret with it, so the "
+            "packet cannot be sealed (Layer 1, 12.6).",
+            "seal", [[h_gen, h_small]], packet=to_hermit, to=hermit,
+            randomness=randomness("sealed-to-hermit-1").hex())
+        net("negative", "seal-a-packet-that-is-not-signed",
+            "A packet is signed first and sealed after: the plaintext is "
+            "the canonical form of the signed packet (Layer 1, 12.6). "
+            "This one carries no proof.",
+            "seal", packet=variant(packet), to=amina,
+            randomness=randomness("sealed-packet").hex())
+        net("negative", "seal-to-a-mind-with-no-agreement-key",
+            "Lexis Ltd lists no agreement key, so nothing can be sealed "
+            "to it.", "seal", packet=packet, to=lexis_ltd,
+            randomness=randomness("sealed-packet").hex())
+
+        opens("negative", "sealed-with-another-mind-as-associated-data",
+              "The sender sealed with Lexis Ltd's address as the "
+              "associated data and named Amina in `to`. The address a "
+              "record is sealed under is part of what opens it (Layer 1, "
+              "12.6), so it does not open for Amina.",
+              sealing("sealed-1", jcs(packet), aad=lexis_ltd))
+        opens("negative", "sealed-under-another-info",
+              "The sender sealed with `oip/1 packet` as `info`. The key "
+              "schedule takes `info` in, and it is `oip/1 sealed` for "
+              "every `Sealed` record, so the record does not open.",
+              sealing("sealed-2", jcs(packet), info=b"oip/1 packet"))
+        reordered = json.dumps(packet, separators=(",", ":"),
+                               ensure_ascii=False).encode()
+        assert reordered != jcs(packet) and \
+            jcs(read_json(reordered.decode())) == jcs(packet)
+        opens("negative", "sealed-packet-not-in-canonical-form",
+              "What was sealed is the same packet with its members in "
+              "another order. Its signature verifies, and it is not the "
+              "canonical form: one writing for one packet, so the record "
+              "is rejected (Layer 1, 12.6).",
+              sealing("sealed-3", reordered))
+        opens("negative", "sealed-record-that-is-not-a-packet",
+              "What was sealed is the canonical form of a signed `Offer`. "
+              "A `Sealed` record opens to a `Packet` and to no other "
+              "record (Layer 1, 12.6).",
+              sealing("sealed-4", jcs(offer)))
+        opens("negative", "sealed-packet-that-is-not-signed",
+              "What was sealed is the packet without its proof. The "
+              "packet inside is verified as any packet that arrives "
+              "(Layer 1, 12.4), and sealing says nothing of who sent "
+              "it.", sealing("sealed-5", jcs(variant(packet))))
+        opens("negative", "sealed-packet-with-a-member-changed",
+              "The nonce of the packet inside was changed after it was "
+              "signed. Opening a record does not verify the packet: its "
+              "signature does, and this one fails.",
+              sealing("sealed-6", jcs({**packet,
+                                       "nonce": "a7f3c9e2b1d04f87"})))
+        to_ltd = signed(variant(packet, to=[lexis_ltd]), t_op, agent_vm)
+        opens("negative", "sealed-packet-addressed-to-another-mind",
+              "The record is sealed to Amina, and the packet inside is "
+              "addressed to Lexis Ltd alone. Amina is not a recipient of "
+              "it (Layer 1, 12.4).", sealing("sealed-7", jcs(to_ltd)))
+        opens("negative", "sealed-packet-expired",
+              "`expires` of the packet inside is 301 seconds behind the "
+              "receiver's clock. A sealed packet is judged at the time it "
+              "is opened, as any packet that arrives.",
+              honest, at="2026-10-30T22:05:01Z")
+        opens("negative", "sealed-to-a-key-the-receiver-does-not-hold",
+              "The record names Amina's agreement key, and the receiver "
+              "holds another key only.", honest,
+              held={h_x1.mk: h_x1.seed_hex})
+        opens("negative", "sealed-for-another-mind",
+              "`to` is Amina. Lexis Ltd is not whom the record is for, "
+              "whatever keys it holds.", honest, receiver=lexis_ltd)
+        ct = bytearray(b64url_decode(honest["ciphertext"]))
+        ct[0] ^= 1
+        opens("negative", "sealed-ciphertext-with-a-bit-changed",
+              "One bit of the ciphertext differs. The authentication tag "
+              "does not verify, and nothing is opened.",
+              {**honest, "ciphertext": b64url(bytes(ct))})
+        opens("negative", "sealed-ciphertext-shorter-than-its-tag",
+              "The ciphertext is 8 bytes, fewer than the 16 of the "
+              "authentication tag alone.",
+              {**honest, "ciphertext": b64url(bytes(8))})
+        alphabet = ("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+                    "0123456789-_")
+        loose = honest["enc"][:-1] + \
+            alphabet[alphabet.index(honest["enc"][-1]) | 1]
+        assert loose != honest["enc"] and base64.urlsafe_b64decode(
+            loose + "=") == b64url_decode(honest["enc"])
+        opens("negative", "sealed-enc-with-unused-bits-set",
+              "The last character of `enc` has a bit set that encodes "
+              "nothing. A loose decoder reads the same 32 bytes, so the "
+              "same record would have two writings and two content IDs. "
+              "`enc` is the base64url of the encapsulated key (Layer 1, "
+              "12.6), and that is one text.", {**honest, "enc": loose})
+        opens("negative", "sealed-enc-with-padding",
+              "`enc` ends in a padding character. It is base64url "
+              "without padding (Layer 1, 12.6).",
+              {**honest, "enc": honest["enc"] + "="})
+        opens("negative", "sealed-under-another-suite",
+              "`suite` names another AEAD. This revision defines one "
+              "suite (Layer 1, 12.6), and a receiver opens no other.",
+              {**honest, "suite": "hpke-base-x25519-sha256-aes256gcm"})
+        # An encapsulated key of small order: the shared secret is all
+        # zero whatever the recipient's key, so anyone can compute it.
+        zero_enc = bytes(32)
+        cipher, nonce0 = _hpke_first_message(
+            bytes(32), zero_enc, x25519_raw(a_x.mk), SEALED_INFO)
+        opens("negative", "sealed-with-an-encapsulated-key-of-small-order",
+              "`enc` is the point of order 1 of Curve25519, and the "
+              "ciphertext is made with the all-zero shared secret that "
+              "every key agrees on with it. A recipient MUST refuse an "
+              "all-zero shared secret (RFC 9180, 7.1.4; RFC 7748, 6.1): "
+              "a library that goes on opens this record.",
+              {**honest, "enc": b64url(zero_enc),
+               "ciphertext": b64url(cipher.encrypt(
+                   nonce0, jcs(packet), amina.encode()))})
+        record_case(neg, "sealed-with-a-proof",
+                    "A `Sealed` record is unsigned (Layer 1, 12.6; core "
+                    "11): the signature is on the packet inside. This "
+                    "one carries a valid proof by its sender, and a "
+                    "record of an unsigned type MUST NOT carry `proof` "
+                    "(core 5.1).",
+                    signed(honest, t_op, agent_vm,
+                           created="2026-10-30T10:04:06Z"))
+
+        by_name.update({case["name"]: case for case in neg})
+        for name, doc in edge_docs.items():
+            control(name, record=signed(doc, a_op2, amina_vm2))
+        # The same genesis with an honest key in that key's place verifies.
+        for name, log in edge_logs.items():
+            control(name, log=log)
+        control("session-with-a-proof", record=session)
+        control("bundle-with-a-proof", record=amina_bundle)
+        # Before the update, the recipient's key is an honest one.
+        control("seal-to-a-mind-with-only-a-key-of-small-order",
+                extraLogs=[[h_gen]],
+                expect=sealing("sealed-to-hermit-1", jcs(to_hermit),
+                               to=hermit, key=h_x1))
+        control("seal-a-packet-that-is-not-signed", packet=packet,
+                expect=honest)
+        control("seal-to-a-mind-with-no-agreement-key", to=amina,
+                expect=honest)
+        for name in ("sealed-with-another-mind-as-associated-data",
+                     "sealed-under-another-info",
+                     "sealed-packet-not-in-canonical-form",
+                     "sealed-record-that-is-not-a-packet",
+                     "sealed-packet-that-is-not-signed",
+                     "sealed-packet-with-a-member-changed",
+                     "sealed-packet-addressed-to-another-mind",
+                     "sealed-ciphertext-with-a-bit-changed",
+                     "sealed-ciphertext-shorter-than-its-tag",
+                     "sealed-enc-with-unused-bits-set",
+                     "sealed-enc-with-padding",
+                     "sealed-under-another-suite",
+                     "sealed-with-an-encapsulated-key-of-small-order"):
+            control(name, sealed=honest)
+        control("sealed-packet-expired", at="2026-10-30T22:05:00Z")
+        control("sealed-to-a-key-the-receiver-does-not-hold",
+                agreementKeys=amina_holds)
+        control("sealed-for-another-mind", receiver=amina)
+        control("sealed-with-a-proof", record=honest)
+
+    hardening_cases()
     return V
 
 
@@ -6499,13 +7083,17 @@ def forged_proof(doc, vm, purpose, created, sign_raw) -> dict:
 
 
 def ed_raw_sign(scalar, pub: bytes, msg: bytes, nonce=None, r_point=None,
-                offset=None):
+                offset=None, r_bytes=None):
     """Ed25519 signing from a scalar (TEST VECTORS ONLY): R = [nonce]B, or
     r_point with its discrete log taken as 0 (the identity), and
     S = r + k * scalar mod L. With `offset`, a point of small order is
     added to R: [8]R is what it was, so the equation still holds for a
-    verifier that multiplies it by the cofactor."""
-    if r_point is not None:
+    verifier that multiplies it by the cofactor. With `r_bytes`, R is
+    those 32 bytes as they are, which need not be the canonical encoding
+    of any point, and its discrete log is taken as 0."""
+    if r_bytes is not None:
+        r, R = 0, bytes(r_bytes)
+    elif r_point is not None:
         r, R = 0, ed_encode(r_point)
     else:
         r = nonce % ED_L
@@ -6513,6 +7101,36 @@ def ed_raw_sign(scalar, pub: bytes, msg: bytes, nonce=None, r_point=None,
         R = ed_encode(ed_add(point, offset) if offset is not None else point)
     k = int.from_bytes(hashlib.sha512(R + pub + msg).digest(), "little") % ED_L
     return R + ((r + k * scalar) % ED_L).to_bytes(32, "little")
+
+
+def ed_cofactor_free_sign(scalar, pub: bytes, msg: bytes) -> bytes:
+    """Ed25519 signing from a scalar (TEST VECTORS ONLY), for a key that
+    has a part of small order: the nonce is the first for which the
+    challenge k is a multiple of 8, both as the 512-bit hash and reduced
+    modulo L, so that [k] of the small-order part is the identity however a
+    verifier reads k. The signature then satisfies the plain equation
+    [S]B = R + [k]A, with no multiplication by the cofactor."""
+    for nonce in range(1, 1 << 16):
+        R = ed_encode(ed_mul(nonce, ED_B))
+        h = int.from_bytes(hashlib.sha512(R + pub + msg).digest(), "little")
+        if h % 8 == 0 and (h % ED_L) % 8 == 0:
+            return R + ((nonce + (h % ED_L) * scalar) % ED_L) \
+                .to_bytes(32, "little")
+    raise AssertionError("no nonce found")
+
+
+def ed_point_of_order_8():
+    """A point of order exactly 8: [L]P for the first curve point P, by
+    its y, for which that is one. Twice it has order 4, and four times it
+    is the point of order 2."""
+    y = 2
+    while True:
+        P = ed_decode(y.to_bytes(32, "little"))
+        if P is not None:
+            Q = ed_mul(ED_L, P)
+            if not ed_is_identity(ed_mul(4, Q)):
+                return Q
+        y += 1
 
 
 def variant_of(base, **changes):
@@ -6706,6 +7324,34 @@ def check(VEC) -> list:
     assert jcs(c["jcs_example"]["input"]).decode() == \
         c["jcs_example"]["output"]
     done.append("JCS example")
+    # RFC 9180, Appendix A.2.1: the base setup and its first encryption.
+    rfc_pk = bytes.fromhex("4310ee97d88cc1f088a5576c77ab0cf5c3ac797f3d95139c"
+                           "6c84b5429c59662a")
+    rfc_sk = X25519PrivateKey.from_private_bytes(bytes.fromhex(
+        "8057991eef8f1f1af18f4a9491d16a1ce333f695d4db8e38da75975c4478e0fb"))
+    rfc_info = bytes.fromhex("4f6465206f6e2061204772656369616e2055726e")
+    rfc_pt = bytes.fromhex("4265617574792069732074727574682c20747275746820"
+                           "626561757479")
+    enc, sealed = hpke_seal(rfc_pk, rfc_info, b"Count-0", rfc_pt, bytes.fromhex(
+        "909a9b35d3dc4713a5e72a4da274b55d3d3821a37e5d099e74a647db583a904b"))
+    assert enc.hex() == ("1afa08d3dec047a643885163f1180476fa7ddb54c6a8029ea33"
+                         "f95796bf2ac4a")
+    assert sealed.hex() == ("1c5250d8034ec2b784ba2cfd69dbdb8af406cfe3ff938e13"
+                            "1f0def8c8b60b4db21993c62ce81883d2dd1b51a28")
+    assert hpke_open(rfc_sk, enc, rfc_info, b"Count-0", sealed) == rfc_pt
+    assert hpke_open(rfc_sk, enc, rfc_info, b"Count-1", sealed) is None
+    for small in ("00" * 32, "01" + "00" * 31, "ec" + "ff" * 30 + "7f",
+                  "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f"
+                  "49b800",
+                  "5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd0"
+                  "9f1157", "ed" + "ff" * 30 + "7f", "ee" + "ff" * 30 + "7f"):
+        try:
+            hpke_seal(bytes.fromhex(small), rfc_info, b"", rfc_pt, bytes(32))
+            raise AssertionError("sealed to a point of small order")
+        except ValueError:
+            pass
+    done.append("HPKE reproduces RFC 9180, A.2.1, and seals to no key of "
+                "small order")
     return done
 
 
@@ -6751,6 +7397,35 @@ def _receive_case(V, case):
     except ValueError:
         return False, None
     return True, {"packet": content_id(packet), "broker": broker}
+
+
+def _seal_case(V, case):
+    """`seal`: the sender seals `packet` to the recipient `to` with
+    `randomness` (32 bytes, in hexadecimal), and the record it makes is
+    `expect`, if the case has one. The value is the record."""
+    try:
+        record = seal(V, case["packet"], case["to"],
+                      bytes.fromhex(case["randomness"]))
+    except ValueError:
+        return False, None
+    return "expect" not in case or jcs(record) == jcs(case["expect"]), record
+
+
+def _sealed_case(V, case):
+    """`sealed`: the receiver opens the record that arrived with one of
+    its agreement keys and accepts the packet inside, at `at` on its
+    clock. `agreementKeys` gives the private keys it holds, in
+    hexadecimal, by Multikey. The value is the content IDs of the packet
+    and of the record it arrived in."""
+    try:
+        held = {mk: X25519PrivateKey.from_private_bytes(bytes.fromhex(secret))
+                for mk, secret in case["agreementKeys"].items()}
+        packet = open_sealed(case["sealed"], case["receiver"], held)
+        packet, _ = receive(V, packet, case["receiver"], ts(case["at"]))
+    except ValueError:
+        return False, None
+    return True, {"packet": content_id(packet),
+                  "sealed": content_id(case["sealed"])}
 
 
 def _chain_case(V, case):
@@ -6807,7 +7482,8 @@ def _participant_case(V, case):
 # gives whether the case's claim holds, and what was computed on the way,
 # which a differential test compares too.
 NETWORK_KINDS = {"feed": _feed_case, "checkpoint": _checkpoint_case,
-                 "receive": _receive_case, "chain": _chain_case,
+                 "receive": _receive_case, "seal": _seal_case,
+                 "sealed": _sealed_case, "chain": _chain_case,
                  "hello": _hello_case, "ack": _ack_case,
                  "location": _location_case,
                  "participant": _participant_case}

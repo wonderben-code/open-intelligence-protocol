@@ -16,6 +16,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   CASE_KINDS,
+  type CaseResult,
   loadVectors,
   POSITIVE_CHECKS,
   referenceAdapter,
@@ -44,11 +45,17 @@ for (const section of SECTIONS) {
   for (const kind of CASE_KINDS) {
     const cases = vectors[section].filter((entry) => entry.kind === kind);
     if (cases.length === 0) continue;
+    // Each case is run before the tests are named, so that a pending one is listed as `todo`.
+    const results = new Map<string, CaseResult>();
+    for (const vectorCase of cases) {
+      results.set(vectorCase.name, await runCase(referenceAdapter, vectors, section, vectorCase));
+    }
     describe(`vectors: ${section}: ${kind}`, () => {
       for (const vectorCase of cases) {
         // Pending: the adapter has no method for this kind of case, or says
         // that it does not judge this one yet.
-        const result = runCase(referenceAdapter, vectors, section, vectorCase);
+        const result = results.get(vectorCase.name);
+        if (result === undefined) throw new Error(`${vectorCase.name} was not run`);
         if (result.outcome === "pending") {
           it.todo(vectorCase.name);
           continue;
@@ -68,9 +75,9 @@ describe("the vectors file", () => {
   });
 
   it("has the cases its README counts", () => {
-    expect(vectors.valid).toHaveLength(49);
-    expect(vectors.negative).toHaveLength(191);
-    expect(vectors.controls).toHaveLength(135);
+    expect(vectors.valid).toHaveLength(52);
+    expect(vectors.negative).toHaveLength(225);
+    expect(vectors.controls).toHaveLength(169);
   });
 
   it("holds nothing a strict reader of JSON refuses, apart from its depth", () => {

@@ -1630,7 +1630,7 @@ describe.skipIf((unavailable !== undefined && !required) || measured)(
       pick: number,
       document: number,
     ): Promise<void> {
-      const ours = claimHolds(referenceAdapter, vectors, vectorCase);
+      const ours = await claimHolds(referenceAdapter, vectors, vectorCase);
       // Every case generated here is one the reference implementation judges.
       expect(ours, `not judged: ${shown(vectorCase)}`).toBeDefined();
       const theirs = await judge.judge(vectorCase);
@@ -1652,7 +1652,7 @@ describe.skipIf((unavailable !== undefined && !required) || measured)(
 
     it(
       "generates cases that hold and cases that do not, of every kind",
-      () => {
+      async () => {
         const generators = {
           keyLogCase,
           collectiveLogCase,
@@ -1663,9 +1663,10 @@ describe.skipIf((unavailable !== undefined && !required) || measured)(
         };
         for (const [name, generator] of Object.entries(generators)) {
           const sample = fc.sample(generator, { numRuns: 60, seed: 7 });
-          const held = sample.filter((vectorCase) =>
-            claimHolds(referenceAdapter, vectors, vectorCase),
-          );
+          const held: VectorCase[] = [];
+          for (const vectorCase of sample) {
+            if (await claimHolds(referenceAdapter, vectors, vectorCase)) held.push(vectorCase);
+          }
           // Neither verdict is rare: a campaign of rejections alone would show nothing.
           expect(held.length, `${name}: accepted`).toBeGreaterThan(3);
           expect(sample.length - held.length, `${name}: rejected`).toBeGreaterThan(3);
@@ -1757,7 +1758,7 @@ describe.skipIf((unavailable !== undefined && !required) || measured)(
         const made = copiesByHand();
         for (const { counts, vectorCase } of made) {
           expect(
-            claimHolds(referenceAdapter, vectors, vectorCase),
+            await claimHolds(referenceAdapter, vectors, vectorCase),
             `whether the record counts: ${vectorCase.name}`,
           ).toBe(counts);
           await compare("sets of copies made by hand", vectorCase, 0, 0);

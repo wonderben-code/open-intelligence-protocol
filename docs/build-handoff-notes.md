@@ -1345,3 +1345,48 @@ Next after that: M8 round 2 (review E) in /home/user/oip-m8, E1 first (unspoken(
 - STILL TO DO from crypto review: C4 (sign the bound copy; pending()/keys() hand out copies), C5 (size check in write(); backup bound 5x), C6 (generation counts every write; backupDue; say invocation positions forgotten on restore), C2 (keychain account <ks>/<role>/<random>, Lock.forget?, restore gets NEW keystore id, legacy account accepted), C7 (Python HPKE oracle + Sealed vectors), C8 (Python: proof on Sealed/Bundle refused), C9-C15 notes; C3 -> decision for Eks in PROGRESS; then ADR-0045 (one ADR for the whole crypto review) + reviews/build/M12-cryptography.md + PROGRESS + `pnpm api`.
 - IDEA logged (not done): client keeps its own log durably (memory) and brings a resolver that lost events up to date; today a mind whose ONLY resolver lost its last event is frozen (key kept, stale-version) until some resolver serves it. Homes hold the log too. Put in threat model "Left" + operating guide already.
 - Then: other four security reviews (logic, servers, injection, supply) via `python3 $S/m12-sec/make-briefs.py <head> /home/user/oip-m12-review`.
+
+## 26 Dec 2026, 07:20 UTC: stand-down at Eks's word ("save everything to repo and stand down")
+
+The hourly task "OIP build: keep going" is switched off. Nothing is scheduled. To resume: read this section, then PROGRESS.md and BUILD.md.
+
+### Where the work is
+
+- **`m12-work`** (pushed; from `m12-hardening` at 112fffc) holds everything of this session. It has not had a full `pnpm run ci`. Merge it into `m12-hardening` after `m11-explorer` is merged up, then `pnpm api`, `pnpm spec:coverage`, full CI, push.
+  - 9d93f3e: vectors for sealing (kinds `seal`, `sealed`), the unsigned types with a proof, twelve more cases of core 4.4. The Python checker seals and opens. `runVectors`, `runCase`, `claimHolds` return a promise. Vectors: 52 valid, 225 negative, 169 controls.
+  - b5d30cc: `reviews/build/M12-cryptography.md`, ADR-0045, Q36, E14 (the decision of C3 for Eks).
+  - 843e7e0: servers review S1, S2, S4 fixed (host sockets, listener limits, resolver streams).
+  - Then: the three raw reports below, and these notes.
+- **`m10-demo`**: the merge of `m9-bridge` (local d96873e in `/home/user/oip-m10`) was in CI when the session stood down. See the last lines of this section for whether it was pushed.
+- **`m11-explorer`** (c9c6cf0) and **`m12-hardening`** (112fffc) still need `m10-demo` merged up, then CI. The order: m10 green and pushed, merge into m11, CI, push, merge into m12, merge `m12-work`, CI, push.
+- **PR #1** (`claude/sharp-dirac-6frk9h`, at 2112555): do not push there until m9, m10 and m11 are green. Then restore it as the earlier notes say.
+- GitHub Actions is still locked (billing). The gate is local `pnpm run ci`.
+
+### The four security reviews of M12 (run on m8 to m12 merged, 282ced0)
+
+Raw reports are in `reviews/build/M12-<area>-report.md`. Each becomes `reviews/build/M12-<area>.md` with what was done per finding, as `M12-cryptography.md` is. The injection review also stands as M8's fifth review (K), the servers review as M9's fifth (J): record them in `M8-mcp-server.md` and `M9-bridge.md`.
+
+- **Servers** (S1 to S7, T1, T2). Done: S1, S2, S4. To do:
+  - S3 (Medium): a mailbox post is not verified and shares the `(mind, id)` key with verified packets, so a spoilt copy posted to a mailbox makes the host drop the genuine packet and tell the sender it was stored (L1 12.4). Fix: a verified delivery replaces an unverified row of the same id, or mailbox posts get a key that cannot collide. Test: spoilt copy to the mailbox, genuine packet to the inbox, the drained item is the genuine one.
+  - S5 (Low): `addressKey` puts every IPv4-mapped IPv6 address in one bucket. Read `::ffff:a.b.c.d` as `a.b.c.d`. The new per-address socket and stream limits use `addressKey`, so this matters more now.
+  - S6 (Low): a brokered delivery has no time budget across its endpoints (32 POSTs of 10 s).
+  - S7 (Low): 405 with `Allow` for a known path, and `nosniff` on not-found.
+  - T1, T2: tests for the 256-proof cap in `sound()` and the 50-mind fan-out ceiling. Also F19 and F36 of the planted faults.
+  - Docs owed for S2: a row in the threat models of the resolver and the indexer, and a line in `docs/guides/operating.md` for the three new settings.
+- **Supply chain** (U1 to U17). U1 is High: the guides and `compose.yaml` say `npx oip-conformance`, an npm name nobody owns. Use the scoped package's name everywhere, and add a guard. U2: `@oip/conformance` as packed reads `node_modules/spec/`. U4: `pnpm audit --prod` shows `cross-spawn@7.0.6` (through `@oip/bridge-mcp`). U3, U5: the release workflow, signing, the timestamp workflows: partly gates for Eks.
+- **Logic** (L1 to L9). L1 (Medium): the client refuses and removes a packet when a resolver answers 429 for its sender. L2 (Medium): after `leaveSession`, a session's packets are returned a second time. L3 (Medium): an identity is frozen once the only resolver with its last event loses it, because the client keeps no copy of its own events. L4 to L7 Low, L8 and L9 notes (L8 is a question for the specification).
+- **Injection**: was still running at the stand-down, and was asked to write up what it had. If `reviews/build/M12-injection-report.md` is not in the repository, the review is to be run again: MCP server and the two bridges, hostile text in every field a model or a person is shown.
+
+### Still owed from the cryptography review
+
+C3: build the option of a control lock of its own (`oip init`, the identity commands, `openMind`), default for Eks (E14). C12: the indexer reading its keys from a keystore. C15: a timing measurement. C9, C10 wording, C13: the next revision of the specification (Q25, Q36).
+
+### Then, as PROGRESS.md and BUILD.md have it
+
+M10 second review; M11 review and a browser test for "unplaced"; M12 campaigns (fuzzing, 10⁷ differential cases, mutation at 85%, memory, performance), the new revision of the specification (needs Eks on OEP-0001 to 0006), the API freeze and `1.0.0-rc.1`; the closure round for M2 to M7.
+
+### Working notes
+
+- Four cores. A full CI takes 45 to 50 minutes alone. Do not run Stryker and CI together, and do not edit a tree while CI runs on it.
+- The helper scripts lived in the session's scratchpad and may be gone: `run-ci.sh <tree> <log>` (stage everything, `pnpm run ci`); `chain.sh <tree> <branch> <tag>` (refuse an unclean tree, `pnpm api` and commit if only API reports changed, `pnpm spec:coverage` and commit if only the coverage page changed, full CI, push on green); `merge-up.sh <tree> <ref>` (merge, taking ours for generated files only, which are then regenerated).
+- The third-party A2A TCK is not to be run on this machine (the permission check refused it). It runs in the GitHub job `a2a-tck`.
